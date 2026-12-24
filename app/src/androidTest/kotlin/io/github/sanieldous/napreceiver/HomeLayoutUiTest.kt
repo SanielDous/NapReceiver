@@ -213,6 +213,15 @@ class HomeLayoutUiTest {
                 R.string.home_no_picture_yet,
             ),
             Case("connected", connected, StateTone.CALM, R.string.home_icon_connected, context.getString(R.string.watchdog_connected), null),
+            // Issue #280: the sound plays before the first frame; the picture says that none came yet.
+            Case(
+                "connected, no picture yet",
+                connected.copy(pictureAwaited = true),
+                StateTone.CALM,
+                R.string.home_icon_connected,
+                context.getString(R.string.watchdog_connected),
+                R.string.home_no_picture_yet,
+            ),
             Case(
                 "muted",
                 connected.copy(silent = true, hearingInState = true, stateText = context.getString(R.string.watchdog_connected_muted)),

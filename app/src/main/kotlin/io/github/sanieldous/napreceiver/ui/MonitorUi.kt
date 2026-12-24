@@ -70,6 +70,8 @@ data class MonitorUi(
     val pictureOld: Boolean = false,
     /** F8, issue #323: the stream has no picture track at all (sound only); no picture can come. */
     val noPictureTrack: Boolean = false,
+    /** F5a, issue #280: the session has a picture track and no frame of it came yet; the sound plays. */
+    val pictureAwaited: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -136,6 +138,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     videoOff = MonitorMode.videoDecoderFailing,
     pictureOld = MonitorMode.pictureOld,
     noPictureTrack = MonitorMode.noPictureTrack,
+    pictureAwaited = MonitorMode.pictureAwaited,
 )
 
 private const val REFRESH_MS = 250L
