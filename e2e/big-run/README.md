@@ -167,8 +167,9 @@ host (`ping -I wlan0 10.0.2.2`, after up to a minute for the Wi-Fi's address and
 link). If it does not, the emulator is booted again, cold, at most twice more. Every boot and its
 check goes to `boots.txt`, the job's summary and the run's report (re-boots per Android version).
 If the third boot has no path either, no test runs and the job ends as **environment failure**, a
-red of its own, never green and never skipped quietly. A check that cannot run at all (a ping
-without `-I`) is written down as "unknown" and boots nothing again.
+red of its own, never green and never skipped quietly. Only "network unreachable" counts as no
+path; a check that cannot run (a ping without `-I`) or echo requests that go unanswered without
+that error are written down as "unknown" and boot nothing again.
 
 This is a precondition of the device, not a retry of a test: it is taken before the first test,
 on a fresh emulator, and no test has run or is run again. A boot without the path cannot show

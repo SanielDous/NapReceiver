@@ -139,7 +139,14 @@ wifi_path() {
     ((SECONDS < deadline)) || break
     sleep 3
   done
-  echo "failed: wlan0 $address does not reach 10.0.2.2: $(grep -iE 'unreachable|loss|exit=' <<< "$out" | tr '\n' ' ' | cut -c1-200)"
+  # Only "unreachable" is the sign of a boot without the path (sockets bound to wlan0 get
+  # ENETUNREACH). Echo requests that just go unanswered prove nothing: the host may not answer
+  # ICMP, so they count as unknown and boot nothing again.
+  if grep -qi "unreachable" <<< "$out"; then
+    echo "failed: wlan0 $address does not reach 10.0.2.2: $(grep -iE 'unreachable|loss|exit=' <<< "$out" | tr '\n' ' ' | cut -c1-200)"
+  else
+    echo "unknown: no answer from 10.0.2.2 over wlan0 $address, but no ENETUNREACH: $(grep -iE 'loss|exit=' <<< "$out" | tr '\n' ' ' | cut -c1-200)"
+  fi
 }
 
 launch() {
