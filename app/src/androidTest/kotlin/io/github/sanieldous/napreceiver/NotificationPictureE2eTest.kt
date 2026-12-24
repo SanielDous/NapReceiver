@@ -753,9 +753,10 @@ class NotificationPictureE2eTest {
      * key frame at the start, most of it the API 33 image's sound output falling behind, below).
      * The camera's first key frame comes late here ([startWithALateKeyFrame]), so that a start
      * that waits for it leaves the sound behind for certain. Asserted is #304's part of N3, the lag
-     * at the start. The lag after the return is logged in every run ("live lag: …") and not
-     * asserted: on the API 33 image the sound output falls behind with the player ready and no
-     * wait (big run 51523643807); with #309, which catches up, "lag <= 2 s" becomes the assertion.
+     * at the start. The lag after the return is logged in every run ("live lag: …", and at each
+     * station "live lag at …") and not asserted: on the API 33 image it grew with the player ready
+     * and no wait (big run 51523643807); with #309, which catches up, "lag <= 2 s" becomes the
+     * assertion.
      */
     @Test
     fun aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported() {
@@ -766,14 +767,18 @@ class NotificationPictureE2eTest {
         waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
             "video decoder switched off" in DiagnosticLog.text()
         }
+        logLag("the video decoder switched off")
         val waitsBefore = WaitSpan.begin()
         relay().video = false
         // The video still buffered is skipped meanwhile, so no key frame is left for the new decoder.
         SystemClock.sleep(VIDEO_GONE_MS)
+        logLag("the video gone, before the return")
 
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
         waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
+        logLag("the video decoder wanted again")
         waitUntil("the home screen says the picture is old", OLD_MS) { MonitorMode.pictureOld }
+        logLag("the picture told as old")
         var log = DiagnosticLog.text()
         assertTrue("the log says why: $log", "$PICTURE_OLD 15 s" in after("video decoder wanted again"))
         assertFalse("no frame came: $log", "first video frame on the screen" in after("video decoder wanted again"))
@@ -790,14 +795,26 @@ class NotificationPictureE2eTest {
         // N3 after the return is logged here, not asserted. #304's part of N3, the lag right after
         // the first connection, is asserted in startWithALateKeyFrame. Here the test once asserted
         // "lag less the player's waits <= 2 s", on the premise that only a wait of the player adds
-        // to the lag. The image of API 33 breaks that premise: its sound output falls behind real
-        // time while the player stays ready, with no wait and no underrun, and nothing catches up
-        // (big run 51523643807, three repeats: 238, 1881 and 2737 ms, waits [] each). The plain
-        // "lag <= 2 s after the return" is #309's assertion, once the app catches up. A green run
-        // here does not say that the lag is bounded.
+        // to the lag. On the image of API 33 the lag grew with the player ready, no wait and no
+        // underrun, and nothing caught up (big run 51523643807, three repeats: 238, 1881 and
+        // 2737 ms, waits [] each); likely the image's sound output falling behind real time, not
+        // yet shown. The lag is logged at each station of the test ("live lag at …"): a step at a
+        // change of the video decoder would be #304's own finding, a steady growth #309's. The
+        // plain "lag <= 2 s after the return" is #309's assertion, once the app catches up. A
+        // green run here does not say that the lag is bounded.
         val behindMs = checkNotNull(liveLag).measureMs()
         val waitsMs = sinceStart.waitsMs().filter { it != Long.MAX_VALUE }
         Log.i(TAG, "live lag: $behindMs ms, waits ${waitsMs.sum()} ms $waitsMs, after the picture came back (not asserted before #309)")
+    }
+
+    /**
+     * Review of PR #304, round 3: the lag at a station of a test, with what the controller says is
+     * buffered (it read 0 in every sample of a session without a picture, so it may say nothing),
+     * so that the log shows where the lag grows. Logged only.
+     */
+    private fun logLag(station: String) {
+        val lag = checkNotNull(liveLag)
+        Log.i(TAG, "live lag at $station: ${lag.measureMs()} ms, buffered ${lag.bufferedMs()} ms ahead (controller)")
     }
 
     /** The log after the last line with [marker], or nothing if there is none. */

@@ -71,8 +71,15 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         // adds its dry part for good (it does not catch up), so that the regular holds of 0.5 to
         // 0.9 s after the first dry ones ran nothing dry in run 51500460394. So the controlling hold
         // comes first, and is measured: what the player holds just before it ([heldMs]; the
-        // controller's buffered duration reads 0 in this session) and [CONTROL_DRY_MS] more, which
-        // stays under a second (N8, F19).
+        // controller's buffered duration reads 0 in this session) and [CONTROL_DRY_MS] more. What
+        // one hears of it is its dry part, 400 ms, under the second of N8; what the watchdog sees
+        // is its whole length, which [CONTROL_MOST_MS] keeps a second below the detection time
+        // (F19). The hold is not bounded by what the player held at the start: on the API 33 image
+        // the lag grew with the player ready, up to about 90 ms a second (big run 51523643807), so
+        // after the settling the player may hold more than 0.5 s; a cap of 0.95 s would then turn
+        // red on the image, not on the app (review of PR #304, round 3). Should the player hold so
+        // much that even a hold under [CONTROL_MOST_MS] cannot run it dry, that is the lag of N3
+        // (#309's), and the message says so.
         // Asserted is the app's own line that the sound output ran dry during that hold (Media3's
         // underrun, in the detailed log the settings switch on). A wait of the player is not proof:
         // on the API 33 image the output ran dry in that hold and the player stayed ready, no wait
@@ -82,7 +89,8 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         Log.i(TAG, "held before the controlling hold: $heldMs ms")
         assertTrue(
             "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, " +
-                "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms",
+                "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms: a finding on the lag of N3 (#309), " +
+                "not on the holds",
             heldMs + CONTROL_DRY_MS <= CONTROL_MOST_MS,
         )
         val dryBefore = lastDryLine()
@@ -105,7 +113,7 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         /** The controlling hold runs the sound dry by this much at the least. */
         const val CONTROL_DRY_MS = 400L
 
-        /** The longest controlling hold: under a second, as all holds of this class. */
-        const val CONTROL_MOST_MS = 950L
+        /** The longest controlling hold: a second below the detection time of 3 s ([DETECTION_MS]), so that no outage is due. */
+        const val CONTROL_MOST_MS = 2_000L
     }
 }
