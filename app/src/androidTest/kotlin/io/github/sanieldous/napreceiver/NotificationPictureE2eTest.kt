@@ -754,9 +754,10 @@ class NotificationPictureE2eTest {
      * The camera's first key frame comes late here ([startWithALateKeyFrame]), so that a start
      * that waits for it leaves the sound behind for certain. Asserted is #304's part of N3, the lag
      * at the start. The lag after the return is logged in every run ("live lag: …", and at each
-     * station "live lag at …") and not asserted: on the API 33 image it grew with the player ready
-     * and no wait (big run 51523643807); with #309, which catches up, "lag <= 2 s" becomes the
-     * assertion.
+     * station "live lag at …") and not asserted: on the API 33 image it grows with the emulator's
+     * uptime, with the player ready and no wait (big run 51523643807, trial 407), and the returning
+     * picture, shown in step with the sound, then misses the wait of 5 s; this test cannot pass
+     * reliably there before #309, which catches up and makes "lag <= 2 s" the assertion.
      */
     @Test
     fun aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported() {
@@ -786,8 +787,20 @@ class NotificationPictureE2eTest {
         assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
+        // The returning picture is shown in step with the sound: a frame waits until the sound's
+        // position reaches it, so the picture takes the next key frame (up to 2 s) and the lag. On
+        // the API 33 image the lag grows with the emulator's uptime, and from about 3 s on this
+        // wait of 5 s runs out (trial 407): the test cannot pass reliably there before #309. The
+        // wait stays 5 s; the lag and the time the picture took are logged side by side.
+        val lagBeforeVideoMs = checkNotNull(liveLag).measureMs()
         relay().video = true
-        waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
+        val videoBackAt = SystemClock.elapsedRealtime()
+        try {
+            waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
+        } finally {
+            val took = if (MonitorMode.pictureOld) "not within $UI_MS ms" else "${SystemClock.elapsedRealtime() - videoBackAt} ms"
+            Log.i(TAG, "the picture's return: live lag before the video came back $lagBeforeVideoMs ms, the notice went after $took")
+        }
         log = DiagnosticLog.text()
         assertTrue("the picture moves again: $log", "the picture on the screen moves again" in log)
         waitsBefore.assertVideoNeverHeldTheSound("the player never waited", log)
@@ -795,13 +808,16 @@ class NotificationPictureE2eTest {
         // N3 after the return is logged here, not asserted. #304's part of N3, the lag right after
         // the first connection, is asserted in startWithALateKeyFrame. Here the test once asserted
         // "lag less the player's waits <= 2 s", on the premise that only a wait of the player adds
-        // to the lag. On the image of API 33 the lag grew with the player ready, no wait and no
-        // underrun, and nothing caught up (big run 51523643807, three repeats: 238, 1881 and
-        // 2737 ms, waits [] each); likely the image's sound output falling behind real time, not
-        // yet shown. The lag is logged at each station of the test ("live lag at …"): a step at a
-        // change of the video decoder would be #304's own finding, a steady growth #309's. The
-        // plain "lag <= 2 s after the return" is #309's assertion, once the app catches up. A
-        // green run here does not say that the lag is bounded.
+        // to the lag. On the image of API 33 that premise is false, as shown: the lag starts at 127
+        // to 323 ms in every session and grows with the emulator's uptime, with the player ready,
+        // no wait and no underrun, and nothing catches up (big run 51523643807: 238, 1881 and
+        // 2737 ms in three repeats; trial 407 on two emulators alike: about 0.2-0.4, 1.4-1.9 and
+        // 2.4-2.6 s, then the wait for the picture ran out). Whether the growth is the image's
+        // audio path is being measured (position probe). The lag is logged at each station
+        // ("live lag at …"): a step at a change of the video decoder would be #304's own finding,
+        // a steady growth #309's. The plain "lag <= 2 s after the return" is #309's assertion, once
+        // the app catches up; #304 is judged on API 33 together with #309. A green run here does
+        // not say that the lag is bounded.
         val behindMs = checkNotNull(liveLag).measureMs()
         val waitsMs = sinceStart.waitsMs().filter { it != Long.MAX_VALUE }
         Log.i(TAG, "live lag: $behindMs ms, waits ${waitsMs.sum()} ms $waitsMs, after the picture came back (not asserted before #309)")
