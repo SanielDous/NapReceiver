@@ -3,6 +3,9 @@ package io.github.sanieldous.napreceiver.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,18 +57,22 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +81,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
@@ -897,11 +907,91 @@ internal fun Field(
     modifier: Modifier = Modifier,
 ) {
     val support = error ?: hint
+    val name = stringResource(label)
+    // Material keeps room above the field for a label of one line, in the border. A longer one,
+    // with a large font or on a narrow phone, stood above that room and was cut off (screens check:
+    // "Background stream address (optional)" at font 1.3 on a 320 dp phone). Such a label stands
+    // above the field instead, whole. Material 3 1.5 has a label above the field only for fields
+    // with a TextFieldState, not for this one.
+    // [modifier] (the focus and the place of FieldFocus) goes on the whole: a request for the focus
+    // goes on to the field, the first that can take it, and a field in error is brought into view
+    // with the label above it.
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val requester = remember { FocusRequester() }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.bodySmall
+        val labelWidth = remember(name, labelStyle, measurer) {
+            measurer.measure(name, labelStyle, softWrap = false, maxLines = 1).size.width
+        }
+        // Material takes the padding of each side off the width, each rounded on its own.
+        val direction = LocalLayoutDirection.current
+        val padding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel()
+        val inset = with(LocalDensity.current) {
+            padding.calculateLeftPadding(direction).roundToPx() + padding.calculateRightPadding(direction).roundToPx()
+        }
+        val inBorder = labelWidth <= constraints.maxWidth - inset
+        Column {
+            if (!inBorder) {
+                // The colours of Material's own label: the error colour, the colour of the focus,
+                // dimmed while the field is off.
+                val colors = OutlinedTextFieldDefaults.colors()
+                Text(
+                    name,
+                    style = labelStyle.copy(
+                        hyphens = Hyphens.Auto,
+                        localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+                    ),
+                    color = when {
+                        !enabled -> colors.disabledLabelColor
+                        error != null -> colors.errorLabelColor
+                        focused -> colors.focusedLabelColor
+                        else -> colors.unfocusedLabelColor
+                    },
+                    modifier = Modifier
+                        .padding(start = FIELD_LABEL_START_DP.dp, bottom = 4.dp)
+                        // A tap on it goes to the field, as one on Material's label does.
+                        .pointerInput(enabled) {
+                            if (enabled) detectTapGestures { runCatching { requester.requestFocus() } }
+                        }
+                        // TalkBack hears the name with the field (hint text there), not on its own.
+                        .semantics { hideFromAccessibility() }
+                        .testTag(tag + "_label"),
+                )
+            }
+            FieldBox(
+                value, onChange, name.takeIf { inBorder }, name, tag, placeholder, keyboard, secret, support, error,
+                imeAction, trailing, enabled, onDone, interaction, Modifier.focusRequester(requester),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FieldBox(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String?,
+    name: String,
+    tag: String,
+    placeholder: String?,
+    keyboard: KeyboardType,
+    secret: Boolean,
+    support: Int?,
+    error: Int?,
+    imeAction: ImeAction,
+    trailing: (@Composable () -> Unit)?,
+    enabled: Boolean,
+    onDone: (() -> Unit)?,
+    interaction: MutableInteractionSource,
+    modifier: Modifier,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
-        label = { Text(stringResource(label)) },
+        label = label?.let { text -> { Text(text) } },
         placeholder = placeholder?.let { text -> { Text(text) } },
         trailingIcon = trailing,
         supportingText = support?.let { id -> { Text(stringResource(id)) } },
@@ -919,11 +1009,23 @@ internal fun Field(
         ),
         // Issue #114: "Done" on the last field does what the button of the page does.
         keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
+        interactionSource = interaction,
         modifier = modifier
             .fillMaxWidth()
+            // The name of a field with its label above it, for TalkBack. A label in the border is a
+            // text inside the field, which TalkBack reads with it. Not as the field's text: Android
+            // takes the typed value as the text of a field and no other, and a field with a text of
+            // its own is told as plain text, not as a field (AccessibilityNodeInfo of Compose UI
+            // 1.13). The hint text is the field's own name, with a value and without one, as the
+            // hint of Material's text fields for views is; that TalkBack says it is on the device
+            // test list (spec 13.5).
+            .then(if (label == null) Modifier.semantics { hintText = name } else Modifier)
             .testTag(tag),
     )
 }
+
+/** Where a label above a field starts, below where one in the border would. */
+private const val FIELD_LABEL_START_DP = 4
 
 /**
  * Issue #114: the column of a page. It scrolls; [pinned] (the main action of the page, with what

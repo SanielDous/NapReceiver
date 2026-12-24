@@ -28,6 +28,11 @@
 #   variables, and EMULATOR_OPTIONS, the options every emulator starts with (the action's default
 #   options without -noaudio and -no-window). Callers pass ${{ env.EMULATOR_OPTIONS }}.
 #
+# - With EMULATOR_AUDIO_DEBS set to a folder (the workflows restore it with actions/cache, keyed on
+#   the runner image), the packages are installed from the .deb files there without touching the
+#   mirror; a folder that cannot serve all of them falls back to the mirror, and what the mirror
+#   delivers lands in the folder for the next job.
+#
 # Usage: emulator-audio.sh <folder for the logs>
 set -euo pipefail
 out=${1:?usage: emulator-audio.sh <folder for the logs>}
@@ -36,11 +41,6 @@ mkdir -p "$out"
 to_env() { [[ -n "${GITHUB_ENV:-}" ]] && echo "$1" >> "$GITHUB_ENV"; return 0; }
 
 if ! command -v pulseaudio >/dev/null || ! command -v pactl >/dev/null || ! command -v Xvfb >/dev/null; then
-  # The runners' package mirror sometimes slows to a crawl (25 KB/s, one package stalling for
-  # minutes): retry a stalled download instead of waiting on it. The calling step has a time
-  # limit of its own; when it runs out, emulator-audio-failed.sh names the failure.
-  apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30)
-  sudo apt-get "${apt_opts[@]}" update -q
   # pulseaudio depends on libasound2-plugins, the ALSA plugins, which pull in FFmpeg's codecs:
   # 30 of the 40 MB and most of the 57 packages to download. Nothing here goes through ALSA:
   # QEMU talks to PulseAudio itself (QEMU_AUDIO_DRV=pa) and host-ear.py records with parec. An
@@ -58,13 +58,50 @@ Description: Empty stand-in for libasound2-plugins on the test runner
 EOF
   dpkg-deb --root-owner-group --build "$stand_in/pkg" "$stand_in/no-alsa-plugins.deb"
   sudo dpkg -i "$stand_in/no-alsa-plugins.deb"
-  sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends pulseaudio pulseaudio-utils xvfb
+  audio_packages=(pulseaudio pulseaudio-utils xvfb)
   # The X libraries of the emulator's window.
-  sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends \
-    libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-    libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 \
-    libnss3 libxcomposite1 libxcursor1 libxdamage1 libxi6 libxtst6 libgl1 libegl1 ||
-    echo "::warning::Some X libraries of the emulator's window could not be installed."
+  window_packages=(libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1
+    libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0
+    libnss3 libxcomposite1 libxcursor1 libxdamage1 libxi6 libxtst6 libgl1 libegl1)
+
+  # The runners' package mirror sometimes crawls at 20 to 30 KB/s for minutes, steadily, so that
+  # no retry starts (CI 51520229647: 9.5 MB in 5 min 1 s; big run 51456837247 and CI 51546370916
+  # ran out of the step's 6 minutes the same way). The packages of an image are the same in every
+  # job: from the cache, no byte comes from the mirror.
+  debs=${EMULATOR_AUDIO_DEBS:-}
+  from_cache=false
+  if [[ -n "$debs" ]] && compgen -G "$debs/*.deb" > /dev/null; then
+    # dpkg itself, not apt: apt resolves the files against the image's package lists, which are
+    # older than the folder (it was filled after `apt-get update`), and then wants to download
+    # (CI 51559066706 and 51570134371: "Unable to fetch some archives" in every job, with all 29
+    # files there). dpkg installs exactly these files; a missing dependency fails here, and the
+    # mirror takes over.
+    if sudo dpkg -i "$debs"/*.deb; then
+      from_cache=true
+      echo "The audio path's packages came from the cache ($(find "$debs" -name '*.deb' | wc -l) files)."
+    else
+      echo "::warning title=Audio packages from the mirror::The cached packages of the audio path did not suffice (dpkg above says why); downloading them from the runners' mirror, which sometimes crawls."
+    fi
+  fi
+  if [[ "$from_cache" != true ]]; then
+    # Retry a stalled download instead of waiting on it. The calling step has a time limit of its
+    # own; when it runs out, emulator-audio-failed.sh names the failure.
+    apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30)
+    if [[ -n "$debs" ]]; then
+      # What is downloaded is kept in the folder, for actions/cache to save.
+      mkdir -p "$debs/partial"
+      apt_opts+=(-o "Dir::Cache::Archives=$debs/")
+    fi
+    sudo apt-get "${apt_opts[@]}" update -q
+    # -f: a cache attempt that failed half-way leaves packages unpacked but not configured.
+    sudo apt-get "${apt_opts[@]}" install -y -q -f --no-install-recommends "${audio_packages[@]}"
+    sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends "${window_packages[@]}" ||
+      echo "::warning::Some X libraries of the emulator's window could not be installed."
+    if [[ -n "$debs" ]]; then
+      sudo rm -rf "${debs:?}/partial" "${debs:?}/lock"
+      sudo chown -R "$(id -u):$(id -g)" "$debs"
+    fi
+  fi
 fi
 # For emulator-audio-failed.sh: the packages are in place.
 touch "$out/packages-installed"

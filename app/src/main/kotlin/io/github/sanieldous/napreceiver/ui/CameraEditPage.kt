@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.ui
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -42,6 +45,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -475,66 +480,86 @@ internal fun CameraEditPage(
 
                 null -> Unit
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                // F3: tests what is typed here, saved or not. F15: never beside a running monitoring.
-                OutlinedButton(
-                    onClick = {
-                        // The same form of the camera that saving and monitoring use.
-                        val candidate = form.edited().normalized()
-                        val addressProblems = candidate.problems() - CameraProblem.NAME_MISSING
-                        // A name is not needed for a test, but a name error that is shown stays shown.
-                        val shown = addressProblems + form.problems.intersect(setOf(CameraProblem.NAME_MISSING))
-                        if (checked(shown, addressProblems, CheckedAt.TEST)) {
-                            testing = true
-                            testResults = emptyList()
-                            scope.launch {
-                                try {
-                                    val results = mutableListOf(R.string.camera_test_main to connectionTest(onTest, candidate.mainStreamUrl))
-                                    val background = candidate.backgroundStreamUrl
-                                    if (background.isNotEmpty() && background != candidate.mainStreamUrl) {
-                                        // One after the other: many cameras allow few connections.
-                                        results += R.string.camera_test_background to connectionTest(onTest, background)
+            // Side by side while the longest word of each label fits its half of the row; else one
+            // below the other, so that no word is divided (screens check, "connection" at font 2.0).
+            val buttonLabels = listOf(
+                stringResource(R.string.action_test_connection),
+                stringResource(R.string.camera_test_running),
+                stringResource(if (saveCheck?.mainPassed != null) R.string.action_check_again else R.string.action_save),
+            )
+            val buttonMeasurer = rememberTextMeasurer()
+            val buttonStyle = MaterialTheme.typography.labelLarge
+            val buttonWord = remember(buttonLabels, buttonStyle, buttonMeasurer) {
+                buttonLabels.maxOf { longestWordWidth(buttonMeasurer, it, buttonStyle) }
+            }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val half = with(LocalDensity.current) {
+                    (constraints.maxWidth - BUTTON_GAP_DP.dp.roundToPx()) / 2 -
+                        2 * ButtonDefaults.ContentPadding.calculateLeftPadding(LayoutDirection.Ltr).roundToPx()
+                }
+                val buttons: @Composable (Modifier) -> Unit = { each ->
+                    // F3: tests what is typed here, saved or not. F15: never beside a running monitoring.
+                    OutlinedButton(
+                        onClick = {
+                            // The same form of the camera that saving and monitoring use.
+                            val candidate = form.edited().normalized()
+                            val addressProblems = candidate.problems() - CameraProblem.NAME_MISSING
+                            // A name is not needed for a test, but a name error that is shown stays shown.
+                            val shown = addressProblems + form.problems.intersect(setOf(CameraProblem.NAME_MISSING))
+                            if (checked(shown, addressProblems, CheckedAt.TEST)) {
+                                testing = true
+                                testResults = emptyList()
+                                scope.launch {
+                                    try {
+                                        val results = mutableListOf(R.string.camera_test_main to connectionTest(onTest, candidate.mainStreamUrl))
+                                        val background = candidate.backgroundStreamUrl
+                                        if (background.isNotEmpty() && background != candidate.mainStreamUrl) {
+                                            // One after the other: many cameras allow few connections.
+                                            results += R.string.camera_test_background to connectionTest(onTest, background)
+                                        }
+                                        // What was typed during the test was not tested.
+                                        if (sameStreams(form.edited().normalized(), candidate)) testResults = results
+                                    } finally {
+                                        testing = false
                                     }
-                                    // What was typed during the test was not tested.
-                                    if (sameStreams(form.edited().normalized(), candidate)) testResults = results
-                                } finally {
-                                    testing = false
                                 }
                             }
+                        },
+                        enabled = idle,
+                        modifier = each
+                            .heightIn(min = 48.dp)
+                            .testTag("camera_test"),
+                    ) {
+                        Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
+                    }
+                    if (saveCheck?.mainPassed != null) {
+                        // Exactly one filled action per state, as in the assistant: here it is saving
+                        // without the background stream; "Save" would only run the same check again.
+                        OutlinedButton(
+                            onClick = { save() },
+                            enabled = idle,
+                            modifier = each
+                                .heightIn(min = 48.dp)
+                                .testTag("camera_check_again"),
+                        ) {
+                            Text(stringResource(R.string.action_check_again))
                         }
-                    },
-                    enabled = idle,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("camera_test"),
-                ) {
-                    Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
+                    } else {
+                        Button(
+                            onClick = { save() },
+                            enabled = idle,
+                            modifier = each
+                                .heightIn(min = 48.dp)
+                                .testTag("camera_save"),
+                        ) {
+                            Text(stringResource(R.string.action_save))
+                        }
+                    }
                 }
-                if (saveCheck?.mainPassed != null) {
-                    // Exactly one filled action per state, as in the assistant: here it is saving
-                    // without the background stream; "Save" would only run the same check again.
-                    OutlinedButton(
-                        onClick = { save() },
-                        enabled = idle,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("camera_check_again"),
-                    ) {
-                        Text(stringResource(R.string.action_check_again))
-                    }
+                if (buttonWord > half) {
+                    Column(verticalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp)) { buttons(Modifier.fillMaxWidth()) }
                 } else {
-                    Button(
-                        onClick = { save() },
-                        enabled = idle,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("camera_save"),
-                    ) {
-                        Text(stringResource(R.string.action_save))
-                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(BUTTON_GAP_DP.dp)) { buttons(Modifier.weight(1f)) }
                 }
             }
             // F1: the main stream passed, the chosen background stream did not.
@@ -1016,3 +1041,6 @@ private fun CheckedStream(url: String) {
 
 /** UI review O5: how a row that takes no tap is drawn, the alpha of a locked Material button. */
 private const val LOCKED_ALPHA = 0.38f
+
+/** The gap between the buttons of the edit page. */
+private const val BUTTON_GAP_DP = 8

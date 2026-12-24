@@ -56,7 +56,7 @@ import kotlin.math.min
  *    size and the size of its layout node with all its modifiers ([LayoutInfo.width]): Material's
  *    `minimumInteractiveComponentSize` enlarges the layout, not the semantics node, and Compose
  *    lets a tap land in that room ("touch bounds"); `SemanticsNode.touchBoundsInRoot` is not public.
- * 4. **A label for TalkBack** on every such node: a content description, a text or an edited value.
+ * 4. **A label for TalkBack** on every such node: a content description, a text, an edited value or a field's hint text.
  *
  * Every scroll position is put back afterwards.
  */
@@ -356,25 +356,48 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         if (container !in scrolled) scrolled[container] = start
         scrollBy(container, -FAR)
         val open = parts.toMutableList()
+        var steps = 0
         repeat(MAX_STEPS) {
-            val step = view(container, rules) ?: return open
+            steps++
+            val step = view(container, rules) ?: return open.also { explain(it, null, "sweep ended with no view", steps) }
             open.removeAll { part -> seenWhole(part, step) }
             if (open.isEmpty()) return open
             val next = open.mapNotNull { part -> step.nodes[part.node]?.let { unclipped(it).top - step.top(part) } }
                 .filter { it > SLACK_PX }
-                .minOrNull() ?: return open
+                .minOrNull() ?: return open.also { explain(it, step, "sweep ended with nothing more below the top", steps) }
             val before = axisValue(container)
             scrollBy(container, next)
-            if (abs(axisValue(container) - before) < 0.5f) return open
+            if (abs(axisValue(container) - before) < 0.5f) return open.also { explain(it, view(container, rules), "sweep ended at the end of the scrolling", steps) }
         }
-        return open
+        return open.also { explain(it, view(container, rules), "sweep ended after $MAX_STEPS steps", steps) }
+    }
+
+    /** Why scrolling left [open] parts unseen: where each stands against the room, in px. */
+    private fun explain(open: List<Pending>, step: Step?, why: String, steps: Int) {
+        if (open.isEmpty()) return
+        Log.i(LOG_TAG, "unseen: $why after $steps steps, ${open.size} parts open, room ${step?.room}")
+        for (part in open.take(EXPLAINED_PARTS)) {
+            val node = step?.nodes?.get(part.node)
+            val tagged = node?.let { n -> (sequenceOf(n) + ancestors(n)).firstOrNull { tagOf(it) != null } }
+            Log.i(LOG_TAG, "  open: ${part.name}: laid out ${node?.let { unclipped(it) }}, drawn ${node?.boundsInRoot}, room ${step?.let { Rect(it.room.left, it.top(part), it.room.right, it.bottom(part)) }}, in ${tagged?.let { tagOf(it) }} laid out ${tagged?.let { unclipped(it) }}")
+        }
     }
 
     private fun oneByOne(parts: List<Pending>, rules: ScreenRules): List<Pending> = parts.filter { part ->
-        runCatching { compose.onNode(matching(part.node), useUnmergedTree = true).performScrollTo() }
+        val scrolled = runCatching { compose.onNode(matching(part.node), useUnmergedTree = true).performScrollTo() }
         compose.waitForIdle()
-        val step = part.container?.let { view(it, rules) } ?: return@filter true
-        !seenWhole(part, step)
+        val step = part.container?.let { view(it, rules) }
+        if (step == null) {
+            explain(listOf(part), null, "scrolled to one by one, without a view of its container", 1)
+            return@filter true
+        }
+        (!seenWhole(part, step)).also { open ->
+            if (open) {
+                val container = step.nodes[part.container]
+                val how = scrolled.exceptionOrNull()?.let { "scrolled to one by one, which failed: ${it.javaClass.simpleName}" } ?: "scrolled to one by one"
+                explain(listOf(part), step, "$how in ${container?.let { tagOf(it) ?: it.config.joinToString(limit = 3) { (key, _) -> key.name } }} at ${container?.let { unclipped(it) }}", 1)
+            }
+        }
     }
 
     /** What a container shows now: its room, the covers over it, and the nodes of its root. */
@@ -441,7 +464,12 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
             val described = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.isNotBlank() }
             val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() }
             val value = node.config.getOrNull(SemanticsProperties.EditableText)?.text?.isNotBlank() == true
-            if (!described && !texts && !value) add("no label", "${describe(node)} can be tapped but has no words for TalkBack")
+            // A field whose label stands above it has its name as hint text (PR 331), which
+            // Android hands to TalkBack as the field's hint, empty or not. Only a field's: TalkBack
+            // does not read the hint of anything else.
+            val hint = SemanticsProperties.EditableText in node.config &&
+                node.config.getOrNull(SemanticsProperties.HintText)?.isNotBlank() == true
+            if (!described && !texts && !value && !hint) add("no label", "${describe(node)} can be tapped but has no words for TalkBack")
         }
     }
 
@@ -460,7 +488,14 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
     private fun frameOf(root: SemanticsNode, nodes: List<SemanticsNode>, tag: String): Rect =
         nodes.firstOrNull { tagOf(it) == tag }?.let { unclipped(it) } ?: unclipped(root)
 
-    private fun scrollAncestor(node: SemanticsNode): SemanticsNode? = ancestors(node).firstOrNull { SemanticsActions.ScrollBy in it.config }
+    /**
+     * What scrolls [node] into view. Not a text field: a field scrolls only the text typed into it,
+     * sideways, never its label, which stands in its border above it. Taken as the container, the
+     * field made a label in the border look cut whenever the field was below the fold (screens block
+     * of run 51514408221: "Stream-Adresse (RTSP)" at font 1.3 on the small phone, in seven languages).
+     */
+    private fun scrollAncestor(node: SemanticsNode): SemanticsNode? =
+        ancestors(node).firstOrNull { SemanticsActions.ScrollBy in it.config && SemanticsProperties.EditableText !in it.config }
 
     private fun inside(node: SemanticsNode, ancestor: LayoutInfo): Boolean = ancestors(node).any { it.layoutInfo === ancestor }
 
@@ -539,6 +574,9 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         const val EXCERPT = 60
         const val FAR = 1_000_000f
         const val MAX_STEPS = 60
+
+        /** How many unseen parts of a sweep the log explains. */
+        const val EXPLAINED_PARTS = 5
         const val ADDRESS_CHARS = ":/._@\\-"
 
         private fun tagOf(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.TestTag)

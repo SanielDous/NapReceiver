@@ -83,7 +83,7 @@ class DeviceNotesE2eTest {
         setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
         // The camera is heard unless the test says otherwise, whatever another test left behind.
         mediaVolumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 2 + 1, 0)
+        setMediaVolume(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 2 + 1)
         MonitorService.bluetoothOutputForTests = null
         DeviceChecks.fixedForTests = null
         Cleanup.clearStores(context)
@@ -100,9 +100,9 @@ class DeviceNotesE2eTest {
     fun tearDown() {
         try {
             // Whatever happened: "Do not disturb" off, so that no other test runs under it.
-            shell("cmd notification set_dnd off")
+            setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
             MonitorService.bluetoothOutputForTests = null
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, mediaVolumeBefore, 0)
+            setMediaVolume(mediaVolumeBefore)
             Cleanup.stopMonitoring(context)
         } finally {
             scenario.close()
@@ -449,6 +449,34 @@ class DeviceNotesE2eTest {
         waitUntil("do not disturb is $mode", UI_MS) { notifications.currentInterruptionFilter == filter }
     }
 
+    /**
+     * Sets the media volume once Android lets the test do it again after "Do not disturb".
+     *
+     * Total silence also puts the ringer into silent mode and makes the media stream follow it.
+     * Android reports the mode as off a moment before it has set the ringer back to normal: in
+     * that gap a media volume above zero would end the silent ringer, and Android refuses it with
+     * "Not allowed to change Do Not Disturb state" (seen on API 37.2 in run 51523643807, where
+     * the ringer came back about 50 ms after the mode). So this tries again for a short while.
+     */
+    private fun setMediaVolume(index: Int) {
+        val deadline = SystemClock.elapsedRealtime() + VOLUME_MS
+        while (true) {
+            try {
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+                return
+            } catch (refused: SecurityException) {
+                if (SystemClock.elapsedRealtime() >= deadline) {
+                    throw AssertionError(
+                        "Android still refused the media volume $index $VOLUME_MS ms after \"Do not disturb\" " +
+                            "went off: ringer mode ${audio.ringerMode}, filter ${notifications.currentInterruptionFilter}",
+                        refused,
+                    )
+                }
+                SystemClock.sleep(POLL_MS)
+            }
+        }
+    }
+
     private fun shell(command: String) {
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
     }
@@ -530,6 +558,9 @@ class DeviceNotesE2eTest {
         const val UI_MS = 15_000L
         const val CONNECT_MS = 30_000L
         const val POLL_MS = 100L
+
+        /** How long Android may take to leave the silent ringer after "Do not disturb" went off. */
+        const val VOLUME_MS = 5_000L
         const val LOG_LINES = 40
         const val ANDROID_17 = 37
         const val RTSP_PORT = 554

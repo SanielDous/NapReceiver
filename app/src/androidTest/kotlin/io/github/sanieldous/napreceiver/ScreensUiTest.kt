@@ -345,6 +345,12 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_audio_only").performClick()
         compose.onNodeWithTag("camera_audio_only").assertIsOff()
         compose.onNodeWithTag("camera_check_fields").assertExists()
+        // The field in error gets the focus, so the keyboard comes up and the page shrinks above
+        // it, a few hundred milliseconds after the click. A scroll made while it still moves can
+        // leave the message below the page once it has stopped (run 51523643807, API 37.2, a
+        // window 320 × 640 dp). So the scroll waits until keyboard and field are at rest; the
+        // message is then found with the keyboard open.
+        compose.waitUntilAtRest("camera_main_url")
         compose.onNodeWithText(context.getString(R.string.camera_problem_main_url)).performScrollTo().assertIsDisplayed()
     }
 
