@@ -44,6 +44,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
@@ -66,6 +67,7 @@ import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.LiveCheck
+import io.github.sanieldous.napreceiver.ui.AlarmToneNotes
 import io.github.sanieldous.napreceiver.ui.CameraChoice
 import io.github.sanieldous.napreceiver.ui.CameraScreen
 import io.github.sanieldous.napreceiver.ui.CameraSearchDialog
@@ -159,6 +161,16 @@ class ScreenMatrixTest(private val run: Run) {
         HOME_INTERRUPTED("home-interrupted"),
         HOME_ALARM("home-alarm"),
         HOME_TEST_ALARM("home-test-alarm"),
+        /** F23, issue #326: an alarm whose tone does not play, with the longest sentence (alarm volume zero). */
+        HOME_ALARM_TONE_MISSING("home-alarm-tone-missing"),
+        /** F23, issue #326: a test alarm silenced by a mode such as "Do not disturb", which is named. */
+        HOME_TEST_ALARM_TONE_MISSING("home-test-alarm-tone-missing"),
+        /**
+         * F23, #284 (review of PR #344, S4): the fullest home screen of an alarm. A real alarm under
+         * a mode that silences alarms: the sentence naming the mode on the card, and below it the
+         * note of #284 with its button to Android's page.
+         */
+        HOME_ALARM_UNDER_MODE("home-alarm-under-mode"),
         HOME_ENDED("home-ended"),
         HOME_CAMERA_CHOICE("home-camera-choice"),
         START_CHECK("start-check"),
@@ -172,6 +184,8 @@ class ScreenMatrixTest(private val run: Run) {
         SETUP_BATTERY("setup-battery"),
         SETUP_TEST_ALARM("setup-test-alarm"),
         SETUP_TEST_ALARM_SOUNDING("setup-test-alarm-sounding"),
+        /** F23, issue #326: the test alarm of the setup sounds, and its tone does not play. */
+        SETUP_TEST_ALARM_TONE_MISSING("setup-test-alarm-tone-missing"),
         CAMERAS("cameras"),
         CAMERAS_LOCKED("cameras-locked-alarm"),
         CAMERA_FIND("camera-find"),
@@ -223,6 +237,8 @@ class ScreenMatrixTest(private val run: Run) {
             for (case in run.cases) {
                 val where = "${case.id} in ${run.language}, ${run.look.name} ${run.look.widthDp}x${run.look.heightDp} dp, font ${run.fontScale}"
                 findings += runCatching {
+                    // F23: the sentence about the tone, as the phone would have it during this case.
+                    AlarmToneNotes.fixedForTests = toneNote(case)
                     compose.runOnIdle { shown = case }
                     compose.waitForIdle()
                     prepare(case)
@@ -232,6 +248,7 @@ class ScreenMatrixTest(private val run: Run) {
             compose.runOnIdle { shown = null }
         } finally {
             noteHelpForTests = true
+            AlarmToneNotes.fixedForTests = null
         }
         if (run.counterProof) {
             // The check must be able to fail: the layout of main before PR 282 cut the note off.
@@ -324,7 +341,7 @@ class ScreenMatrixTest(private val run: Run) {
                     battery = BATTERY,
                 ),
             )
-            Case.HOME_ALARM -> Home(
+            Case.HOME_ALARM, Case.HOME_ALARM_TONE_MISSING, Case.HOME_ALARM_UNDER_MODE -> Home(
                 MonitorUi(
                     state = WatchdogState.ALARM,
                     stateText = words.getString(R.string.card_alarm),
@@ -334,9 +351,10 @@ class ScreenMatrixTest(private val run: Run) {
                     alarm = true,
                     alarmSounding = true,
                     battery = BATTERY,
+                    alarmSilencedByDnd = case == Case.HOME_ALARM_UNDER_MODE,
                 ),
             )
-            Case.HOME_TEST_ALARM -> Home(MonitorUi(testAlarmSounding = true))
+            Case.HOME_TEST_ALARM, Case.HOME_TEST_ALARM_TONE_MISSING -> Home(MonitorUi(testAlarmSounding = true))
             Case.HOME_ENDED -> Home(MonitorUi(endedUnexpectedly = true))
             Case.HOME_CAMERA_CHOICE -> Home(MonitorUi(), choices = CHOICES)
             Case.START_CHECK -> StartCheckDialog(problems = StartProblem.entries, onFix = { }, onStart = { }, onCancel = { })
@@ -358,7 +376,7 @@ class ScreenMatrixTest(private val run: Run) {
             Case.SETUP_NOTIFICATIONS -> Setup(SetupStep.NOTIFICATIONS)
             Case.SETUP_BATTERY -> Setup(SetupStep.BATTERY)
             Case.SETUP_TEST_ALARM -> Setup(SetupStep.TEST_ALARM)
-            Case.SETUP_TEST_ALARM_SOUNDING -> Setup(SetupStep.TEST_ALARM, sounding = true)
+            Case.SETUP_TEST_ALARM_SOUNDING, Case.SETUP_TEST_ALARM_TONE_MISSING -> Setup(SetupStep.TEST_ALARM, sounding = true)
             Case.CAMERAS -> Bars { CamerasScreen(cameras = CHOICES, inUseId = CHOICES.first().id, monitoring = false, onOpen = { }, onAdd = { }, onBack = { }) }
             Case.CAMERAS_LOCKED -> Bars {
                 CamerasScreen(cameras = CHOICES, inUseId = CHOICES.first().id, monitoring = true, onOpen = { }, onAdd = { }, onBack = { }, alarmSounding = true)
@@ -404,6 +422,9 @@ class ScreenMatrixTest(private val run: Run) {
             Case.SETUP_NOTIFICATIONS, Case.SETUP_BATTERY, Case.SETUP_TEST_ALARM,
             -> waitFor("setup_page")
             Case.SETUP_TEST_ALARM_SOUNDING -> waitFor("setup_alarm_acknowledge")
+            Case.SETUP_TEST_ALARM_TONE_MISSING -> waitFor("setup_alarm_tone_missing")
+            Case.HOME_ALARM_TONE_MISSING, Case.HOME_TEST_ALARM_TONE_MISSING, Case.HOME_ALARM_UNDER_MODE,
+            -> waitFor("home_alarm_tone_missing")
             Case.CAMERAS_LOCKED -> waitFor("cameras_acknowledge")
             Case.CAMERA_FIND -> waitFor("camera_find_again")
             Case.CAMERA_SEARCH_DIALOG -> waitFor("camera_search_result_${TAPO.host}")
@@ -485,14 +506,49 @@ class ScreenMatrixTest(private val run: Run) {
                 musts = homeMusts() + Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST),
                 moreBelow = HOME_MORE_BELOW,
             )
+        // F23, issue #326: besides, the sentence about the tone on the card, whole once scrolled to.
+        Case.HOME_ALARM_TONE_MISSING, Case.HOME_TEST_ALARM_TONE_MISSING ->
+            ScreenRules(
+                covers = listOf(HOME_COVER),
+                musts = homeMusts() + listOf(
+                    Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST),
+                    Must.tag("the sentence about the alarm tone", "home_alarm_tone_missing", Room.REACHABLE),
+                ),
+                moreBelow = HOME_MORE_BELOW,
+            )
+        // Besides, the note of #284 and its way to Android's page of "Do not disturb".
+        Case.HOME_ALARM_UNDER_MODE ->
+            ScreenRules(
+                covers = listOf(HOME_COVER),
+                musts = homeMusts() + listOf(
+                    Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST),
+                    Must.tag("the sentence about the alarm tone", "home_alarm_tone_missing", Room.REACHABLE),
+                    Must.tag("the note on Do not disturb", "home_dnd_hint", Room.REACHABLE),
+                    Must.tag("the way to Do not disturb", "home_open_dnd", Room.REACHABLE),
+                ),
+                moreBelow = HOME_MORE_BELOW,
+            )
         Case.HOME_CAMERA_CHOICE, Case.START_CHECK, Case.CAMERA_SEARCH_DIALOG, Case.STREAM_PICK -> ScreenRules(dialogOnly = true)
         Case.ALARM_SCREEN, Case.ALARM_SCREEN_TEST -> ScreenRules(musts = listOf(Must.tag("acknowledge alarm", "alarm_acknowledge", Room.WHOLE_AT_REST)))
         Case.SETUP_SAFETY_NOTE -> ScreenRules(musts = listOf(SAFETY_NOTE))
         Case.SETUP_TEST_ALARM_SOUNDING -> ScreenRules(musts = listOf(Must.tag("acknowledge test alarm", "setup_alarm_acknowledge", Room.WHOLE_AT_REST)))
+        Case.SETUP_TEST_ALARM_TONE_MISSING -> ScreenRules(
+            musts = listOf(
+                Must.tag("acknowledge test alarm", "setup_alarm_acknowledge", Room.WHOLE_AT_REST),
+                Must.tag("the sentence about the alarm tone", "setup_alarm_tone_missing", Room.REACHABLE),
+            ),
+        )
         Case.CAMERAS_LOCKED -> ScreenRules(musts = listOf(Must.tag("acknowledge alarm", "cameras_acknowledge", Room.WHOLE_AT_REST)))
         Case.SETTINGS_SAFETY_NOTE -> ScreenRules(dialogOnly = true, musts = listOf(SAFETY_NOTE))
         Case.LOG -> ScreenRules(technicalTags = setOf("log_line"))
         else -> ScreenRules()
+    }
+
+    /** F23, issue #326: the sentence about the tone a case shows, or none. */
+    private fun toneNote(case: Case): AlarmToneNote? = when (case) {
+        Case.HOME_ALARM_TONE_MISSING, Case.SETUP_TEST_ALARM_TONE_MISSING -> AlarmToneNote.VOLUME_ZERO
+        Case.HOME_TEST_ALARM_TONE_MISSING, Case.HOME_ALARM_UNDER_MODE -> AlarmToneNote.SILENCED_BY_MODE
+        else -> null
     }
 
     /** O13, O11: the state with its first line at rest, and the safety note of the home screen reachable. */
@@ -769,6 +825,22 @@ class ScreenMatrixTest(private val run: Run) {
             Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_PICTURE_OLD, Case.HOME_PICTURE_STUCK), subset = true),
             // Issue #323: the words of a camera with sound only, in the same place.
             Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_PICTURE_NONE), subset = true),
+            // Issue #326: the sentence about a missing alarm tone on the card and in the setup, at
+            // twice the font on the small phone, and during an alarm on the store phone, where the
+            // safety note stood whole without scrolling before.
+            Run(
+                "de",
+                SMALL_PHONE,
+                2f,
+                listOf(
+                    Case.HOME_ALARM_TONE_MISSING,
+                    Case.HOME_TEST_ALARM_TONE_MISSING,
+                    Case.SETUP_TEST_ALARM_TONE_MISSING,
+                    Case.HOME_ALARM_UNDER_MODE,
+                ),
+                subset = true,
+            ),
+            Run("es", STORE_PHONE, 1f, listOf(Case.HOME_ALARM_TONE_MISSING), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.

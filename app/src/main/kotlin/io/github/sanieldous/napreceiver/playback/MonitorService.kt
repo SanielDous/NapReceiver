@@ -65,6 +65,7 @@ import io.github.sanieldous.napreceiver.BuildConfig
 import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.DeviceNote
@@ -2855,7 +2856,12 @@ class MonitorService : MediaSessionService() {
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         alarmPlayer = AlarmPlayer(this).apply {
             // Decision of 22.12.2026 (issue #261): the alarm screen says when its tone does not play.
-            onToneMissing = { missing -> MonitorMode.alarmToneMissing = missing }
+            // So do the home screen, the test alarm in the setup and the settings (they read the
+            // flag), and the alarm notification, which gets the line or loses it here.
+            onToneMissing = { missing ->
+                MonitorMode.alarmToneMissing = missing
+                alarmNotificationToneChanged()
+            }
         }
         MonitorMode.alarmToneMissing = false
         wakeLock = getSystemService(PowerManager::class.java)
@@ -3604,16 +3610,49 @@ class MonitorService : MediaSessionService() {
         if (!testAlarm) return
         testAlarm = false
         handler.removeCallbacks(testAlarmOver)
+        val tone = testAlarmTone()
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         MonitorMode.testAlarmSounding = false
-        testAlarmEnded(how)
+        testAlarmEnded(how, tone)
         DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
         if (leaveFront) leaveFront()
     }
 
-    private fun testAlarmEnded(how: TestAlarm.End) = MonitorMode.testAlarmEndedNow(how)
+    private fun testAlarmEnded(how: TestAlarm.End, tone: TestAlarm.ToneAtEnd = TestAlarm.ToneAtEnd.PLAYING) =
+        MonitorMode.testAlarmEndedNow(how, tone)
+
+    /**
+     * F23, O12: what the tone of the test alarm did, read before the player stops (which forgets it
+     * and puts a raised alarm volume back).
+     */
+    private fun testAlarmTone(): TestAlarm.ToneAtEnd = TestAlarm.toneAtEnd(
+        missing = alarmPlayer.toneMissing,
+        playedOnce = alarmPlayer.tonePlayedOnce,
+        volumeZero = alarmVolumeIsZero(),
+        // Review of PR #284, S1: under such a mode neither tone nor vibration came through.
+        silencedByMode = alarmsSilencedByModeNow(),
+    )
+
+    /**
+     * F23: whether a mode such as "Do not disturb" silences alarms now. Only this reading may fail
+     * on some phone; it then counts as no such mode, so that a missing tone is still said (review
+     * of PR #344, S1). Logged once per service, without the reason's text.
+     */
+    private fun alarmsSilencedByModeNow(): Boolean = runCatching { DeviceChecks(this).alarmsSilencedByDnd() }
+        .onFailure {
+            if (!modeReadingFailureLogged) {
+                modeReadingFailureLogged = true
+                DiagnosticLog.add(LOG_TAG, "mode for alarms not readable: ${it.javaClass.simpleName}")
+            }
+        }
+        .getOrDefault(false)
+
+    private var modeReadingFailureLogged = false
+
+    private fun alarmVolumeIsZero(): Boolean =
+        runCatching { getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0 }.getOrDefault(false)
 
     /**
      * O12: "acknowledge" of the test alarm. It never resumes anything: a tap that comes after the
@@ -4241,11 +4280,12 @@ class MonitorService : MediaSessionService() {
         if (testAlarm) {
             testAlarm = false
             MonitorMode.testAlarmSounding = false
-            testAlarmEnded(TestAlarm.End.STOPPED)
+            testAlarmEnded(TestAlarm.End.STOPPED, testAlarmTone())
         }
         stopWatching()
         monitoring = false
         handler.removeCallbacks(resetCard)
+        handler.removeCallbacks(alarmToneNoteTick)
         alarmPlayer.stop()
         worker.shutdownNow()
         knocker.shutdownNow()
@@ -4282,6 +4322,18 @@ class MonitorService : MediaSessionService() {
         update: Boolean = false,
         test: Boolean = false,
     ): Notification {
+        // F23 (issue #326): while the tone of the alarm is not heard, the notification says so with
+        // the sentence of the alarm screen, for whoever sees it in place of that screen (phone in
+        // use, full screen not allowed). Kept with the words, to write the same notification again
+        // when the sentence changes (alarmNotificationToneChanged).
+        val note = alarmToneNoteNow()
+        alarmNotificationShown = AlarmNotificationText(title, text, outageSinceMs, test, note)
+        // The first post of an alarm: a refusal of an earlier alarm does not count for this one.
+        if (!update) inFrontRewriteRefused = false
+        val shown = if (note != null) text + "\n" + getString(alarmToneNoteText(note)) else text
+        // Follows the sentence while this alarm runs; ends by itself once none runs (see there).
+        handler.removeCallbacks(alarmToneNoteTick)
+        handler.postDelayed(alarmToneNoteTick, ALARM_TONE_NOTE_TICK_MS)
         // O12: the test alarm has an acknowledge of its own, which never resumes monitoring.
         val acknowledge = PendingIntent.getService(
             this,
@@ -4294,8 +4346,8 @@ class MonitorService : MediaSessionService() {
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentText(shown)
+            .setStyle(Notification.BigTextStyle().bigText(shown))
             .setContentIntent(openApp())
             .setCategory(Notification.CATEGORY_ALARM)
             // A new text for an alarm that goes on does not alert again.
@@ -4323,6 +4375,100 @@ class MonitorService : MediaSessionService() {
                 Notification.Action.Builder(null, getString(R.string.action_acknowledge), acknowledge).build(),
             )
             .build()
+    }
+
+    /**
+     * The words of the alarm notification last built, and the sentence about the tone it carries
+     * ([note]), to write it again when only that sentence changes.
+     */
+    private class AlarmNotificationText(
+        val title: String,
+        val text: String,
+        val outageSinceMs: Long?,
+        val test: Boolean,
+        val note: AlarmToneNote?,
+        /** False after a rewrite that did not reach Android: the next tick tries again. */
+        val posted: Boolean = true,
+    ) {
+        fun notPosted() = AlarmNotificationText(title, text, outageSinceMs, test, note, posted = false)
+    }
+
+    private var alarmNotificationShown: AlarmNotificationText? = null
+
+    /** Android refused a rewrite through startForeground during this alarm; cleared by its first post. */
+    private var inFrontRewriteRefused = false
+
+    /**
+     * F23: the sentence about the tone of the alarm that sounds now, chosen as on the alarm screen
+     * ([AlarmToneNote]); null while no alarm of this service runs. Never throws.
+     */
+    private fun alarmToneNoteNow(): AlarmToneNote? {
+        if (!alarmRunsWithNotification()) return null
+        val missing = MonitorMode.alarmToneMissing
+        // Neither reading throws (both fall back): a missing tone is said whatever else fails.
+        return AlarmToneNote.of(
+            toneMissing = missing,
+            volumeZero = missing && alarmVolumeIsZero(),
+            silencedByMode = alarmsSilencedByModeNow(),
+        )
+    }
+
+    /**
+     * An alarm of this service runs and its notification stands: the alarm of an outage, "monitoring
+     * ended" (F41) or the test alarm. Each of them clears its mark when it ends, and the player is
+     * stopped then as well.
+     */
+    private fun alarmRunsWithNotification(): Boolean =
+        alarmPlayer.isActive && (MonitorMode.alarmSounding || testAlarm || endedAlarm != null)
+
+    /**
+     * F23 (issue #326): the sentence about the tone may have changed: the tone went missing or plays
+     * again (told by the alarm player), the alarm volume left zero, or a mode such as "Do not
+     * disturb" came or went (looked at once a second by [alarmToneNoteTick]). If it did, the alarm
+     * notification that stands is written again with the same words and the new sentence, or
+     * without one. It alerts not again (setOnlyAlertOnce): no sound, no vibration, no full screen
+     * once more. Only while an alarm runs: a notification that was taken away (acknowledged, ended)
+     * never comes back from here, since each alarm clears its mark and stops the player first. Not
+     * read from Android's list of active notifications: a notification posted a moment ago may not
+     * be listed yet. Never throws: it runs inside the check of the alarm tone, whose next check
+     * must still be planned.
+     *
+     * The test alarm and the alarm that says monitoring ended (F41) stand in front with this
+     * notification, posted through startForeground, which Android hands on later on a way of its
+     * own. A plain notify straight after it could arrive first and be overwritten by the older
+     * post (review of PR #344, S2). Their rewrite takes the same way, so the two arrive in order.
+     * The sentence counts as shown only once the post that carries it went out.
+     */
+    private fun alarmNotificationToneChanged() {
+        runCatching {
+            val shown = alarmNotificationShown ?: return
+            if (!alarmRunsWithNotification()) return
+            if (shown.posted && alarmToneNoteNow() == shown.note) return
+            val notification =
+                buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test)
+            // In front already, so going in front again only replaces the notification; should
+            // Android refuse it all the same, the plain way still carries the sentence, and for the
+            // rest of this alarm it is the only way tried (goInFront logs the refusal once).
+            val inFront = (testAlarm || endedAlarm != null) && !inFrontRewriteRefused &&
+                goInFront(NOTIFICATION_ALARM, notification).also { if (!it) inFrontRewriteRefused = true }
+            if (!inFront) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ALARM, notification)
+        }.onFailure {
+            alarmNotificationShown = alarmNotificationShown?.notPosted()
+            DiagnosticLog.add(LOG_TAG, "alarm notification not rewritten: ${it.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Once a second while an alarm runs: [alarmNotificationToneChanged]. Ends with the alarm. The
+     * next one is planned first: a rewrite plans it anew (buildAlarmNotification), and there is
+     * only ever one.
+     */
+    private val alarmToneNoteTick = object : Runnable {
+        override fun run() {
+            if (!alarmRunsWithNotification()) return
+            handler.postDelayed(this, ALARM_TONE_NOTE_TICK_MS)
+            alarmNotificationToneChanged()
+        }
     }
 
     /**
@@ -4446,6 +4592,9 @@ class MonitorService : MediaSessionService() {
 
         private const val CARD_LOCK_MS = 8_000L
         private const val TEST_ALARM_LOCK_MARGIN_MS = 10_000L
+
+        /** F23: how often the alarm notification looks whether its sentence about the tone changed. */
+        private const val ALARM_TONE_NOTE_TICK_MS = 1_000L
         private const val LEVEL_SECONDS = 5
 
         /** F11a: lines about waits of the player in the background, at most this many a run. */

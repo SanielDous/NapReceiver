@@ -74,6 +74,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
@@ -82,7 +83,9 @@ import io.github.sanieldous.napreceiver.core.view.ZoomSection
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.device.BatteryNow
+import io.github.sanieldous.napreceiver.playback.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.Accessibility
+import io.github.sanieldous.napreceiver.ui.AlarmToneNotes
 import io.github.sanieldous.napreceiver.ui.CameraChoice
 import io.github.sanieldous.napreceiver.ui.HomeChipWarning
 import io.github.sanieldous.napreceiver.ui.HomeScreen
@@ -726,6 +729,142 @@ class HomeLayoutUiTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * F23, issue #326: during an alarm whose tone is not heard, the sentence of the alarm screen
+     * stands on the red card below the state, in every language with the longer of its two long
+     * forms (alarm volume zero, a mode such as "Do not disturb"), on the store phone and the phone
+     * at the normal font and on the store phone and a small phone at larger fonts. It is laid out
+     * whole and comes whole into view above "Acknowledge alarm", at rest or scrolled to; the first
+     * line of the state stays in view above the acknowledge, which takes a tap (F8). All cases are
+     * looked at before the test fails.
+     */
+    @Test
+    fun duringAnAlarmWithoutItsToneTheSentenceStandsWholeInEveryLanguage() {
+        class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets)
+        val storeBars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        val cases = listOf(
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, storeBars),
+            Case(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, storeBars),
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1.3f, storeBars),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1.3f, WindowInsets(0)),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, WindowInsets(0)),
+        )
+        var words by mutableStateOf(context.resources)
+        fun longest(resources: Resources): AlarmToneNote =
+            listOf(AlarmToneNote.VOLUME_ZERO, AlarmToneNote.SILENCED_BY_MODE).maxBy { resources.getString(alarmToneNoteText(it)).length }
+        fun look(case: Case, locale: Locale) = Look(case.widthDp, case.heightDp, case.fontScale, locale, case.insets)
+        try {
+            AlarmToneNotes.fixedForTests = longest(resources(Locale.ENGLISH))
+            screen(look(cases.first(), Locale.ENGLISH)) {
+                alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+            }
+            val failures = mutableListOf<String>()
+            for (locale in APP_LOCALES) {
+                val note = longest(resources(locale))
+                for (case in cases) {
+                    // Before the new look: its screen reads the sentence when it is built.
+                    AlarmToneNotes.fixedForTests = note
+                    compose.runOnIdle { words = resources(locale) }
+                    show(look(case, locale))
+                    val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale} $note"
+                    save("alarm-tone-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
+                    val found = compose.onAllNodesWithTag("home_alarm_tone_missing").fetchSemanticsNodes()
+                    if (found.isEmpty()) {
+                        failures += "$what: no sentence on the card"
+                        continue
+                    }
+                    val line = found.single()
+                    val expected = words.getString(alarmToneNoteText(note))
+                    if (line.config.getOrNull(SemanticsProperties.Text)?.joinToString("") != expected) failures += "$what: the sentence says something else"
+                    val text = layout(line)
+                    if ((0 until text.lineCount).any { text.isLineEllipsized(it) } || text.getLineBottom(text.lineCount - 1) > text.size.height + 1f) {
+                        failures += "$what: the sentence is not laid out whole"
+                    }
+                    val card = unclipped("home_state_tone")
+                    val shownLine = unclipped("home_alarm_tone_missing")
+                    if (shownLine.top < card.top - 1f || shownLine.bottom > card.bottom + 1f) failures += "$what: the sentence $shownLine stands outside the card $card"
+                    runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
+                    // At rest, or scrolled to: whole between the top of the view and the acknowledge.
+                    // A sentence higher than that room (twice the font on a small phone) is read
+                    // by scrolling through it: its first line comes to the top of the view, its
+                    // last line above the acknowledge.
+                    scrollBy(-FAR)
+                    val room = unclipped("home_acknowledge").top - viewTop()
+                    fun topInView() = unclipped("home_alarm_tone_missing").top >= viewTop() - 1f
+                    fun bottomInView() = unclipped("home_alarm_tone_missing").bottom <= unclipped("home_acknowledge").top + 1f
+                    if (topInView() && bottomInView()) continue
+                    scrollBy(unclipped("home_alarm_tone_missing").top - viewTop())
+                    if (unclipped("home_alarm_tone_missing").height <= room) {
+                        if (!topInView() || !bottomInView()) failures += "$what: scrolled to, the sentence ${unclipped("home_alarm_tone_missing")} is not whole above the acknowledge ${unclipped("home_acknowledge")}"
+                        continue
+                    }
+                    if (!topInView()) failures += "$what: the start of the sentence ${unclipped("home_alarm_tone_missing")} does not come into view below ${viewTop()}"
+                    scrollBy(unclipped("home_alarm_tone_missing").bottom - unclipped("home_acknowledge").top)
+                    if (!bottomInView()) failures += "$what: the end of the sentence ${unclipped("home_alarm_tone_missing")} does not come into view above ${unclipped("home_acknowledge")}"
+                }
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally {
+            AlarmToneNotes.fixedForTests = null
+        }
+    }
+
+    /**
+     * F8, F23, #284 (review of PR #344, S4): the fullest home screen of an alarm, a real alarm under
+     * a mode that silences alarms. On the card the sentence naming the mode, below it the note of
+     * #284 with its button. In every language, on the store phone at the normal font and on a small
+     * phone at twice the font, the picture stays at half its height at least (or keeps its size
+     * where even that is not enough), the first line of the state stays in view above "Acknowledge
+     * alarm", which takes a tap, and the sentence, the note and its button can be reached. All
+     * cases are looked at before the test fails.
+     */
+    @Test
+    fun anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge() {
+        class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets)
+        val cases = listOf(
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, WindowInsets(0)),
+        )
+        fun look(case: Case, locale: Locale) = Look(case.widthDp, case.heightDp, case.fontScale, locale, case.insets)
+        var ui by mutableStateOf(connected)
+        try {
+            AlarmToneNotes.fixedForTests = AlarmToneNote.SILENCED_BY_MODE
+            screen(look(cases.first(), Locale.ENGLISH)) { ui }
+            val failures = mutableListOf<String>()
+            for (locale in APP_LOCALES) {
+                val words = resources(locale)
+                for (case in cases) {
+                    val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale}"
+                    compose.runOnIdle { ui = connected.copy(stateText = words.getString(R.string.watchdog_connected)) }
+                    show(look(case, locale))
+                    val full = unclipped("video")
+                    compose.runOnIdle {
+                        ui = alarm.copy(
+                            stateText = words.getString(R.string.card_alarm),
+                            stateCause = words.getString(R.string.cause_player_error),
+                            alarmSilencedByDnd = true,
+                        )
+                    }
+                    compose.waitForIdle()
+                    save("alarm-under-mode-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
+                    val picture = unclipped("video")
+                    if (picture.height < full.height * MIN_PICTURE_SHARE - 1f) failures += "$what: the picture $picture is below half its height $full"
+                    for (tag in listOf("home_alarm_tone_missing", "home_dnd_hint", "home_open_dnd")) {
+                        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag"
+                    }
+                    runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
+                    for (tag in listOf("home_alarm_tone_missing", "home_dnd_hint", "home_open_dnd")) {
+                        runCatching { compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed() }
+                            .onFailure { failures += "$what: $tag cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
+                    }
+                }
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally {
+            AlarmToneNotes.fixedForTests = null
+        }
     }
 
     /**

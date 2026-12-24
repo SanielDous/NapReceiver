@@ -544,6 +544,11 @@
     <string name="test_alarm_text">This is only a test. Monitoring is off. A real alarm sounds the same way.</string>
     <string name="test_alarm_ended_monitoring">The test alarm stopped because monitoring started.</string>
     <string name="test_alarm_not_started">The test alarm could not start. A test alarm is only possible while monitoring is off and no alarm sounds.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">The test alarm only vibrated: the alarm sound could not be played.</string>
+    <string name="test_alarm_tone_stopped">At the end of the test alarm, the alarm sound was no longer playing. The phone vibrated instead.</string>
+    <string name="test_alarm_tone_volume_zero">The alarm sound of the test alarm did not play because the alarm volume is off. The phone vibrated.</string>
+    <string name="test_alarm_tone_silenced_by_mode">The test alarm neither rang nor vibrated: a mode such as Do Not Disturb is silencing alarms.</string>
     <string name="start_problem_alarm_channel_title">The alarm screen cannot appear</string>
     <string name="start_problem_alarm_channel_text">In Android\'s settings, the notifications of the alarm are switched off or turned down. The alarm still sounds, but the alarm screen does not appear.</string>
     <string name="start_problem_notice_channels_title">Important notifications are switched off</string>
