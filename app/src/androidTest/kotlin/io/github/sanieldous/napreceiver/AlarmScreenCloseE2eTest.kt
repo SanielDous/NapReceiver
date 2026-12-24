@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.ViewTreeObserver
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,24 +33,36 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Issue #350: the alarm screen closes by itself over the lock screen also when the alarm ends in
- * the very moment Android shows the screen there. In CI run 51588141339 (API 36) a `finish()` asked
- * between the screen's resume and the lock screen moving aside for it did not take: the screen
- * stayed in front, over the lock screen, until the phone was unlocked ten seconds later.
+ * Issue #350: the alarm screen over the lock screen, when what it shows is over as it appears.
  *
- * The test lets Android open the alarm screen over the dark, locked phone, as at night, and ends
- * the alarm the way the alarm notification's button does, at a sweep of moments after the screen
- * resumed. The screen closes through its own loop (the app's own close, not a `finish()` of the
- * test). For each moment the screen must be gone within [CLOSE_MS] without unlocking, with the lock
- * screen still there, the alarm silent and its notification gone. Every moment is tried, and a
- * failure lists all moments with what happened at each, so that the window shows. No compose rule:
- * the screen's loop runs on the real clock, as on a phone.
+ * In CI run 51588141339 (API 36) a test called `finish()` on the alarm screen about 50 ms after
+ * Android resumed it over the lock screen, before its first frame. The screen stayed in front until
+ * the phone was unlocked ten seconds later. Why that finish stayed pending is not known; it is one
+ * sample.
  *
- * Not reproduced through the app's own close in CI 51602791003: the screen's loop starts with its
- * first composition, so it asked the finish only after Android had the first frame (446 to 756 ms
- * after the resume) and the screen always closed within a second. The stale screen of 51588141339
- * came from a `finish()` of the test about 50 ms after the resume, before that frame. The test
- * keeps the app's close out of that window: a check moved to `onCreate` or `onResume` would fall in.
+ * The app finishes the screen only in the screen's own loop, which checks first when its content
+ * is composed. This test lets Android open the screen over the dark, locked phone, as at night, and
+ * ends the alarm in three ways:
+ *
+ * - [Way.EARLY], the case of #350: the alarm is over before the screen is even created. In the
+ *   callback before `onCreate` the test clears the flag the screen reads (`alarmSounding`), as the
+ *   service would on an acknowledge a moment earlier, and sends that acknowledge; the service's
+ *   command alone would reach the main thread behind the launch and might come after the first
+ *   frame. Repeated, so that most tries are with a warm process.
+ * - [Way.LATE]: the acknowledge of the notification's button, 500 ms after the resume, on a screen
+ *   that is shown (the control).
+ * - [Way.CAMERA]: the camera comes back as the screen resumes; F25 silences the alarm.
+ *
+ * For each try the test records when the alarm was silent, the screen's first draw (and whether it
+ * was silent and already finishing then), when the screen was seen finishing (read every few ms on
+ * the main thread, so a little late), paused and destroyed. Each try must show: the screen drawn
+ * before it was finished; for [Way.EARLY], the alarm silent before that first draw (else the try did
+ * not test the case and fails); the screen destroyed within [CLOSE_MS] of the silence, without
+ * unlocking; the lock screen still there, the alarm silent, its notification gone. All tries run,
+ * and a failure lists them all. No compose rule: the screen's loop runs on the real clock.
+ *
+ * A finish before the first draw fails the try even when the screen then closes: that is the moment
+ * of the one stale screen seen so far.
  */
 @RunWith(AndroidJUnit4::class)
 class AlarmScreenCloseE2eTest {
@@ -89,8 +102,7 @@ class AlarmScreenCloseE2eTest {
     @After
     fun tearDown() {
         try {
-            callback?.let { cb -> instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(cb) } }
-            main.removeCallbacksAndMessages(null)
+            stopWatching()
             Phone.screenOnAndUnlocked()
         } finally {
             if (lockScreenOnByTest) Phone.shell("locksettings set-disabled true")
@@ -118,27 +130,35 @@ class AlarmScreenCloseE2eTest {
         Cleanup.waitUntilServiceIsGone(context)
     }
 
-    /** What happened to the alarm screen at one moment of the sweep, in ms after its resume. */
-    private class Moment(val offsetMs: Long) {
+    private enum class Way { EARLY, LATE, CAMERA }
+
+    /** What happened in one try. Times in ms of `elapsedRealtime`; 0 = not (yet) seen. */
+    private class Moment(val way: Way, val index: Int) {
+        @Volatile var createdAt = 0L
         @Volatile var resumedAt = 0L
-        @Volatile var acknowledgedAt = 0L
-        @Volatile var finishingAt = 0L
+        @Volatile var silencedAt = 0L
+        @Volatile var firstDrawAt = 0L
+        @Volatile var silentAtFirstDraw: Boolean? = null
+        @Volatile var finishingAtFirstDraw: Boolean? = null
+        @Volatile var finishingSeenAt = 0L
         @Volatile var pausedAt = 0L
         @Volatile var destroyedAt = 0L
         @Volatile var activity: Activity? = null
-        var problem: String? = null
+        val problems = mutableListOf<String>()
 
-        private fun rel(at: Long) = if (at == 0L) "-" else "+${at - resumedAt}"
+        private fun rel(at: Long) = if (at == 0L || createdAt == 0L) "-" else "+${at - createdAt}"
 
         override fun toString(): String =
-            "offset $offsetMs ms: acknowledged ${rel(acknowledgedAt)}, finish asked ${rel(finishingAt)}, " +
-                "paused ${rel(pausedAt)}, destroyed ${rel(destroyedAt)} -> ${problem ?: "closed"}"
+            "try $index $way (ms after the screen's creation): resumed ${rel(resumedAt)}, silenced ${rel(silencedAt)}, " +
+                "first draw ${rel(firstDrawAt)} (silent $silentAtFirstDraw, finishing $finishingAtFirstDraw), " +
+                "finishing seen ${rel(finishingSeenAt)}, paused ${rel(pausedAt)}, destroyed ${rel(destroyedAt)}" +
+                " -> " + (if (problems.isEmpty()) "closed" else problems.joinToString("; "))
     }
 
     /**
-     * Issue #350: the alarm ends right as its screen appears over the lock screen (the button of
-     * the notification, at 0 to 500 ms after the screen resumed). The screen closes by itself,
-     * without unlocking, at every one of these moments.
+     * Issue #350: the alarm is over before its screen is created (four tries, three with a warm
+     * process), is acknowledged on the shown screen, or ends as the camera comes back. Each time the
+     * screen closes by itself over the lock screen, never before it was drawn.
      */
     @Test
     fun theAlarmScreenClosesOverTheLockScreenWhenTheAlarmEndsAsItAppears() {
@@ -147,94 +167,124 @@ class AlarmScreenCloseE2eTest {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
 
-        val moments = OFFSETS_MS.map { offset -> Moment(offset).also { sweep(it) } }
+        val moments = WAYS.mapIndexed { index, way -> Moment(way, index + 1).also { attempt(it) } }
         moments.forEach { Log.i(TAG, it.toString()) }
-        val failed = moments.filter { it.problem != null }
+        val failed = moments.filter { it.problems.isNotEmpty() }
         assertTrue(
-            "the alarm screen stayed over the lock screen at ${failed.size} of ${moments.size} moments " +
-                "(${failed.joinToString { "${it.offsetMs} ms" }}):\n${moments.joinToString("\n")}",
+            "${failed.size} of ${moments.size} tries failed (${failed.joinToString { "${it.index} ${it.way}" }}):\n" +
+                moments.joinToString("\n"),
             failed.isEmpty(),
         )
     }
 
-    /** One alarm with its screen over the dark, locked phone, ended [moment] after the screen resumed. */
-    private fun sweep(moment: Moment) {
+    /** One alarm with its screen over the dark, locked phone, ended in [moment]'s way. */
+    private fun attempt(moment: Moment) {
+        val name = "try ${moment.index} ${moment.way}"
         relay().pass()
-        waitUntil("the camera is back before the alarm at ${moment.offsetMs} ms", RECONNECT_MS) {
-            MonitorMode.state == WatchdogState.CONNECTED
-        }
-        waitUntil("no alarm screen is left before the alarm at ${moment.offsetMs} ms", UI_MS) { alarmScreens().isEmpty() }
+        waitUntil("the camera is back before $name", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("no alarm screen is left before $name", UI_MS) { alarmScreens().isEmpty() }
         Phone.screenOff()
         Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
         watch(moment)
 
         relay().cut()
-        waitUntil("the alarm at ${moment.offsetMs} ms", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) {
-            MonitorMode.state == WatchdogState.ALARM && MonitorMode.alarmSounding
+        // The callback may end the alarm as soon as the screen comes: the screen counts as well.
+        waitUntil("the alarm of $name", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) {
+            moment.createdAt != 0L || (MonitorMode.state == WatchdogState.ALARM && MonitorMode.alarmSounding)
         }
-        waitUntil("Android opens the alarm screen and the alarm is acknowledged at ${moment.offsetMs} ms", UI_MS) {
-            moment.acknowledgedAt != 0L
+        waitUntil("Android opens the alarm screen for $name", UI_MS) { moment.createdAt != 0L }
+        waitUntil("the alarm of $name falls silent", if (moment.way == Way.CAMERA) RECONNECT_MS else UI_MS) {
+            moment.silencedAt != 0L
         }
-        val deadline = moment.acknowledgedAt + CLOSE_MS
+        val deadline = moment.silencedAt + CLOSE_MS
         while (SystemClock.elapsedRealtime() < deadline && moment.destroyedAt == 0L) SystemClock.sleep(POLL_MS)
-        moment.problem = when {
-            moment.destroyedAt == 0L -> "still there ${CLOSE_MS} ms after the alarm ended (resumed: ${Phone.resumed<AlarmActivity>() != null})"
-            !Phone.keyguardLocked() -> "the lock screen went away"
-            MonitorMode.alarmSounding -> "the alarm still sounds"
-            alarmNotificationShown() -> "the alarm notification is still shown"
-            else -> null
+
+        if (moment.destroyedAt == 0L) {
+            moment.problems += "still there $CLOSE_MS ms after the alarm fell silent (resumed: ${Phone.resumed<AlarmActivity>() != null})"
         }
+        if (moment.firstDrawAt == 0L) moment.problems += "never drawn"
+        if (moment.finishingAtFirstDraw == true) moment.problems += "finished before its first draw"
+        if (moment.way == Way.EARLY && moment.silentAtFirstDraw != true) {
+            moment.problems += "the alarm was not silent before the first draw: the case of #350 was not tested"
+        }
+        if (!Phone.keyguardLocked()) moment.problems += "the lock screen went away"
+        if (MonitorMode.alarmSounding) moment.problems += "the alarm still sounds"
+        // The service's acknowledge or the camera's return takes the notification away a moment later.
+        val notificationUntil = SystemClock.elapsedRealtime() + UI_MS
+        while (alarmNotificationShown() && SystemClock.elapsedRealtime() < notificationUntil) SystemClock.sleep(POLL_MS)
+        if (alarmNotificationShown()) moment.problems += "the alarm notification is still shown"
         Log.i(TAG, moment.toString())
         stopWatching()
-        if (moment.problem != null) {
-            // Unlocking is what took the stale screen away in run 51588141339; the next moment
-            // starts without it.
+        if (moment.destroyedAt == 0L) {
+            // Unlocking took the stale screen away in run 51588141339; the next try starts without it.
             Phone.screenOnAndUnlocked()
             waitUntil("the stale alarm screen goes after unlocking", UI_MS) { alarmScreens().isEmpty() }
-            moment.problem = moment.problem + "; gone after unlocking"
+            moment.problems += "gone after unlocking"
         }
     }
 
     /**
-     * Watches the next alarm screen: when it resumes, the alarm is acknowledged after the moment's
-     * offset, on the main thread as the notification's button would reach the service; the moment
-     * the screen is asked to finish, pauses and is destroyed are written down.
+     * Watches the next alarm screen: ends the alarm in the moment's way, and writes down the first
+     * draw, the silence, the finish, the pause and the destruction of that screen.
      */
     private fun watch(moment: Moment) {
         val cb = ActivityLifecycleCallback { activity, stage ->
             if (activity !is AlarmActivity) return@ActivityLifecycleCallback
             val now = SystemClock.elapsedRealtime()
-            if (stage == Stage.RESUMED && moment.resumedAt == 0L) {
-                moment.resumedAt = now
+            if (stage == Stage.PRE_ON_CREATE && moment.createdAt == 0L) {
+                moment.createdAt = now
                 moment.activity = activity
-                val acknowledge = Runnable {
-                    moment.acknowledgedAt = SystemClock.elapsedRealtime()
+                if (moment.way == Way.EARLY) {
+                    // Before the screen exists: what the service's acknowledge sets, then that acknowledge.
+                    MonitorMode.alarmSounding = false
                     context.startService(MonitorService.acknowledgeIntent(context))
                 }
-                if (moment.offsetMs == 0L) {
-                    acknowledge.run()
-                } else {
-                    main.postDelayed(acknowledge, moment.offsetMs)
-                }
-                watchFinishing(moment, activity)
+                poll(moment, activity)
             }
-            if (stage == Stage.PAUSED && activity === moment.activity && moment.pausedAt == 0L) moment.pausedAt = now
-            if (stage == Stage.DESTROYED && activity === moment.activity && moment.destroyedAt == 0L) moment.destroyedAt = now
+            if (activity !== moment.activity) return@ActivityLifecycleCallback
+            if (stage == Stage.CREATED) watchFirstDraw(moment, activity)
+            if (stage == Stage.RESUMED && moment.resumedAt == 0L) {
+                moment.resumedAt = now
+                when (moment.way) {
+                    Way.LATE -> main.postDelayed({ context.startService(MonitorService.acknowledgeIntent(context)) }, LATE_MS)
+                    Way.CAMERA -> relay().pass()
+                    Way.EARLY -> Unit
+                }
+            }
+            if (stage == Stage.PAUSED && moment.pausedAt == 0L) moment.pausedAt = now
+            if (stage == Stage.DESTROYED && moment.destroyedAt == 0L) moment.destroyedAt = now
         }
         callback = cb
         instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(cb) }
     }
 
-    /** Writes down when the screen is first asked to finish, read every few ms on the main thread. */
-    private fun watchFinishing(moment: Moment, activity: Activity) {
+    /** The first draw of the screen's window, with what held at that moment. */
+    private fun watchFirstDraw(moment: Moment, activity: Activity) {
+        val observer = activity.window.decorView.viewTreeObserver
+        val listener = object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                if (moment.firstDrawAt != 0L) return
+                moment.firstDrawAt = SystemClock.elapsedRealtime()
+                moment.silentAtFirstDraw = !MonitorMode.alarmSounding
+                moment.finishingAtFirstDraw = activity.isFinishing
+                val self = this
+                // A draw listener must not be removed while it is called.
+                main.post { if (observer.isAlive) observer.removeOnDrawListener(self) }
+            }
+        }
+        observer.addOnDrawListener(listener)
+    }
+
+    /** Every few ms on the main thread: when the alarm is silent and when the screen is finishing. */
+    private fun poll(moment: Moment, activity: Activity) {
         main.post(
             object : Runnable {
                 override fun run() {
-                    if (activity.isFinishing) {
-                        moment.finishingAt = SystemClock.elapsedRealtime()
-                    } else if (SystemClock.elapsedRealtime() - moment.resumedAt < WATCH_FINISH_MS) {
-                        main.postDelayed(this, FINISH_POLL_MS)
-                    }
+                    val now = SystemClock.elapsedRealtime()
+                    if (moment.silencedAt == 0L && !MonitorMode.alarmSounding) moment.silencedAt = now
+                    if (moment.finishingSeenAt == 0L && activity.isFinishing) moment.finishingSeenAt = now
+                    val done = moment.destroyedAt != 0L || now - moment.createdAt > WATCH_MS
+                    if (!done) main.postDelayed(this, FINISH_POLL_MS)
                 }
             },
         )
@@ -292,16 +342,15 @@ class AlarmScreenCloseE2eTest {
         const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
         const val TAG = "AlarmScreenCloseE2eTest"
 
-        /**
-         * When the alarm ends, in ms after the screen resumed. In run 51588141339 the lock screen
-         * began to move aside 240 ms after the resume and was done after 440 ms; in the test of the
-         * dark phone of the same run, 330 and 555 ms. The screen's loop looks every 250 ms.
-         */
-        val OFFSETS_MS = listOf(0L, 50L, 100L, 150L, 200L, 300L, 500L)
+        /** The tries in order: the first is the first alarm screen of this test, the others are warm. */
+        val WAYS = listOf(Way.EARLY, Way.EARLY, Way.LATE, Way.EARLY, Way.CAMERA, Way.EARLY)
 
-        /** How long the screen may take to close after the alarm ended, without unlocking. */
+        /** The acknowledge of [Way.LATE], after the resume. */
+        const val LATE_MS = 500L
+
+        /** How long the screen may take to close after the alarm fell silent, without unlocking. */
         const val CLOSE_MS = 4_000L
-        const val WATCH_FINISH_MS = 6_000L
+        const val WATCH_MS = 90_000L
         const val FINISH_POLL_MS = 5L
 
         /** T3: the shortest detection time and grace period the settings allow. */

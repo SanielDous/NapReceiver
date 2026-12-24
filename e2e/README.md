@@ -109,17 +109,25 @@ action's default options without `-noaudio` and `-no-window`.
 ## The alarm screen over the lock screen
 
 `AlarmScreenE2eTest` lets Android open the alarm screen over the dark, locked phone and
-acknowledges it there. `AlarmScreenCloseE2eTest` (issue #350, shard 6) ends the alarm the way the
-notification's button does at 0, 50, 100, 150, 200, 300 and 500 ms after the screen resumed, while
-the lock screen still moves aside for it, and expects the screen to close by itself within 4 s
-without unlocking. It runs without a compose rule, so that the screen's own loop runs on the real
-clock. Its logcat lines (tag `AlarmScreenCloseE2eTest`) give for each moment when the finish was
-asked, when the screen paused and when it was destroyed. In its first run (CI 51602791003) the
-screen's loop asked the finish 446 to 756 ms after the resume, always after Android had the first
-frame ("Displayed"), and every moment closed within a second. A `finish()` before that first frame,
-as a test once called it directly (CI 51588141339), stayed without effect until the phone was
-unlocked; should the screen ever check earlier (in `onCreate` or `onResume`), this test is the one
-to show it.
+acknowledges it there. `AlarmScreenCloseE2eTest` (issue #350, shard 6) does the same six times in a
+row and ends each alarm in one of three ways: before the screen is even created (four tries; the
+first is the first alarm screen of the test, the others come with a warm process), with the
+notification's acknowledge 500 ms after the screen resumed, and by letting the camera come back as
+the screen resumes. For the early tries the test clears `MonitorMode.alarmSounding` in the callback
+before `onCreate` and sends the acknowledge: the service's command alone reaches the main thread
+behind the launch and may come after the first frame, and then the try would not test the case.
+
+Each try records the first draw of the screen's window (an `OnDrawListener`), whether the alarm
+was silent and the screen already finishing then, and when the screen paused and was destroyed;
+"finishing seen" is read every 5 ms on the busy main thread and comes a little late. A try fails
+when the screen was finished before its first draw, when an early try's alarm still sounded at the
+first draw (the case was not tested), or when the screen is not gone 4 s after the silence without
+unlocking. The logcat lines (tag `AlarmScreenCloseE2eTest`) list every try.
+
+Why: in run 51588141339 a test's own `finish()` about 50 ms after the resume, before the first
+frame, stayed without effect until the phone was unlocked. Why it hung is not known, and that is
+the only sample. The app finishes the screen only in its loop, whose first check comes with the
+first composition.
 
 ## Screens: sizes, fonts, languages
 
