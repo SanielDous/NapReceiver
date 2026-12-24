@@ -155,6 +155,16 @@ into the summary of the run. A test is
   times:", one that skips in some runs and passes in the others,
 - **missing in a run** when it did not run in a run in which others did: the run broke off.
 
+Issue #353, a known defect of the app: when the emulator's Wi-Fi fails Android's validation in a
+boot (its DNS probe is refused), mobile data becomes the default network and the Wi-Fi lingers in
+the background; the app binds its socket to that Wi-Fi and a direct connection to the camera fails
+with ENETUNREACH. It happens by chance per boot. `verdict.py` reads each run's `connectivity.txt`
+(taken before the run) and says per job which runs had a Wi-Fi that did not validate and which
+network was the default; a failure in such a run with ENETUNREACH ("no route") in its message or in
+the run's logcat is named "#353 (known app defect, Wi-Fi not validated in this boot)". It stays
+red: nothing is allowed away, and the emulator is not made to validate. The run's report lists
+those boots in a table of their own.
+
 A run whose Gradle failed without a failed test (the instrumentation crashed), without any result,
 or in which no test passed or failed (every one skipped, even if allowed) is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.2`.
 

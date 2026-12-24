@@ -209,6 +209,41 @@ def picture_branches(run):
     return branches
 
 
+# Issue #353: when the emulator's Wi-Fi fails Android's validation in a boot (its DNS probe is
+# refused), mobile data becomes the default network and the Wi-Fi lingers in the background; the
+# app binds its socket to that Wi-Fi and gets ENETUNREACH. A known defect of the app, by chance per
+# boot. connectivity.txt (taken by suite.sh before each run) tells whether the Wi-Fi validated and
+# which network is the default; a failure in such a run with ENETUNREACH ("no route") in its message
+# or in the run's logcat is named as #353. It stays red.
+NETWORK_AGENT = re.compile(r"NetworkAgentInfo\{network\{(\d+)\}.*?ni\{([A-Z_]+)[^ ]* (\w+).*?Score\(Policies : ([^ ;]*)")
+DEFAULT_NETWORK = re.compile(r"Active default network: (\d+)")
+UNREACHABLE = re.compile(r"ENETUNREACH|no route")
+ISSUE_353 = "#353 (known app defect, Wi-Fi not validated in this boot)"
+
+
+def network_state(run):
+    """{"wifi_validated": True, False or None (no Wi-Fi found), "default": "WIFI", "MOBILE", … or None}
+    from rep-k/connectivity.txt."""
+    path = run / "connectivity.txt"
+    state = {"wifi_validated": None, "default": None}
+    if not path.is_file():
+        return state
+    text = path.read_text(encoding="utf-8", errors="replace")
+    transports = {}
+    for match in NETWORK_AGENT.finditer(text):
+        transports.setdefault(match.group(1), (match.group(2), "IS_VALIDATED" in match.group(4).split("&")))
+    wifi = [validated for transport, validated in transports.values() if transport == "WIFI"]
+    state["wifi_validated"] = wifi[0] if wifi else None
+    default = DEFAULT_NETWORK.search(text)
+    if default and default.group(1) in transports:
+        state["default"] = transports[default.group(1)][0]
+    return state
+
+
+def unreachable_in_logcat(run):
+    return any("ENETUNREACH" in line for line in logcat_lines(run))
+
+
 def read_runs(directory, runs):
     """Per run k (1..runs): {"status": exit code or None, "cases": {test: (outcome, lines)}}."""
     result = {}
@@ -230,7 +265,8 @@ def read_runs(directory, runs):
                 cases[name] = (outcome, lines)
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
                      "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
-                     "native_crashes": native_crashes(run)}
+                     "native_crashes": native_crashes(run), "network": network_state(run),
+                     "unreachable": unreachable_in_logcat(run)}
     return result
 
 
@@ -240,7 +276,8 @@ CRASH_PREFIX = "android-test.testRunFailed"
 def judge_job(runs, scope, known, allowed, fault=""):
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
-              "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {}}
+              "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {},
+              "wifi_not_validated": [], "issue_353": []}
     for k, run in sorted(runs.items()):
         if not run["present"]:
             report["problems"].append(f"run {k}: no results at all (the job broke off before it)")
@@ -301,6 +338,17 @@ def judge_job(runs, scope, known, allowed, fault=""):
         elif ran and known_entry and not fault:
             report["known_passing"].append(name)
     for k, run in sorted(runs.items()):
+        network = run.get("network") or {}
+        if network.get("wifi_validated") is False:
+            report["wifi_not_validated"].append(f"run {k} (default network {network.get('default') or 'unknown'})")
+    for name in report["failed"] + report["flaky"]:
+        for k, run in sorted(runs.items()):
+            outcome, lines = run["cases"].get(name, ("missing", []))
+            if outcome == "failed" and (run.get("network") or {}).get("wifi_validated") is False and (
+                    UNREACHABLE.search("\n".join(lines)) or run.get("unreachable")):
+                report["issue_353"].append(name)
+                break
+    for k, run in sorted(runs.items()):
         for name, branch in sorted(run.get("picture_branches", {}).items()):
             report["picture_branches"].setdefault(name, []).append(branch)
         for tag, count in sorted(run.get("tap_repeats", {}).items()):
@@ -319,6 +367,9 @@ def job_markdown(meta, report):
                  f"known failures {counts['known']}.")
     lines.append("")
     lines += [f"- Problem: {problem}" for problem in report["problems"]]
+    if report.get("wifi_not_validated"):
+        lines.append(f"- Wi-Fi not validated in this boot: {', '.join(report['wifi_not_validated'])}. A direct "
+                     "connection of the app to the camera then fails with ENETUNREACH (issue #353).")
     lines += [f"- Tap after typing repeated{'' if TAP_REPEATS_FAIL else ' (reported only)'}: {item}"
               for item in report.get("tap_repeats", [])]
     for key, heading in (("failed", "Failed"), ("flaky", "Flaky"), ("skipped", "Skipped unexpectedly"),
@@ -327,7 +378,8 @@ def job_markdown(meta, report):
                          ("allowed_skips", "Skipped as allowed")):
         for name in report[key]:
             outcomes = " ".join(report["tests"][name]["outcomes"])
-            lines.append(f"- {heading}: `{name}` ({outcomes})")
+            cause = f", {ISSUE_353}" if key in ("failed", "flaky") and name in report.get("issue_353", []) else ""
+            lines.append(f"- {heading}: `{name}` ({outcomes}){cause}")
     lines.append("")
     for name in report["failed"] + report["flaky"]:
         lines.append(f"<details><summary><code>{name}</code></summary>")
@@ -500,6 +552,18 @@ def command_report(arguments):
                          f"{entry['reason']}. Look again, then remove the line or give it a new date.")
             red = True
     lines.append("")
+
+    # Issue #353: the boots whose Wi-Fi was not validated, and the failures named after it (reported;
+    # they stay red above).
+    unvalidated = [job for job in sorted(normal, key=lambda j: j["meta"]["name"]) if job["report"].get("wifi_not_validated")]
+    if unvalidated:
+        lines += ["### Boots whose Wi-Fi was not validated (issue #353)", "",
+                  "Mobile data was then the default network; a direct connection of the app to the camera fails "
+                  f"with ENETUNREACH there, a known defect of the app. Failures with that sign are named {ISSUE_353}; "
+                  "they stay red.", "", "| Job | Runs | Failures named #353 |", "|---|---|---|"]
+        lines += [f"| {job['meta']['name']} | {', '.join(job['report']['wifi_not_validated'])} | "
+                  f"{', '.join(f'`{name}`' for name in job['report'].get('issue_353', [])) or 'none'} |" for job in unvalidated]
+        lines.append("")
 
     # Which way H.265 pictures went, per job and so per image (reported only).
     branches = [(job["meta"]["name"], name, runs) for job in sorted(normal, key=lambda j: j["meta"]["name"])

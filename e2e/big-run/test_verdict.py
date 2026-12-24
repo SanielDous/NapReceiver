@@ -59,6 +59,34 @@ def check(what, condition):
 
 A, B = ("A", "a", "passed"), ("B", "b", "passed")
 
+# Issue #353: a run whose boot did not validate the Wi-Fi (connectivity.txt), with ENETUNREACH in its
+# logcat; its failures are named #353 and stay red. The lines are those of dumpsys connectivity.
+UNVALIDATED = ("Active default network: 101\n"
+               "  NetworkAgentInfo{network{100}  handle{1}  ni{WIFI CONNECTED extra: } created=x Score(Policies : "
+               "TRANSPORT_PRIMARY&EVER_EVALUATED&IS_UNMETERED ; KeepConnected : 0)\n"
+               "  NetworkAgentInfo{network{101}  handle{2}  ni{MOBILE[LTE] CONNECTED extra: x} created=x Score(Policies : "
+               "EVER_EVALUATED&EVER_VALIDATED&IS_VALIDATED ; KeepConnected : 0)\n")
+VALIDATED = UNVALIDATED.replace("default network: 101", "default network: 100").replace(
+    "IS_UNMETERED ;", "IS_UNMETERED&EVER_VALIDATED&IS_VALIDATED ;")
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    runs(root, [[A, ("B", "b", "failed")], [A, ("B", "b", "failed")]])
+    (root / "rep-1" / "connectivity.txt").write_text(UNVALIDATED, encoding="utf-8")
+    (root / "rep-1" / "logcat.txt").write_text("E TestRunner: connect failed: ENETUNREACH (Network is unreachable)\n", encoding="utf-8")
+    (root / "rep-2" / "connectivity.txt").write_text(VALIDATED, encoding="utf-8")
+    read = verdict.read_runs(root, 2)
+    check("connectivity.txt tells a Wi-Fi that did not validate", read[1]["network"] == {"wifi_validated": False, "default": "MOBILE"})
+    check("connectivity.txt tells a validated Wi-Fi", read[2]["network"] == {"wifi_validated": True, "default": "WIFI"})
+    report = verdict.judge_job(read, "versions@33", [], [])
+    check("a failure in a boot without validated Wi-Fi is named #353 and stays red",
+          report["issue_353"] == ["B.b"] and report["failed"] == ["B.b"] and report["verdict"] == "red"
+          and report["wifi_not_validated"] == ["run 1 (default network MOBILE)"])
+    check("the job's summary names #353", verdict.ISSUE_353 in "\n".join(verdict.job_markdown(
+        {"name": "x", "runs": 2}, report)))
+    (root / "rep-1" / "connectivity.txt").write_text(VALIDATED, encoding="utf-8")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
+    check("with the Wi-Fi validated no failure is named #353", report["issue_353"] == [] and report["wifi_not_validated"] == [])
+
 report = judge([[A, B]] * 3)
 check("all passed is green", report["verdict"] == "green" and len(report["tests"]) == 2)
 
