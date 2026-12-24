@@ -11,22 +11,29 @@ import kotlin.concurrent.thread
  * by the rules of the watchdog, whatever the fault made of the sound (block 4 of the big run):
  *
  * - **No outage without its reason (F19):** the state leaves "connected" only after the decoded
- *   sound was missing for the detection time ([detectionMs]); with [sessionEndsAllowed], also at
- *   once (the end of the session, F19 "Ende der Sitzung", or the loss of the Wi-Fi, F21).
- * - **No outage missed (F19):** sound missing for longer than the detection time and
- *   [DETECTION_TOLERANCE_MS] while "connected" ends "connected" by then.
+ *   sound was missing for the detection time ([detectionMs]), or the data: no byte reached the
+ *   app for the detection time ([dataSilentForMs], issue #301: the outage "no data" counts from
+ *   the last packet, also while the player still plays what it holds); with [sessionEndsAllowed],
+ *   also at once (the end of the session, F19 "Ende der Sitzung", or the loss of the Wi-Fi, F21).
+ * - **No outage missed (F19):** sound missing, or with [dataGapsOver] data missing, for longer
+ *   than the detection time and [DETECTION_TOLERANCE_MS] while "connected" ends "connected" by then.
  * - **The alarm on time (F22, F22b):** once "interrupted", the alarm comes no sooner than the grace
- *   period ([graceMs]) and no later than the grace period, the 3 s a running recovery may take
- *   (F22b) and [ALARM_TOLERANCE_MS], unless "connected" came back before.
+ *   period ([graceMs]) and no later than the grace period, the [RECOVERY_MS] a running recovery may
+ *   hold it (F22b) and [ALARM_TOLERANCE_MS], unless "connected" came back before.
  *
  * The sound is the level meter's count of decoded buffers (F19, "Audiofortschritt"), read every
- * [POLL_MS]; it counts before the speaker, as the watchdog does. Times are
- * [SystemClock.elapsedRealtime].
+ * [POLL_MS]; it counts before the speaker, as the watchdog does. The data is what the relay wrote
+ * to the app's socket, where the relay is in the path; without it ([dataSilentForMs] null) only
+ * the sound is judged. Times are [SystemClock.elapsedRealtime].
  */
 class FaultWatch(
     private val detectionMs: Long,
     private val graceMs: Long,
     private val sessionEndsAllowed: Boolean,
+    /** How long no byte had reached the app at a time ([LinkFaultRelay.dataSilentForMs]). */
+    private val dataSilentForMs: ((Long) -> Long)? = null,
+    /** The pauses in the bytes longer than a time that overlap a span ([LinkFaultRelay.dataGapsOver]). */
+    private val dataGapsOver: ((Long, Long, Long) -> List<LongArray>)? = null,
 ) : AutoCloseable {
 
     /** A change of the state, and how long the sound had been missing then. */
@@ -106,9 +113,23 @@ class FaultWatch(
         // No outage without its reason.
         for (change in all) {
             if (change.from != WatchdogState.CONNECTED || change.to == WatchdogState.CONNECTED) continue
-            if (!sessionEndsAllowed && change.silentForMs < detectionMs - EARLY_TOLERANCE_MS) {
-                found += "F19: ${change.from} -> ${change.to} after only ${change.silentForMs} ms without decoded sound " +
-                    "(detection time $detectionMs ms), ${change.atMs - startedAtMs} ms into the watch"
+            if (sessionEndsAllowed || change.silentForMs >= detectionMs - EARLY_TOLERANCE_MS) continue
+            val noDataForMs = dataSilentForMs?.invoke(change.atMs)
+            if (noDataForMs != null && noDataForMs >= detectionMs - EARLY_TOLERANCE_MS) continue
+            found += "F19: ${change.from} -> ${change.to} after only ${change.silentForMs} ms without decoded sound " +
+                (noDataForMs?.let { "and $it ms without data " } ?: "") +
+                "(detection time $detectionMs ms), ${change.atMs - startedAtMs} ms into the watch"
+        }
+        // No outage missed by "no data" (issue #301): the data clock, even while the sound plays on.
+        for (gap in dataGapsOver?.invoke(detectionMs + DETECTION_TOLERANCE_MS, startedAtMs, now).orEmpty()) {
+            val (fromMs, toMs) = gap[0] to gap[1]
+            if (fromMs < startedAtMs || stateAt(fromMs, initial) != WatchdogState.CONNECTED) continue
+            val due = fromMs + detectionMs + DETECTION_TOLERANCE_MS
+            val left = all.firstOrNull { it.atMs >= fromMs && it.to != WatchdogState.CONNECTED }
+            if (left == null || left.atMs > due) {
+                found += "F19: no data for ${toMs - fromMs} ms from ${fromMs - startedAtMs} ms into the watch, " +
+                    "but still connected ${detectionMs + DETECTION_TOLERANCE_MS} ms after the last packet" +
+                    (left?.let { " (left connected only after ${it.atMs - fromMs} ms)" } ?: "")
             }
         }
         // No outage missed.
@@ -162,13 +183,17 @@ class FaultWatch(
         const val EARLY_TOLERANCE_MS = 300L
 
         /**
-         * The watchdog counts the sound at its tick once a second, so it sees the last sound up to
+         * The watchdog counts the sound and the data at its tick once a second, so it sees the last up to
          * a second late, and decides at the next tick; with the publishing of the state.
          */
         const val DETECTION_TOLERANCE_MS = 2_000L
 
-        /** F22b: a recovery that runs when the grace period ends is waited for, at most its 3 s. */
-        const val RECOVERY_MS = 3_000L
+        /**
+         * F22b: a recovery that began before the grace period ended is waited for: it completes
+         * within the stabilisation time (3 s) or lapses the longest healthy gap (2 s) after its
+         * last sign (round 3 of the review of PR #302).
+         */
+        const val RECOVERY_MS = 3_000L + 2_000L
 
         /** The alarm comes at a tick of the watchdog, and the state is published after it. */
         const val ALARM_TOLERANCE_MS = 2_000L

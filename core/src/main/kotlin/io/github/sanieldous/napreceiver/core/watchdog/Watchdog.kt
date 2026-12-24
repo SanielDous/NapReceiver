@@ -76,11 +76,12 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private var dataInAttempt = false
 
     /**
-     * Review of PR #302: data arrived since the connection broke. Until then the sound that keeps
-     * coming is what the player still holds of the broken connection, and it brings nothing back
-     * ([healthy]).
+     * Review of PR #302: in how many ticks data arrived since the connection broke (at most 2 are
+     * told apart). Until the first, the sound that keeps coming is what the player still holds of
+     * the broken connection, and it brings nothing back; after one, a return needs data within the
+     * longest healthy gap, after two within the detection time ([healthy]).
      */
-    private var dataSinceBreak = true
+    private var dataTicksSinceBreak = 2
     private var connectingSinceMs = 0L
     private var interruptedSinceMs = 0L
     private var acknowledgedAtMs = 0L
@@ -194,7 +195,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             WatchdogEvent.DataReceived -> {
                 lastDataAtMs = nowMs
                 dataInAttempt = true
-                dataSinceBreak = true
+                if (dataTicksSinceBreak < 2) dataTicksSinceBreak++
                 if (answeredAtMs == null) answeredAtMs = nowMs
                 if (everConnected) {
                     // F19a: data keeps such a format alive; after an outage it only carries on a
@@ -385,10 +386,16 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     /**
      * Whether a return under way holds up the alarm (F22b). One that stayed healthy for the
      * stabilisation time and waits only for the player to begin holds it no longer (issue #179):
-     * brief sound of attempts that never play could keep it going without end.
+     * brief sound of attempts that never play could keep it going without end. Round 3 of the
+     * review of PR #302: only a return that began before the grace period ran out holds it, so
+     * that returns that begin and lapse again and again (data in clumps, held sound) cannot hold
+     * it without end. Such a return completes within the stabilisation time of its beginning or
+     * lapses the longest healthy gap after its last sign, so the alarm comes at most the
+     * stabilisation time plus the longest healthy gap (3 + 2 s) after the grace period, plus a tick.
      */
     private fun holdsAlarm(nowMs: Long): Boolean {
         val since = recoverySinceMs ?: return false
+        if (since >= interruptedSinceMs + graceMs) return false
         return isRecovering(nowMs) && (playedInAttempt || nowMs - since < stabilisationMs)
     }
 
@@ -459,19 +466,27 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             return
         }
         // Review of PR #302 (decision of 23.12.2026, issue #301): sound the player still holds of a
-        // connection that broke is no return; only sound of a connection whose data arrives again,
-        // and keeps arriving with gaps of at most the longest healthy gap (2 s, as for the sound)
-        // at each sign of life that begins, carries or completes the return, or of a new attempt,
-        // change of mode or renewal whose data was not counted yet (see connected). Else the held
-        // sound would bring the stream back for a moment and start the grace period anew. A single
-        // stray packet after the break is not enough either; within the detection time it would be
-        // (5 s or more is longer than the stabilisation time of 3 s).
-        if (dataInAttempt && (!dataSinceBreak || nowMs - lastDataAtMs > maxHealthyGapMs)) return
+        // connection that broke is no return. Sound of the same connection counts only once its
+        // data arrives again: data in one tick since the break lets each sign of life that begins,
+        // carries or completes the return count only while that data is younger than the longest
+        // healthy gap (2 s), so that a single stray packet cannot let seconds of held sound bring
+        // the stream back and start the grace period anew. Data in two ticks since the break is a
+        // link that lives again, however it limps: then data younger than the detection time is
+        // enough, the same gap a connected stream may have, so that a link whose data comes in
+        // clumps while its sound plays without a gap can come back (round 3 of the review). Sound
+        // of a new attempt, change of mode or renewal whose data was not counted yet counts as
+        // before (see connected). The comparisons are strict, so that ticks exactly a second apart
+        // (the unit tests) and ticks a little more apart (the device) decide alike.
+        if (dataInAttempt) {
+            val dataAgeMs = nowMs - lastDataAtMs
+            val limitMs = if (dataTicksSinceBreak >= 2) maxOf(detectionMs, maxHealthyGapMs) else maxHealthyGapMs
+            if (dataTicksSinceBreak == 0 || dataAgeMs >= limitMs) return
+        }
         // Recovering from an outage: the stream has to stay healthy for a while first. A return
         // begins with sound; data can only carry one on that is under way, and only once the
         // player played in the attempt (issue #179).
         if (!sound && !playedInAttempt) return
-        val running = recoverySinceMs?.takeIf { nowMs - lastRecoverySignalMs <= maxHealthyGapMs }
+        val running = recoverySinceMs?.takeIf { nowMs - lastRecoverySignalMs < maxHealthyGapMs }
         if (running == null && !sound) return
         val since = running ?: nowMs
         recoverySinceMs = since
@@ -520,7 +535,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
 
     /** Healthy signals keep arriving after an outage, but the stabilisation time is not over. */
     private fun isRecovering(nowMs: Long): Boolean =
-        recoverySinceMs != null && nowMs - lastRecoverySignalMs <= maxHealthyGapMs
+        recoverySinceMs != null && nowMs - lastRecoverySignalMs < maxHealthyGapMs
 
     private fun broken(cause: OutageCause, nowMs: Long) {
         when (snapshot.state) {
@@ -538,7 +553,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             WatchdogState.CONNECTED -> {
                 interruptedSinceMs = nowMs
                 recoverySinceMs = null
-                dataSinceBreak = false
+                dataTicksSinceBreak = 0
                 // Data while connected was no answer to anything; what counts begins now.
                 answeredAtMs = null
                 // The last sign of life the outage was judged by (issue #301): for "no data" the last

@@ -250,8 +250,8 @@ class WatchdogTest {
 
     /**
      * Review of PR #302, round 2: one stray packet a second after the break does not let the held
-     * sound bring the stream back; a return needs data within the detection time at each of its
-     * signs. The outage keeps its start (the last packet before the break) and its grace period,
+     * sound bring the stream back; after data in one tick only, a return needs data younger than
+     * the longest healthy gap (2 s) at each of its signs. The outage keeps its start (the last packet before the break) and its grace period,
      * counted from when it was seen: a packet during an outage resets neither (F22b, "Einzelne
      * Pakete setzen die Schonfrist nicht zurück"). So the alarm comes at detection + grace after
      * the last packet before the break.
@@ -283,6 +283,113 @@ class WatchdogTest {
             // answer, and no sound came for the detection time after the held sound ended).
             val alarm = h.effects.single() as StartAlarm
             assertEquals(lastPacketAtMs, alarm.outageSinceMs, case)
+        }
+    }
+
+    /** What [runPattern] saw: the changes of state, in ms after the last packet before the stop, and the effects. */
+    private data class PatternRun(val states: List<Pair<Long, WatchdogState>>, val effects: List<WatchdogEffect>, val interruptedSinceMs: Long?, val lastPacketAtMs: Long)
+
+    /**
+     * A connected G.711 stream, then [ticks] ticks [tickMs] apart in the order of the service
+     * (data, sound, tick): data where [dataAt] says, sound where [soundAt] says (tick 1 is the
+     * first after the last packet). The device's ticks are a second plus their own run time apart,
+     * the unit tests' exactly a second: round 3 of the review of PR #302 runs both.
+     */
+    private fun runPattern(
+        detection: Int,
+        grace: Int,
+        tickMs: Long,
+        ticks: Int,
+        dataAt: (Int) -> Boolean,
+        soundAt: (Int) -> Boolean,
+    ): PatternRun {
+        val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds))
+        h.connectG711()
+        h.healthy(10)
+        val lastPacketAtMs = h.nowMs
+        val states = mutableListOf<Pair<Long, WatchdogState>>()
+        for (i in 1..ticks) {
+            h.nowMs = lastPacketAtMs + i * tickMs
+            val before = h.state
+            if (dataAt(i)) h.send(DataReceived)
+            if (soundAt(i)) h.send(AudioDecoded)
+            h.send(Tick)
+            if (h.state != before) states += (h.nowMs - lastPacketAtMs) to h.state
+        }
+        return PatternRun(states, h.effects.toList(), h.watchdog.snapshot.interruptedSinceMs?.minus(lastPacketAtMs), lastPacketAtMs)
+    }
+
+    /**
+     * Round 3 of the review of PR #302: the link stops, the player holds 60 s of sound, and a stray
+     * packet comes every 4 or every 5 ticks (gaps longer than the detection time of 3 s: the link
+     * is down by the rule for a connected stream). Before the comparisons were strict, the exact
+     * grid of the unit tests let the stream come back every 8 s with the grace period anew (every
+     * 4 ticks) or held the alarm until the held sound ended (every 5 ticks), while ticks of 1002 ms
+     * alarmed in time. Now both grids alike: never connected, the grace period never starts anew,
+     * one alarm, the grace period after the outage, held by a return under way by at most the
+     * stabilisation time and the longest healthy gap (3 + 2 s) and a tick.
+     */
+    @Test
+    fun `F22b stray packets every 4 or 5 ticks with held sound alarm on time on both grids`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            for (every in listOf(4, 5)) {
+                val run = runPattern(3, 10, tickMs, 70, dataAt = { it % every == 0 }, soundAt = { it <= 60 })
+                val case = "tick $tickMs ms, a packet every $every ticks: $run"
+                assertEquals(2, run.states.size, case)
+                val (interruptedAt, interrupted) = run.states[0]
+                val (alarmAt, alarm) = run.states[1]
+                assertEquals(WatchdogState.INTERRUPTED, interrupted, case)
+                assertEquals(WatchdogState.ALARM, alarm, case)
+                assertTrue(interruptedAt in 3_000L..3_000L + tickMs, case)
+                assertEquals(interruptedAt, run.interruptedSinceMs, case)
+                val dueAt = interruptedAt + 10_000
+                assertTrue(alarmAt in dueAt..dueAt + 5_000 + tickMs, case)
+                // The same tick on both grids. Every 4: the return begun at the packet of tick 12
+                // holds the alarm until the packet of tick 16, whose return begins after the grace
+                // period and holds nothing. Every 5: the return begun at tick 10 has its last sign
+                // at tick 12 (data 2 s old) and lapses at tick 14.
+                assertEquals(if (every == 4) 16L else 14L, alarmAt / tickMs, case)
+                assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, run.lastPacketAtMs)), run.effects, case)
+            }
+        }
+    }
+
+    /**
+     * Round 3 of the review of PR #302, a limping link: 6 s without data, then data in clumps every
+     * 3 ticks while the sound plays without a gap. Gaps of 3 ticks are within the detection time,
+     * so a connected stream would stay connected with them; after data in two ticks since the
+     * break, a return needs no more than that. Before, every clump began a return that lapsed, the
+     * stream stayed "Unterbrochen" for good, and the return under way held the alarm without end.
+     */
+    @Test
+    fun `F22b a limping link whose sound plays without a gap comes back and stays`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+                val run = runPattern(detection, grace, tickMs, 120, dataAt = { it > 6 && (it - 6) % 3 == 0 }, soundAt = { true })
+                val case = "tick $tickMs ms, detection $detection s: $run"
+                assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.CONNECTED), run.states.map { it.second }, case)
+                // Back the stabilisation time after the return began, at the second clump (tick 12).
+                assertTrue(run.states[1].first <= 15 * tickMs, case)
+                assertTrue(run.effects.isEmpty(), case)
+            }
+        }
+    }
+
+    /**
+     * The other side of the limping link: clumps every 4 ticks are longer gaps than the detection
+     * time of 3 s, so the link is down although its held sound plays: alarm the grace period after
+     * the outage, held by at most 3 + 2 s and a tick. At 5 s the same gaps are a working link.
+     */
+    @Test
+    fun `F22b clumps longer apart than the detection time are an outage, shorter ones a return`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            val down = runPattern(3, 10, tickMs, 120, dataAt = { it > 6 && (it - 6) % 4 == 0 }, soundAt = { true })
+            val case = "tick $tickMs ms, 3 s: $down"
+            assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.ALARM), down.states.map { it.second }, case)
+            val dueAt = down.states[0].first + 10_000
+            assertTrue(down.states[1].first in dueAt..dueAt + 5_000 + tickMs, case)
+            val up = runPattern(5, 30, tickMs, 120, dataAt = { it > 6 && (it - 6) % 4 == 0 }, soundAt = { true })
+            assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.CONNECTED), up.states.map { it.second }, "tick $tickMs ms, 5 s: $up")
         }
     }
 
