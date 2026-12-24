@@ -327,8 +327,15 @@ class NetworkFaultsE2eTest(private val case: Case) {
         // time after the fault, at most a tick to see the data and a tick to decide later (the
         // tolerance), and no sooner (FaultWatch: no outage before the data or the sound was missing
         // for the detection time). A connection that ends (reset, network gone) is an outage at once
-        // (F19, end of the session; F21). How long the sound ran on is written to the log.
+        // (F19, end of the session; F21). How long the sound ran on is logged and bounded (N3).
         outage?.let { measured += "sound ran out ${maxOf(0, it.atMs - it.silentForMs - begin)} ms after the fault began" }
+        // N3: where the link stops, what the player still plays is what it was behind, at most
+        // [MAX_BUFFERED_MS]. Sound still playing when the outage is seen counts as running out then
+        // (the outage comes the detection time after the fault, so that is past the bound anyway).
+        if (outage != null && (case.kind == Kind.STALL || case.kind == Kind.HALF_OPEN)) {
+            val ranOutMs = outage.atMs - outage.silentForMs - begin
+            if (ranOutMs > MAX_BUFFERED_MS) problems += "N3: the sound ran on for $ranOutMs ms after the link stopped, more than $MAX_BUFFERED_MS ms"
+        }
         when (case.outage) {
             Expect.NONE -> if (outage != null) problems += "F19: an outage (${outage.to}) ${outage.atMs - begin} ms into a fault the watchdog must ride out"
             Expect.REQUIRED -> when {
@@ -487,6 +494,13 @@ class NetworkFaultsE2eTest(private val case: Case) {
          * time, else its last sound.
          */
         private const val ATTEMPT_LIMIT_MS = 5_000L
+
+        /**
+         * N3: what the player still plays after the link stopped is at most 2 s behind reality, and
+         * a second more for the tick of the meter. Measured on the emulator: 0.5 to 1.5 s (0.8 s in
+         * `stall-5s` of run 51469078904).
+         */
+        private const val MAX_BUFFERED_MS = 3_000L
         private const val DETECTION_TOLERANCE_MS = FaultWatch.DETECTION_TOLERANCE_MS
         private const val ALARM_TOLERANCE_MS = FaultWatch.ALARM_TOLERANCE_MS
 
