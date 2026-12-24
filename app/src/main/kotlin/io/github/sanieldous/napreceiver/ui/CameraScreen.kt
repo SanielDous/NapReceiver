@@ -1018,7 +1018,7 @@ private fun FieldBox(
             // its own is told as plain text, not as a field (AccessibilityNodeInfo of Compose UI
             // 1.13). The hint text is the field's own name, with a value and without one, as the
             // hint of Material's text fields for views is; that TalkBack says it is on the device
-            // test list (spec 13.3).
+            // test list (spec 13.5).
             .then(if (label == null) Modifier.semantics { hintText = name } else Modifier)
             .testTag(tag),
     )

@@ -135,6 +135,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -764,6 +765,11 @@ private fun HomeContent(
 ) {
     val whole = arrangement == HomeArrangement.FULL || arrangement == HomeArrangement.PIP
     val low = arrangement == HomeArrangement.LOW
+    // F5a, F8: the words a picture may show instead of the camera's, the longest of them ruling.
+    // During an alarm the picture is never made lower than they need (see below).
+    val placeholderTexts = PLACEHOLDER_TEXTS.map { stringResource(it) }
+    val placeholderStyle = placeholderTextStyle()
+    val placeholderMeasurer = rememberTextMeasurer()
     Layout(
         content = {
             // The parts stay in their places of the composition in every arrangement; only what
@@ -859,7 +865,19 @@ private fun HomeContent(
                     val fits = room - kept - (stateTop + topPart.height + gap) - restExtra - 2 * gap - disclaimerPart.height
                     val fullHeight = full * PICTURE_HEIGHT / PICTURE_WIDTH
                     // Also never so low that "whole picture" of a zoomed picture would not fit in it.
-                    val least = min(fullHeight, max((fullHeight * MIN_PICTURE_SHARE).toInt(), MIN_PICTURE_HEIGHT_DP.dp.roundToPx()))
+                    val base = max((fullHeight * MIN_PICTURE_SHARE).toInt(), MIN_PICTURE_HEIGHT_DP.dp.roundToPx())
+                    // Nor so low that the words standing in for the picture (F5a, F8) would not fit
+                    // (screens check: "Kein Bild, solange die Überwachung aus ist" cut off in a test
+                    // alarm at font 2.0). The longest of them, measured at the width of the lowest
+                    // picture allowed so far, which is where they need the most lines: so the size
+                    // still changes only when an alarm begins or ends, never when a placeholder
+                    // comes or goes during it.
+                    val pad = 2 * PLACEHOLDER_TIGHT_DP.dp.roundToPx()
+                    val wordsWidth = (base * PICTURE_WIDTH / PICTURE_HEIGHT - pad).coerceAtLeast(1)
+                    val words = placeholderTexts.maxOf { text ->
+                        placeholderMeasurer.measure(text, placeholderStyle, constraints = Constraints(maxWidth = wordsWidth)).size.height
+                    } + pad
+                    val least = min(fullHeight, max(base, words))
                     when {
                         fits >= fullHeight -> full
                         fits >= least -> fits * PICTURE_WIDTH / PICTURE_HEIGHT
@@ -1609,34 +1627,54 @@ private fun Picture(
             else -> R.string.home_no_picture_yet to R.drawable.ic_videocam
         }
         if (placeholder != null) {
+            val words = stringResource(placeholder.first)
+            val style = placeholderTextStyle()
+            val measurer = rememberTextMeasurer()
             // No pointer input: a gesture on it reaches the picture or scrolls the screen as before.
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+            BoxWithConstraints(
                 modifier = Modifier
                     .background(surface)
-                    .padding(16.dp)
                     .testTag("home_no_picture"),
             ) {
-                Icon(
-                    painterResource(placeholder.second),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // O13: in a picture made smaller for the safety note the words keep their room;
-                    // the symbol gets what is left, up to its size.
+                // The words first (F5a, F8): where they do not fit beside the symbol with the usual
+                // margins, the symbol goes and the margins get smaller. The picture leaves them
+                // that room (see HomeContent); only where even the whole picture is too low for
+                // them (twice the font in a picture as wide as a small phone) do they get smaller,
+                // down to a least size, rather than be cut off.
+                val roomy = pictureInPicture || with(LocalDensity.current) {
+                    val margin = 2 * PLACEHOLDER_MARGIN_DP.dp.roundToPx()
+                    val need = measurer.measure(words, style, constraints = Constraints(maxWidth = (constraints.maxWidth - margin).coerceAtLeast(1))).size.height
+                    need + margin + (PLACEHOLDER_ICON_DP + PLACEHOLDER_GAP_DP).dp.roundToPx() <= constraints.maxHeight
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .weight(1f, fill = false)
-                        .size(32.dp),
-                )
-                // F8a: in the small window the badge says the state in a word; no room for more.
-                if (!pictureInPicture) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        stringResource(placeholder.first),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                        .fillMaxSize()
+                        .padding((if (roomy) PLACEHOLDER_MARGIN_DP else PLACEHOLDER_TIGHT_DP).dp),
+                ) {
+                    if (roomy) {
+                        Icon(
+                            painterResource(placeholder.second),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .size(PLACEHOLDER_ICON_DP.dp)
+                                .testTag("home_no_picture_symbol"),
+                        )
+                    }
+                    // F8a: in the small window the badge says the state in a word; no room for more.
+                    if (!pictureInPicture) {
+                        if (roomy) Spacer(Modifier.height(PLACEHOLDER_GAP_DP.dp))
+                        Text(
+                            words,
+                            style = style,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            autoSize = TextAutoSize.StepBased(minFontSize = MIN_PLACEHOLDER_SP.sp, maxFontSize = style.fontSize),
+                        )
+                    }
                 }
             }
         }
@@ -2373,6 +2411,37 @@ private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
  * alarm on a phone 320 dp wide, for one), and the note comes whole into view at its end.
  */
 internal const val MIN_PICTURE_SHARE = 0.5f
+
+/** F5a, F8: every text that may stand in a picture instead of the camera's. */
+private val PLACEHOLDER_TEXTS = listOf(
+    R.string.home_no_picture_off,
+    R.string.home_no_picture_yet,
+    R.string.home_no_picture_lost,
+    R.string.home_picture_old,
+    R.string.home_picture_stuck,
+)
+
+/** The placeholder of the picture: its symbol, the gap below it, and its margins, with and without room. */
+private const val PLACEHOLDER_ICON_DP = 32
+private const val PLACEHOLDER_GAP_DP = 8
+private const val PLACEHOLDER_MARGIN_DP = 16
+private const val PLACEHOLDER_TIGHT_DP = 8
+
+/**
+ * The style of the words in place of the picture: bodyMedium, with its line height in em, so that
+ * it follows the font when the words get smaller (Material's 20 sp stayed 20 sp at 10 sp type, and
+ * the lines did not get lower). At the full size it is the same 20 sp.
+ */
+@Composable
+private fun placeholderTextStyle(): TextStyle {
+    val body = MaterialTheme.typography.bodyMedium
+    return remember(body) {
+        if (body.lineHeight.isSp && body.fontSize.isSp) body.copy(lineHeight = (body.lineHeight.value / body.fontSize.value).em) else body
+    }
+}
+
+/** The least size of the placeholder's words, only where even the whole picture is too low for them. */
+internal const val MIN_PLACEHOLDER_SP = 10
 
 /** O13, F8: how high the fade is that says more of the home screen is below. */
 private const val MORE_BELOW_DP = 32
