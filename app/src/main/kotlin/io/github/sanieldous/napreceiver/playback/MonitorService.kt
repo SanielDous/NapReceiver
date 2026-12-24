@@ -967,6 +967,9 @@ class MonitorService : MediaSessionService() {
                 LOG_TAG,
                 if (delayed) "sound delayed (${lagText(measure)}), no reconnect left for it in 30 min" else "sound delay hint ended",
             )
+            // The notification is rewritten only when something in it changes (the level only when
+            // its bar does), so the delay is written into it here.
+            if (monitoring) showState(watchdog.snapshot)
         }
         if (!step.reconnect) return
         DiagnosticLog.add(
