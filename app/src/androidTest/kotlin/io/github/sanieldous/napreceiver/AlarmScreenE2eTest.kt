@@ -149,7 +149,7 @@ class AlarmScreenE2eTest {
         compose.onNodeWithTag("alarm_since").assertExists()
 
         compose.onNodeWithTag("alarm_acknowledge").performClick()
-        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() && !MonitorMode.alarmSounding }
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() && !MonitorMode.alarmSounding }
         waitUntil("the alarm screen closes", UI_MS) { Phone.resumed<AlarmActivity>() == null }
         assertTrue("acknowledged without unlocking", Phone.keyguardLocked())
         // Acknowledged is not over: monitoring runs on and the camera is still away.
@@ -179,11 +179,12 @@ class AlarmScreenE2eTest {
             "it still shows the alarm of the service",
             compose.onAllNodesWithText(MonitorMode.alarmTitle).fetchSemanticsNodes().isNotEmpty(),
         )
-        assertTrue("turning acknowledges nothing", MonitorMode.alarmSounding && Phone.alarmPlays())
+        assertTrue("turning acknowledges nothing", MonitorMode.alarmSounding)
+        assertTrue("the alarm sound still plays after the turn:\n${Phone.allPlayers()}", Phone.alarmSoundPlays())
 
         relay().pass()
         waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() && !MonitorMode.alarmSounding }
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() && !MonitorMode.alarmSounding }
         // Through the rule: it lets the screen's own loop run, whose clock it drives.
         compose.waitUntil(UI_MS) { Phone.resumed<AlarmActivity>() == null }
     }
@@ -204,7 +205,7 @@ class AlarmScreenE2eTest {
             compose.onAllNodesWithText(context.getString(R.string.test_alarm_title)).fetchSemanticsNodes().isNotEmpty(),
         )
         compose.onNodeWithTag("alarm_acknowledge").performClick()
-        waitUntil("the test alarm ends", UI_MS) { !MonitorMode.testAlarmSounding && !Phone.alarmPlays() }
+        waitUntil("the test alarm ends", UI_MS) { !MonitorMode.testAlarmSounding && !Phone.anyAlarmPlayer() }
         waitUntil("the alarm screen closes", UI_MS) { Phone.resumed<AlarmActivity>() == null }
         assertTrue(DiagnosticLog.text(), "test alarm ended: ACKNOWLEDGED" in DiagnosticLog.text())
         assertEquals("nothing started", WatchdogState.OFF, MonitorMode.state)
@@ -218,9 +219,10 @@ class AlarmScreenE2eTest {
         waitUntil("the app comes and the alarm screen closes", UI_MS) {
             Phone.resumed<MainActivity>() != null && Phone.resumed<AlarmActivity>() == null
         }
-        assertTrue("opening the app acknowledges nothing", MonitorMode.testAlarmSounding && Phone.alarmPlays())
+        assertTrue("opening the app acknowledges nothing", MonitorMode.testAlarmSounding)
+        assertTrue("the alarm sound of the test still plays:\n${Phone.allPlayers()}", Phone.alarmSoundPlays())
         context.startService(MonitorService.acknowledgeTestIntent(context))
-        waitUntil("the test alarm ends", UI_MS) { !MonitorMode.testAlarmSounding && !Phone.alarmPlays() }
+        waitUntil("the test alarm ends", UI_MS) { !MonitorMode.testAlarmSounding && !Phone.anyAlarmPlayer() }
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)

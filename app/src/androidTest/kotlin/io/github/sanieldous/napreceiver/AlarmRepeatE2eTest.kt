@@ -110,7 +110,7 @@ class AlarmRepeatE2eTest {
 
         val acknowledgedAt = SystemClock.elapsedRealtime()
         context.startService(MonitorService.acknowledgeIntent(context))
-        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() }
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() }
         assertFalse(MonitorMode.alarmSounding)
         waitUntil("the alarm notification goes", UI_MS) { alarmNotification() == null }
         // Acknowledged is not over: the camera is still away, and the app goes on trying.
@@ -120,10 +120,10 @@ class AlarmRepeatE2eTest {
 
         // Silent until the repeat is due: watched, not slept, so a sound too early fails at once.
         while (SystemClock.elapsedRealtime() - acknowledgedAt < REPEAT_MS - EARLY_TOLERANCE_MS) {
-            assertFalse("no alarm sound before the repeat is due: ${DiagnosticLog.text()}", Phone.alarmPlays())
+            assertFalse("no alarm sound before the repeat is due: ${DiagnosticLog.text()}", Phone.anyAlarmPlayer())
             SystemClock.sleep(POLL_MS)
         }
-        waitUntil("the alarm sounds again", REPEAT_MARGIN_MS + EARLY_TOLERANCE_MS) { Phone.alarmPlays() }
+        waitUntil("the alarm sounds again", REPEAT_MARGIN_MS + EARLY_TOLERANCE_MS) { Phone.alarmSoundPlays() }
         val repeatedAfterMs = SystemClock.elapsedRealtime() - acknowledgedAt
         assertTrue("the repeat came after $repeatedAfterMs ms, not before a minute", repeatedAfterMs >= REPEAT_MS - EARLY_TOLERANCE_MS)
         val problem = Phone.alarmAudibleProblem()
@@ -137,7 +137,7 @@ class AlarmRepeatE2eTest {
         assertTrue("during the repeated alarm, the wake lock is held: ${Phone.heldWakeLocks()}", Phone.monitorWakeLockHeld())
 
         Cleanup.stopMonitoring(context)
-        waitUntil("the alarm sound ends with monitoring", UI_MS) { !Phone.alarmPlays() }
+        waitUntil("the alarm sound ends with monitoring", UI_MS) { !Phone.anyAlarmPlayer() }
         waitUntil("the wake lock is released after the stop", UI_MS) { !Phone.monitorWakeLockHeld() }
     }
 
@@ -174,7 +174,7 @@ class AlarmRepeatE2eTest {
             }
             waitUntil("the alarm notification is posted", UI_MS) { alarmNotification() != null }
             context.startService(MonitorService.acknowledgeIntent(context))
-            waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() }
+            waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() }
         } finally {
             Phone.shell("cmd notification set_dnd off")
             waitUntil("Do not disturb is off again", UI_MS) {
