@@ -168,7 +168,7 @@ class ScreenMatrixTest(private val run: Run) {
         /**
          * F23, #284 (review of PR #344, S4): the fullest home screen of an alarm. A real alarm under
          * a mode that silences alarms: the sentence naming the mode on the card, and below it the
-         * note of #284 with its button to Android's page.
+         * button of #284 to Android's page (its note is left out during an alarm).
          */
         HOME_ALARM_UNDER_MODE("home-alarm-under-mode"),
         HOME_ENDED("home-ended"),
@@ -516,14 +516,14 @@ class ScreenMatrixTest(private val run: Run) {
                 ),
                 moreBelow = HOME_MORE_BELOW,
             )
-        // Besides, the note of #284 and its way to Android's page of "Do not disturb".
+        // Besides, the way to Android's page of "Do not disturb"; the note of #284 is left out
+        // during an alarm (owner decision of 24.12.2026), which the test checks itself.
         Case.HOME_ALARM_UNDER_MODE ->
             ScreenRules(
                 covers = listOf(HOME_COVER),
                 musts = homeMusts() + listOf(
                     Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST),
                     Must.tag("the sentence about the alarm tone", "home_alarm_tone_missing", Room.REACHABLE),
-                    Must.tag("the note on Do not disturb", "home_dnd_hint", Room.REACHABLE),
                     Must.tag("the way to Do not disturb", "home_open_dnd", Room.REACHABLE),
                 ),
                 moreBelow = HOME_MORE_BELOW,
