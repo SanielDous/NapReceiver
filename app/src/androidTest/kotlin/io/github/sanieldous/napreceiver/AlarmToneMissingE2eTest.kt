@@ -108,6 +108,7 @@ class AlarmToneMissingE2eTest {
             if (lockScreenOnByTest) Phone.shell("locksettings set-disabled true")
             try {
                 AlarmPlayer.failingTonesForTests = 0
+                MonitorService.refuseForegroundForTests = false
                 if (MonitorMode.testAlarmSounding) context.startService(MonitorService.acknowledgeTestIntent(context))
                 // The alarm that says monitoring ended has no monitoring to stop.
                 if (MonitorMode.alarmSounding && MonitorMode.state == WatchdogState.OFF) {
@@ -181,7 +182,9 @@ class AlarmToneMissingE2eTest {
             Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
             dark = staysDark(QUIET_MS)
         }
-        // One try is expected; more would mean Android woke the phone a second time (review of PR #344).
+        // Two tries are the rule: on the first the screen goes off for the first time since the
+        // heads-up, and Android turns it into the alarm screen (above); on the second the phone
+        // stays dark. A third would mean Android woke the phone once more (CI run 51584082136: 2).
         Log.i(TAG, "dark and without the alarm screen after $tries of $DARK_TRIES tries: $dark")
         assertTrue("the phone stays dark and without the alarm screen before the tone plays ($tries tries)", dark)
 
@@ -205,7 +208,10 @@ class AlarmToneMissingE2eTest {
         compose.waitUntil(UI_MS) { homeLine() == null }
         context.startService(MonitorService.acknowledgeIntent(context))
         Phone.waitFor("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
-        Phone.waitFor("the alarm notification is gone", UI_MS) { alarmNotification() == null }
+        // Monitoring goes on after the acknowledge, and with it the service and its tick: the
+        // notification of the alarm must not come back from there (review of PR #344, round 2).
+        assertTrue("monitoring goes on after the acknowledge", MonitorMode.state != WatchdogState.OFF)
+        assertAlarmNotificationStaysGone()
     }
 
     /**
@@ -276,6 +282,39 @@ class AlarmToneMissingE2eTest {
         val ended = checkNotNull(MonitorMode.testAlarmEnded)
         assertTrue("a new end", ended.number > endsBefore)
         assertEquals("the tone played at the end", TestAlarm.ToneAtEnd.PLAYING, ended.tone)
+    }
+
+    /**
+     * Review of PR #344, round 2: should Android refuse the rewrite through startForeground of a
+     * test alarm that stands in front, the plain way still takes the line out, and the refusal is
+     * logged once for the alarm, not at every look of the tick.
+     */
+    @Test
+    fun aRefusedRewriteInFrontStillTakesTheLineOutAndIsLoggedOnce() {
+        AlarmPlayer.failingTonesForTests = AlarmToneCheck.QUICK_ATTEMPTS
+        context.startService(MonitorService.testAlarmIntent(context))
+        Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
+        val sentence = context.getString(R.string.alarm_tone_missing)
+        Phone.waitFor("the notification of the test says the tone is missing: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
+        }
+        MonitorService.refuseForegroundForTests = true
+
+        Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
+        Phone.waitFor("the line leaves the notification: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
+        }
+        assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
+        // A few looks of the tick more: the refusal is not tried and logged again.
+        SystemClock.sleep(STAYS_GONE_MS)
+        val refusals = DiagnosticLog.text().split("not allowed to go in front").size - 1
+        assertEquals("the refusal is logged once: ${DiagnosticLog.text()}", 1, refusals)
+        assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
+
+        MonitorService.refuseForegroundForTests = false
+        context.startService(MonitorService.acknowledgeTestIntent(context))
+        Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
+        assertAlarmNotificationStaysGone()
     }
 
     /**

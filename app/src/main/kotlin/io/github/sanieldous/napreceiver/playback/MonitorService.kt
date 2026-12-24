@@ -4327,6 +4327,8 @@ class MonitorService : MediaSessionService() {
         // when the sentence changes (alarmNotificationToneChanged).
         val note = alarmToneNoteNow()
         alarmNotificationShown = AlarmNotificationText(title, text, outageSinceMs, test, note)
+        // The first post of an alarm: a refusal of an earlier alarm does not count for this one.
+        if (!update) inFrontRewriteRefused = false
         val shown = if (note != null) text + "\n" + getString(alarmToneNoteText(note)) else text
         // Follows the sentence while this alarm runs; ends by itself once none runs (see there).
         handler.removeCallbacks(alarmToneNoteTick)
@@ -4392,6 +4394,9 @@ class MonitorService : MediaSessionService() {
 
     private var alarmNotificationShown: AlarmNotificationText? = null
 
+    /** Android refused a rewrite through startForeground during this alarm; cleared by its first post. */
+    private var inFrontRewriteRefused = false
+
     /**
      * F23: the sentence about the tone of the alarm that sounds now, chosen as on the alarm screen
      * ([AlarmToneNote]); null while no alarm of this service runs. Never throws.
@@ -4441,8 +4446,10 @@ class MonitorService : MediaSessionService() {
             val notification =
                 buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test)
             // In front already, so going in front again only replaces the notification; should
-            // Android refuse it all the same, the plain way still carries the sentence.
-            val inFront = (testAlarm || endedAlarm != null) && goInFront(NOTIFICATION_ALARM, notification)
+            // Android refuse it all the same, the plain way still carries the sentence, and for the
+            // rest of this alarm it is the only way tried (goInFront logs the refusal once).
+            val inFront = (testAlarm || endedAlarm != null) && !inFrontRewriteRefused &&
+                goInFront(NOTIFICATION_ALARM, notification).also { if (!it) inFrontRewriteRefused = true }
             if (!inFront) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ALARM, notification)
         }.onFailure {
             alarmNotificationShown = alarmNotificationShown?.notPosted()
