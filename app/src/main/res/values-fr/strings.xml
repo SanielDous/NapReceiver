@@ -553,6 +553,11 @@
     <string name="test_alarm_text">Ceci n’est qu’un test. La surveillance est désactivée. Une vraie alarme sonne de la même façon.</string>
     <string name="test_alarm_ended_monitoring">L’alarme de test s’est arrêtée parce que la surveillance a démarré.</string>
     <string name="test_alarm_not_started">L’alarme de test n’a pas pu démarrer. Une alarme de test n’est possible que lorsque la surveillance est désactivée et qu’aucune alarme ne sonne.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">L’alarme de test a seulement vibré : le son de l’alarme n’a pas pu être lu.</string>
+    <string name="test_alarm_tone_stopped">À la fin de l’alarme de test, le son de l’alarme ne retentissait plus. Le téléphone a vibré à la place.</string>
+    <string name="test_alarm_tone_volume_zero">Le son de l’alarme de test n’a pas retenti, car le volume des alarmes est coupé. Le téléphone a vibré.</string>
+    <string name="test_alarm_tone_silenced_by_mode">L’alarme de test n’a ni sonné ni vibré : un mode comme « Ne pas déranger » coupe les alarmes.</string>
     <string name="start_problem_alarm_channel_title">L’écran d’alarme ne peut pas s’afficher</string>
     <string name="start_problem_alarm_channel_text">Dans les paramètres d’Android, les notifications de l’alarme sont désactivées ou rendues silencieuses. L’alarme sonne quand même, mais l’écran d’alarme ne s’affiche pas.</string>
     <string name="start_problem_notice_channels_title">Des notifications importantes sont désactivées</string>

@@ -137,4 +137,20 @@ class AlarmToneCheckTest {
         val first = check.checked(playing = false, nowMs = CONFIRM_MS, volumeZero = true)
         assertEquals("alarm sound still not playing: the alarm volume is 0, vibrating, starting it again (attempt 1)", first.log)
     }
+
+    @Test
+    fun `only a check that sees the tone play counts as played, and a new alarm forgets it`() {
+        val check = AlarmToneCheck()
+        check.started(playing = true, nowMs = 0)
+        assertFalse(check.playedOnce, "a started tone is not yet known to play")
+        check.checked(playing = false, nowMs = CONFIRM_MS)
+        assertFalse(check.playedOnce)
+        check.checked(playing = true, nowMs = 2 * CONFIRM_MS)
+        assertTrue(check.playedOnce)
+        check.checked(playing = false, nowMs = 2 * CONFIRM_MS + INTERVAL_MS)
+        assertTrue(check.playedOnce, "a tone that stopped still played once")
+        assertTrue(check.missing)
+        check.started(playing = false, nowMs = 100_000)
+        assertFalse(check.playedOnce)
+    }
 }
