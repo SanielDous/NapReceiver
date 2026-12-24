@@ -54,9 +54,7 @@ shard1=(
 # fresh emulator, in CI runs 51393866664 and 51398613288 (aCameraWithOneFrameEveryTwoSecondsIsNotToldAsOld,
 # [23, 4, 4, 4] and [17, 3, 5, 4] frames per window). The order was not the cause: the test counted
 # frames of the full rate still on their way after the switch, after any slow start (also second,
-# in CI run 51417349133); the test waits for them now. The order stays: on a fresh emulator the
-# first start of the stream can take longer than the 3 s of detection that class uses, and the
-# start is then told as an outage (1 of 6 shards in CI run 51410251556 of the probe in #317).
+# in CI run 51417349133); the test waits for them now. The order stays; it costs nothing.
 shard2=(
   HomeLayoutUiTest
   VideoRepairE2eTest
