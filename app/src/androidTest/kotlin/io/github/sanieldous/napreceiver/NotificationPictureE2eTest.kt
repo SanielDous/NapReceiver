@@ -754,19 +754,25 @@ class NotificationPictureE2eTest {
      * The camera's first key frame comes late here ([startWithALateKeyFrame]), so that a start
      * that waits for it leaves the sound behind for certain. Asserted is #304's part of N3, the lag
      * at the start. The lag after the return is logged in every run ("live lag: …", and at each
-     * station "live lag at …") and not asserted here. On the API 33 image the lag read from the
-     * position is larger in later repeats on the same emulator (big run 51523643807, trial 407),
-     * because the image reports the player position late: by ear the sound reached the speaker flat
-     * 0.74 to 0.92 s after the camera, while the reported position fell 0.41 ms further behind per
-     * second of the emulator's uptime (run 51579623294, issue #348); the returning picture follows
-     * that position and then misses the wait of 5 s, so this test cannot pass reliably there on
-     * the position (#309, which then makes "lag <= 2 s" the assertion).
+     * station "live lag at …", right before and after each change of the video decoder) and not
+     * asserted here. On the API 33 image the lag read from the position is larger in later repeats
+     * on the same emulator (big run 51523643807, trial 407). Beside it stand two facts of issue
+     * #348: by ear the sound reached the speaker flat 0.74 to 0.92 s after the camera, and the
+     * reported position fell 0.41 ms further behind per second of the emulator's uptime (run
+     * 51579623294). The drift does not account for the step within one session (307 to 2737 ms in
+     * 26 s, at the decoder's return); that step is unexplained, and it was read through the media
+     * controller's estimated position, so it may be the estimate's error at a decoder change. The
+     * returning picture follows the reported position; on images that report it late the wait for
+     * it is longer ([RETURN_LATE_POSITION_MS]), and "lag <= 2 s" becomes the assertion with #309.
      */
     @Test
     fun aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported() {
         SettingsStore(context).save(QUICK)
         val sinceStart = startWithALateKeyFrame()
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        // Review of PR #304, round 5: the lag right before and after each change of the video
+        // decoder, on every image, so that a step at a change shows in the log.
+        logLag("before the background (the video decoder switches off there)")
         checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
         waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
             "video decoder switched off" in DiagnosticLog.text()
@@ -791,24 +797,29 @@ class NotificationPictureE2eTest {
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
         // The returning picture is shown by the player's position: a frame waits until the position
-        // reaches it, so the picture takes the next key frame (up to 2 s) and the lag. On the API 33
-        // image the position is reported late, by more in later repeats on the same emulator
-        // (issue #348), and from about 3 s on this wait of 5 s runs out (trial 407): the test
-        // cannot pass reliably there. The wait stays 5 s; the lag and the time the picture took
-        // are logged side by side.
+        // reaches it, so the picture takes the next key frame (up to 2 s) and the lag read from the
+        // position. On the API 33 image that lag is larger in later repeats on the same emulator,
+        // and from about 3 s on a wait of 5 s ran out (trial 407). This is variant A of issue #348
+        // (the owner's choice) applied to the one check that follows the reported position: on an
+        // image that reports the position late (the argument positionReportedLate, listed in
+        // e2e/README.md), and only there, this wait gets [RETURN_LATE_POSITION_MS]. It is not a
+        // loosening elsewhere: 5 s stays on every other image, and every other assertion stays.
+        // The lag and the time the picture took are logged side by side.
+        val returnMs = if (positionReportedLate()) RETURN_LATE_POSITION_MS else UI_MS
         val lagBeforeVideoMs = checkNotNull(liveLag).measureMs()
         relay().video = true
         val videoBackAt = SystemClock.elapsedRealtime()
         try {
-            waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
+            waitUntil("the notice goes with the video", returnMs) { !MonitorMode.pictureOld }
         } finally {
-            val took = if (MonitorMode.pictureOld) "not within $UI_MS ms" else "${SystemClock.elapsedRealtime() - videoBackAt} ms"
+            val took = if (MonitorMode.pictureOld) "not within $returnMs ms" else "${SystemClock.elapsedRealtime() - videoBackAt} ms"
             Log.i(TAG, "the picture's return: live lag before the video came back $lagBeforeVideoMs ms, the notice went after $took")
         }
         log = DiagnosticLog.text()
         assertTrue("the picture moves again: $log", "the picture on the screen moves again" in log)
         waitsBefore.assertVideoNeverHeldTheSound("the player never waited", log)
         assertFalse(MonitorMode.alarm)
+        logLag("the picture back (the new decoder shows frames)")
         // N3 after the return is logged here, not asserted. #304's part of N3, the lag right after
         // the first connection, is asserted in startWithALateKeyFrame. Here the test once asserted
         // "lag less the player's waits <= 2 s", on the premise that only a wait of the player adds
@@ -816,10 +827,12 @@ class NotificationPictureE2eTest {
         // in every session and is larger in later repeats on the same emulator, with the player
         // ready, no wait and no underrun (big run 51523643807: 238, 1881 and 2737 ms in three
         // repeats; trial 407 on two emulators alike: about 0.2-0.4, 1.4-1.9 and 2.4-2.6 s, then
-        // the wait for the picture ran out): there the image reports the player position late: by
-        // ear the sound reached the speaker flat 0.74 to 0.92 s after the camera, while the
-        // reported position fell 0.41 ms further behind per second of the emulator's uptime (run
-        // 51579623294, issue #348).
+        // the wait for the picture ran out). Beside it (issue #348): by ear the sound reached the
+        // speaker flat 0.74 to 0.92 s after the camera, and the reported position fell 0.41 ms
+        // further behind per second of the emulator's uptime (run 51579623294). The drift does not
+        // account for a step of 307 to 2737 ms within 26 s of one session at the decoder's return;
+        // that step is unexplained. All these figures were read through the media controller's
+        // estimated position (LiveLag), so a step at a decoder change may be the estimate's error.
         // The lag is logged at each station ("live lag at …"): a step at a change of the video
         // decoder would be a finding of the sound-first start. The plain "lag <= 2 s after the
         // return" is asserted with #309. A green run here does not say that the lag is bounded.
@@ -833,6 +846,9 @@ class NotificationPictureE2eTest {
      * buffered (it read 0 in every sample of a session without a picture, so it may say nothing),
      * so that the log shows where the lag grows. Logged only.
      */
+    private fun positionReportedLate(): Boolean =
+        InstrumentationRegistry.getArguments().getString("positionReportedLate") == "true"
+
     private fun logLag(station: String) {
         val lag = checkNotNull(liveLag)
         Log.i(TAG, "live lag at $station: ${lag.measureMs()} ms, buffered ${lag.bufferedMs()} ms ahead (controller)")
@@ -1181,6 +1197,15 @@ class NotificationPictureE2eTest {
         /** How far the start of a wait and the start of the work it waits for lie apart. */
         const val CLOCK_SLACK_MS = 20L
         const val UI_MS = 5_000L
+
+        /**
+         * The wait for the returning picture on an image that reports the position late (e2e/
+         * README.md): [UI_MS] and 5 s more. The largest lag read from the position when the video
+         * came back was 3.15 s (probe run 51443274695, API 33); with the next key frame (up to
+         * 2 s) that is 5.15 s, so 10 s leave about twice that. The repeats where 5 s ran out
+         * (trial 407) were at about 2.4 to 2.6 s before the return.
+         */
+        const val RETURN_LATE_POSITION_MS = 10_000L
         const val LOCKED_WATCH_MS = 3 * INTERVAL_MS
         const val OFF_WATCH_MS = 3 * INTERVAL_MS
         const val BACKGROUND_SEEN_MS = 15_000L

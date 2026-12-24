@@ -133,7 +133,13 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         /** The controlling hold runs the sound dry by this much at the least. */
         const val CONTROL_DRY_MS = 400L
 
-        /** The longest controlling hold: a second below the detection time of 3 s ([DETECTION_MS]), so that no outage is due. */
+        /**
+         * The longest controlling hold: a second below the detection time of 3 s ([DETECTION_MS]),
+         * so that no outage is due. On an image that reports the position late (the argument
+         * positionReportedLate) [heldMs] is not asserted, so the controlling hold can reach these
+         * 2 s while the player really holds about 0.25 s: its dry part can then exceed the second
+         * of N8 by the test's own doing, not by the app's.
+         */
         const val CONTROL_MOST_MS = 2_000L
     }
 }
