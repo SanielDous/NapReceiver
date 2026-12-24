@@ -44,8 +44,10 @@ import org.junit.runners.Parameterized
  * For a format the app cannot play ([Format.startFails]): monitoring never says "connected" and
  * ends as a failed start with its cause, no alarm, no hang (F22a). H.265 with an open GOP (CRA key
  * frames) is among them only as an open defect (issue #280): its expectation is pinned to today's
- * behaviour, not the wanted one. H.265 with a closed GOP (IDR key frames) plays its sound without a
- * picture, as the emulator's decoder fails (issue #180).
+ * behaviour, not the wanted one. H.265 with a closed GOP (IDR key frames) plays with a picture where
+ * the emulator image decodes H.265 (API 37.2), and its sound without a picture where the image's
+ * decoder fails at its set-up and rests (API 33, 35, 36; issue #180). Which of the two comes first
+ * after connecting chooses the checks, and the test says which ran ([PictureDecoder.BY_IMAGE]).
  */
 @RunWith(Parameterized::class)
 class StreamFormatsE2eTest(private val format: Format) {
@@ -70,18 +72,22 @@ class StreamFormatsE2eTest(private val format: Format) {
          * test output for the search for its cause.
          */
         val openDefect: Int? = null,
-        /**
-         * False where the emulator cannot decode the picture (its H.265 decoder fails at its
-         * set-up): the decoder rests and is tried again, and the sound plays without a picture
-         * (F5a, F11a, issue #180).
-         */
-        val pictureDecodes: Boolean = true,
+        /** Whether the emulator decodes the picture, or whether its image decides ([PictureDecoder]). */
+        val pictureDecoder: PictureDecoder = PictureDecoder.DECODES,
         /** For an H.265 picture: the kind of key frames the camera sends, checked in the relay. */
         val keyFrames: KeyFrames? = null,
     ) {
         val continuous: Boolean get() = SoundFormats.sentContinuously(sound)
         override fun toString() = name
     }
+
+    /**
+     * The picture decoder of the emulator for a format. [RESTS]: it fails at its set-up, rests and
+     * is tried again, and the sound plays without a picture (F5a, F11a, issue #180). [BY_IMAGE]: the
+     * emulator image decides; the first frame on the screen or the decoder resting, whichever comes
+     * first after connecting, chooses between the checks of [DECODES] and of [RESTS].
+     */
+    enum class PictureDecoder { DECODES, RESTS, BY_IMAGE }
 
     /** Key frames of an H.265 picture by their NAL unit type (RFC 7798): IDR (19, 20) or CRA (21). */
     enum class KeyFrames { IDR, CRA }
@@ -95,6 +101,9 @@ class StreamFormatsE2eTest(private val format: Format) {
     private var relay: TrackRelay? = null
     private var scenario: ActivityScenario<MainActivity>? = null
 
+    /** For [PictureDecoder.BY_IMAGE], once chosen: the line that says which checks ran. */
+    private var branchLine: String? = null
+
     @Before
     fun setUp() {
         val automation = instrumentation.uiAutomation
@@ -105,7 +114,7 @@ class StreamFormatsE2eTest(private val format: Format) {
         Cleanup.clearStores(context)
         // An open defect or a picture the emulator cannot decode: the detailed log too (which
         // renderer holds the player), for the test output.
-        val detailed = format.openDefect != null || !format.pictureDecodes
+        val detailed = format.openDefect != null || format.pictureDecoder != PictureDecoder.DECODES
         SettingsStore(context).save(if (detailed) SHORT.copy(diagnosticLog = true) else SHORT)
         SetupMarker(context).finished = true
         val camera = Uri.parse(cameraUrl)
@@ -138,6 +147,16 @@ class StreamFormatsE2eTest(private val format: Format) {
 
     @Test
     fun soundPictureAndOutages() {
+        try {
+            checkFormat()
+        } catch (failure: AssertionError) {
+            // The checks that ran, in the JUnit output of every failure once they are chosen.
+            val line = branchLine ?: throw failure
+            throw AssertionError("$line\n${failure.message}", failure)
+        }
+    }
+
+    private fun checkFormat() {
         // The paths "format-..." start their sender when asked for; the first answer waits for it.
         CameraWake.wake(url)
         format.startFails?.let {
@@ -163,7 +182,12 @@ class StreamFormatsE2eTest(private val format: Format) {
         val meter = checkNotNull(MonitorMode.levelMeter)
         meter.probeHz = TEST_TONE_HZ
         if (!format.quiet) waitUntil("the test tone arrives", UI_MS) { meter.probeDbfs > TONE_HEARD_DBFS }
-        if (format.pictureDecodes) {
+        val decodes = when (format.pictureDecoder) {
+            PictureDecoder.DECODES -> true
+            PictureDecoder.RESTS -> false
+            PictureDecoder.BY_IMAGE -> pictureByImage()
+        }
+        if (decodes) {
             waitUntil("the picture is on the screen", UI_MS) { FIRST_FRAME_ON_SCREEN in DiagnosticLog.text() }
         } else {
             // Issue #180: the decoder that fails rests, and the sound plays without it.
@@ -197,6 +221,26 @@ class StreamFormatsE2eTest(private val format: Format) {
         assertTrue("the room is quiet: ${meter.currentDbfs} dBFS", meter.currentDbfs < QUIET_DBFS)
         assertFalse(MonitorMode.alarm)
         Log.i(TAG, "${format.name}: connected in a quiet room, ${meter.totalBuffers - buffers} buffers, ${meter.currentDbfs} dBFS")
+    }
+
+    /**
+     * [PictureDecoder.BY_IMAGE]: true if the first frame reached the screen before the decoder
+     * rested, false if the decoder rested first. Says which in logcat and, through [branchLine], in
+     * every later failure. Fails, naming both, if neither comes.
+     */
+    private fun pictureByImage(): Boolean {
+        waitUntil("the picture is on the screen (\"$FIRST_FRAME_ON_SCREEN\") or the picture decoder rests (\"$DECODER_OFF\")", UI_MS) {
+            DiagnosticLog.text().let { FIRST_FRAME_ON_SCREEN in it || DECODER_OFF in it }
+        }
+        // The log holds its lines oldest first: the earlier position is the earlier event.
+        val log = DiagnosticLog.text()
+        val frameAt = log.indexOf(FIRST_FRAME_ON_SCREEN)
+        val restAt = log.indexOf(DECODER_OFF)
+        val decodes = frameAt >= 0 && (restAt < 0 || frameAt < restAt)
+        val line = "H.265 picture branch: ${if (decodes) "decodes" else "rests"} (${format.name})"
+        branchLine = line
+        Log.i(TAG, line)
+        return decodes
     }
 
     /**
@@ -369,16 +413,18 @@ class StreamFormatsE2eTest(private val format: Format) {
                 startFails = R.string.cause_player_error,
                 startFailsWith = "ID Header missing",
             ),
-            // The H.265 decoder of the emulator (c2.goldfish.hevc.decoder) fails at its set-up;
-            // it rests and is tried again, and the sound plays without a picture (#180). Closed
-            // GOP: the key frames are IDR pictures, which Media3 counts as key frames.
+            // The H.265 decoder of the emulator (c2.goldfish.hevc.decoder) fails at its set-up on
+            // the images of API 33, 35 and 36; it rests and is tried again, and the sound plays
+            // without a picture (#180). The image of API 37.2 decodes H.265 and shows the picture.
+            // So the image decides which checks run. Closed GOP: the key frames are IDR pictures,
+            // which Media3 counts as key frames.
             Format(
                 "H.265 closed GOP with G.711 A-law",
                 "format-h265-idr",
                 "PCMA",
                 SoundFormats.G711_A_LAW,
                 HEVC,
-                pictureDecodes = false,
+                pictureDecoder = PictureDecoder.BY_IMAGE,
                 keyFrames = KeyFrames.IDR,
             ),
             // PINNED TO TODAY'S BEHAVIOUR, an open defect (issue #280), not wanted behaviour. Open
@@ -388,7 +434,8 @@ class StreamFormatsE2eTest(private val format: Format) {
             // track, and it never plays: the start fails although the sound arrives (the
             // mechanism of issue #179, step B). Spec F5a/F11a want the sound to start.
             // To switch to the wanted behaviour once it starts (issue #290 may do it): delete
-            // startFails and openDefect; it then runs every check of the closed-GOP camera above.
+            // startFails and openDefect and let the image decide (PictureDecoder.BY_IMAGE); it then
+            // runs every check of the closed-GOP camera above.
             Format(
                 "H.265 open GOP with G.711 A-law",
                 "format-h265",
@@ -397,7 +444,7 @@ class StreamFormatsE2eTest(private val format: Format) {
                 HEVC,
                 startFails = R.string.cause_playback_not_started,
                 openDefect = 280,
-                pictureDecodes = false,
+                pictureDecoder = PictureDecoder.RESTS,
                 keyFrames = KeyFrames.CRA,
             ),
         )
