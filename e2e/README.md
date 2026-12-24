@@ -79,11 +79,15 @@ action's default options without `-noaudio` and `-no-window`.
 - The errors sit below Android, in the emulator's sound device (virtio-snd). The app's AudioTrack
   never ran dry; it reports a stall ("device stall time corrected"), and Media3's audio renderer
   is "not ready" for a moment (see "Waits of the player").
-- On the image of API 33 the sound fell behind the camera while the player stayed ready, with
-  no wait of the player and no underrun, and nothing caught up (big run 51523643807,
-  `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`, three repeats: 238, 1881 and
-  2737 ms after the picture came back, no waits). Likely the image's sound output falls behind
-  real time; that is not shown yet. So that test logs the lag after the return ("live lag: …
+- On the image of API 33 the sound falls behind the camera while the player stays ready, with
+  no wait of the player and no underrun, and nothing catches up: the lag starts at 127 to 323 ms
+  in every session and grows with the emulator's uptime (big run 51523643807,
+  `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`: 238, 1881 and 2737 ms in three
+  repeats; trial 407 on two emulators alike: about 0.2-0.4, 1.4-1.9 and 2.4-2.6 s, then the wait
+  for the returning picture ran out, since the picture is shown in step with the lagging sound).
+  That test cannot pass reliably on this image before PR #309; #304 is judged on API 33 together
+  with #309. Whether the growth is the image's audio path is being measured (position probe,
+  branch `test/real-position-probe`). That test logs the lag after the return ("live lag: …
   after the picture came back") and at each of its stations ("live lag at …"), and does not
   assert it; only the lag right after the first connection (at most 1 s) is asserted. A green
   run does not say that the lag is bounded: the plain "at most 2 s behind the camera after the
