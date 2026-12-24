@@ -151,7 +151,6 @@ import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.discovery.ThroughVpnOverMobileDataNetwork
-import io.github.sanieldous.napreceiver.ui.alarmToneNoteText
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -3627,15 +3626,29 @@ class MonitorService : MediaSessionService() {
      * F23, O12: what the tone of the test alarm did, read before the player stops (which forgets it
      * and puts a raised alarm volume back).
      */
-    private fun testAlarmTone(): TestAlarm.ToneAtEnd = runCatching {
-        TestAlarm.toneAtEnd(
-            missing = alarmPlayer.toneMissing,
-            playedOnce = alarmPlayer.tonePlayedOnce,
-            volumeZero = alarmVolumeIsZero(),
-            // Review of PR #284, S1: under such a mode neither tone nor vibration came through.
-            silencedByMode = DeviceChecks(this).alarmsSilencedByDnd(),
-        )
-    }.getOrDefault(TestAlarm.ToneAtEnd.PLAYING)
+    private fun testAlarmTone(): TestAlarm.ToneAtEnd = TestAlarm.toneAtEnd(
+        missing = alarmPlayer.toneMissing,
+        playedOnce = alarmPlayer.tonePlayedOnce,
+        volumeZero = alarmVolumeIsZero(),
+        // Review of PR #284, S1: under such a mode neither tone nor vibration came through.
+        silencedByMode = alarmsSilencedByModeNow(),
+    )
+
+    /**
+     * F23: whether a mode such as "Do not disturb" silences alarms now. Only this reading may fail
+     * on some phone; it then counts as no such mode, so that a missing tone is still said (review
+     * of PR #344, S1). Logged once per service, without the reason's text.
+     */
+    private fun alarmsSilencedByModeNow(): Boolean = runCatching { DeviceChecks(this).alarmsSilencedByDnd() }
+        .onFailure {
+            if (!modeReadingFailureLogged) {
+                modeReadingFailureLogged = true
+                DiagnosticLog.add(LOG_TAG, "mode for alarms not readable: ${it.javaClass.simpleName}")
+            }
+        }
+        .getOrDefault(false)
+
+    private var modeReadingFailureLogged = false
 
     private fun alarmVolumeIsZero(): Boolean =
         runCatching { getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0 }.getOrDefault(false)
@@ -4371,7 +4384,11 @@ class MonitorService : MediaSessionService() {
         val outageSinceMs: Long?,
         val test: Boolean,
         val note: AlarmToneNote?,
-    )
+        /** False after a rewrite that did not reach Android: the next tick tries again. */
+        val posted: Boolean = true,
+    ) {
+        fun notPosted() = AlarmNotificationText(title, text, outageSinceMs, test, note, posted = false)
+    }
 
     private var alarmNotificationShown: AlarmNotificationText? = null
 
@@ -4379,15 +4396,16 @@ class MonitorService : MediaSessionService() {
      * F23: the sentence about the tone of the alarm that sounds now, chosen as on the alarm screen
      * ([AlarmToneNote]); null while no alarm of this service runs. Never throws.
      */
-    private fun alarmToneNoteNow(): AlarmToneNote? = runCatching {
-        if (!alarmRunsWithNotification()) return@runCatching null
+    private fun alarmToneNoteNow(): AlarmToneNote? {
+        if (!alarmRunsWithNotification()) return null
         val missing = MonitorMode.alarmToneMissing
-        AlarmToneNote.of(
+        // Neither reading throws (both fall back): a missing tone is said whatever else fails.
+        return AlarmToneNote.of(
             toneMissing = missing,
             volumeZero = missing && alarmVolumeIsZero(),
-            silencedByMode = DeviceChecks(this).alarmsSilencedByDnd(),
+            silencedByMode = alarmsSilencedByModeNow(),
         )
-    }.getOrNull()
+    }
 
     /**
      * An alarm of this service runs and its notification stands: the alarm of an outage, "monitoring
@@ -4408,17 +4426,28 @@ class MonitorService : MediaSessionService() {
      * read from Android's list of active notifications: a notification posted a moment ago may not
      * be listed yet. Never throws: it runs inside the check of the alarm tone, whose next check
      * must still be planned.
+     *
+     * The test alarm and the alarm that says monitoring ended (F41) stand in front with this
+     * notification, posted through startForeground, which Android hands on later on a way of its
+     * own. A plain notify straight after it could arrive first and be overwritten by the older
+     * post (review of PR #344, S2). Their rewrite takes the same way, so the two arrive in order.
+     * The sentence counts as shown only once the post that carries it went out.
      */
     private fun alarmNotificationToneChanged() {
         runCatching {
             val shown = alarmNotificationShown ?: return
             if (!alarmRunsWithNotification()) return
-            if (alarmToneNoteNow() == shown.note) return
-            getSystemService(NotificationManager::class.java).notify(
-                NOTIFICATION_ALARM,
-                buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test),
-            )
-        }.onFailure { DiagnosticLog.add(LOG_TAG, "alarm notification not rewritten: ${it.javaClass.simpleName}") }
+            if (shown.posted && alarmToneNoteNow() == shown.note) return
+            val notification =
+                buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test)
+            // In front already, so going in front again only replaces the notification; should
+            // Android refuse it all the same, the plain way still carries the sentence.
+            val inFront = (testAlarm || endedAlarm != null) && goInFront(NOTIFICATION_ALARM, notification)
+            if (!inFront) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ALARM, notification)
+        }.onFailure {
+            alarmNotificationShown = alarmNotificationShown?.notPosted()
+            DiagnosticLog.add(LOG_TAG, "alarm notification not rewritten: ${it.javaClass.simpleName}")
+        }
     }
 
     /**

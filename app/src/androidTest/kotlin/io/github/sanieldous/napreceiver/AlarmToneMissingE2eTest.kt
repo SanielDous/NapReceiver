@@ -4,11 +4,13 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -21,6 +23,7 @@ import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.AlarmPlayer
@@ -106,6 +109,11 @@ class AlarmToneMissingE2eTest {
             try {
                 AlarmPlayer.failingTonesForTests = 0
                 if (MonitorMode.testAlarmSounding) context.startService(MonitorService.acknowledgeTestIntent(context))
+                // The alarm that says monitoring ended has no monitoring to stop.
+                if (MonitorMode.alarmSounding && MonitorMode.state == WatchdogState.OFF) {
+                    context.startService(MonitorService.acknowledgeIntent(context))
+                    Phone.waitFor("the alarm is acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+                }
                 Cleanup.stopMonitoring(context)
             } finally {
                 try {
@@ -164,15 +172,18 @@ class AlarmToneMissingE2eTest {
         // stays dark and without the alarm screen for a while: the state the rewrite below must
         // leave alone, and there no second chance is given.
         var dark = false
-        repeat(DARK_TRIES) {
-            if (dark) return@repeat
+        var tries = 0
+        while (!dark && tries < DARK_TRIES) {
+            tries++
             Phone.finishAll(AlarmActivity::class.java)
             Phone.waitFor("the alarm screen is closed", UI_MS) { Phone.resumed<AlarmActivity>() == null }
             Phone.screenOff()
             Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
             dark = staysDark(QUIET_MS)
         }
-        assertTrue("the phone stays dark and without the alarm screen before the tone plays", dark)
+        // One try is expected; more would mean Android woke the phone a second time (review of PR #344).
+        Log.i(TAG, "dark and without the alarm screen after $tries of $DARK_TRIES tries: $dark")
+        assertTrue("the phone stays dark and without the alarm screen before the tone plays ($tries tries)", dark)
 
         // The tone may play from now on: the next start plays it, at the latest after the minute.
         AlarmPlayer.failingTonesForTests = 0
@@ -294,6 +305,72 @@ class AlarmToneMissingE2eTest {
         assertTrue("a new end", ended.number > endsBefore)
         assertEquals(TestAlarm.ToneAtEnd.SILENCED_BY_MODE, ended.tone)
         compose.waitUntil(UI_MS) { homeLine() == null }
+        // The mode still silences alarms, so the sentence would still be chosen: the notification
+        // must not come back from the tick that looks once a second (review of PR #344, S5).
+        assertAlarmNotificationStaysGone()
+    }
+
+    /**
+     * F23 (review of PR #344, S5): a mode that silences alarms ends while the test alarm sounds.
+     * The sentence naming the mode leaves the home screen and the notification, which is written
+     * again without alerting; nothing about the mode stays.
+     */
+    @Test
+    fun theSentenceAboutTheModeGoesWhenTheModeEndsDuringTheAlarm() {
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        context.startService(MonitorService.testAlarmIntent(context))
+        Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
+        val sentence = context.getString(R.string.alarm_tone_missing_dnd)
+        compose.waitUntil(UI_MS) { homeLine() == sentence }
+        Phone.waitFor("the notification of the test names the mode: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
+        }
+
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+        compose.waitUntil(UI_MS) { homeLine() != sentence }
+        Phone.waitFor("the mode leaves the notification: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
+        }
+        assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
+        assertTrue("the mode was taken out without alerting again", onlyAlertsOnce())
+
+        context.startService(MonitorService.acknowledgeTestIntent(context))
+        Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
+        assertAlarmNotificationStaysGone()
+    }
+
+    /**
+     * F41 with F23 (review of PR #344, S5): the alarm that says monitoring ended, the one a sleeping
+     * user hears after the process died and could not be resumed, cannot start its tone. The
+     * service stands in front with its notification, which carries the sentence; once the tone
+     * plays after all, the line leaves it without alerting again. After the acknowledge it stays
+     * gone, also over several looks of the tick.
+     */
+    @Test
+    fun theAlarmThatSaysMonitoringEndedSaysWhenItsToneDoesNotPlay() {
+        // The start and all quick new starts but the last fail; that one plays.
+        AlarmPlayer.failingTonesForTests = AlarmToneCheck.QUICK_ATTEMPTS
+        // A run of a camera that is no longer stored: it cannot be resumed (ResumeAfterDeathTest).
+        MonitoringMarker(context).startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+        context.startService(Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_RESTARTED_FOR_TESTS))
+        Phone.waitFor("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
+        assertEquals(context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        val sentence = context.getString(R.string.alarm_tone_missing)
+        Phone.waitFor("the notification says the tone is missing: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
+        }
+
+        Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
+        assertTrue("the alarm still sounds", MonitorMode.alarmSounding)
+        Phone.waitFor("the line leaves the notification: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
+        }
+        assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        Phone.waitFor("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+        assertAlarmNotificationStaysGone()
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
@@ -304,10 +381,21 @@ class AlarmToneMissingE2eTest {
             .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
     }.getOrNull()
 
+    /** The alarm notification of the service; not the notice that monitoring ended (F41), which has an id of its own. */
     private fun alarmNotification(): Notification? =
         notifications.activeNotifications
-            .firstOrNull { it.notification.channelId == NotificationChannels.ALARM }
+            .firstOrNull { it.id == NOTIFICATION_ALARM && it.notification.channelId == NotificationChannels.ALARM }
             ?.notification
+
+    /** The alarm notification is gone and stays so for longer than two looks of the tick of the service. */
+    private fun assertAlarmNotificationStaysGone() {
+        Phone.waitFor("the alarm notification is gone", UI_MS) { alarmNotification() == null }
+        val until = SystemClock.elapsedRealtime() + STAYS_GONE_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            assertTrue("the alarm notification came back: ${alarmTexts()}", alarmNotification() == null)
+            SystemClock.sleep(POLL_MS)
+        }
+    }
 
     /** The short and the long text of the alarm notification; empty while there is none. */
     private fun alarmTexts(): List<String> {
@@ -380,6 +468,14 @@ class AlarmToneMissingE2eTest {
 
         /** How often the phone is sent dark again before the rewrite, should Android wake it. */
         const val DARK_TRIES = 3
+
+        /** Longer than two looks of the service's tick (one a second) at the sentence about the tone. */
+        const val STAYS_GONE_MS = 3_000L
+
+        /** The id of the alarm notification in MonitorService. */
+        const val NOTIFICATION_ALARM = 2
+
+        const val TAG = "AlarmToneMissingE2e"
 
         /** The slow new start comes at the first check after the minute: up to one interval later. */
         const val RESTART_MARGIN_MS = AlarmToneCheck.INTERVAL_MS + 10_000L

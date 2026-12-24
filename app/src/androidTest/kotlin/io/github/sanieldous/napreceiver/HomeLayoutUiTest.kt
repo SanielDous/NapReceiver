@@ -83,6 +83,7 @@ import io.github.sanieldous.napreceiver.core.view.ZoomSection
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.device.BatteryNow
+import io.github.sanieldous.napreceiver.playback.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.Accessibility
 import io.github.sanieldous.napreceiver.ui.AlarmToneNotes
 import io.github.sanieldous.napreceiver.ui.CameraChoice
@@ -97,7 +98,6 @@ import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.PictureZoom
 import io.github.sanieldous.napreceiver.ui.StateTone
-import io.github.sanieldous.napreceiver.ui.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.nameRowAsBeforeForTests
 import java.io.File
 import java.util.Locale
@@ -803,6 +803,62 @@ class HomeLayoutUiTest {
                     if (!topInView()) failures += "$what: the start of the sentence ${unclipped("home_alarm_tone_missing")} does not come into view below ${viewTop()}"
                     scrollBy(unclipped("home_alarm_tone_missing").bottom - unclipped("home_acknowledge").top)
                     if (!bottomInView()) failures += "$what: the end of the sentence ${unclipped("home_alarm_tone_missing")} does not come into view above ${unclipped("home_acknowledge")}"
+                }
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally {
+            AlarmToneNotes.fixedForTests = null
+        }
+    }
+
+    /**
+     * F8, F23, #284 (review of PR #344, S4): the fullest home screen of an alarm, a real alarm under
+     * a mode that silences alarms. On the card the sentence naming the mode, below it the note of
+     * #284 with its button. In every language, on the store phone at the normal font and on a small
+     * phone at twice the font, the picture stays at half its height at least (or keeps its size
+     * where even that is not enough), the first line of the state stays in view above "Acknowledge
+     * alarm", which takes a tap, and the sentence, the note and its button can be reached. All
+     * cases are looked at before the test fails.
+     */
+    @Test
+    fun anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge() {
+        class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets)
+        val cases = listOf(
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, WindowInsets(0)),
+        )
+        fun look(case: Case, locale: Locale) = Look(case.widthDp, case.heightDp, case.fontScale, locale, case.insets)
+        var ui by mutableStateOf(connected)
+        try {
+            AlarmToneNotes.fixedForTests = AlarmToneNote.SILENCED_BY_MODE
+            screen(look(cases.first(), Locale.ENGLISH)) { ui }
+            val failures = mutableListOf<String>()
+            for (locale in APP_LOCALES) {
+                val words = resources(locale)
+                for (case in cases) {
+                    val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale}"
+                    compose.runOnIdle { ui = connected.copy(stateText = words.getString(R.string.watchdog_connected)) }
+                    show(look(case, locale))
+                    val full = unclipped("video")
+                    compose.runOnIdle {
+                        ui = alarm.copy(
+                            stateText = words.getString(R.string.card_alarm),
+                            stateCause = words.getString(R.string.cause_player_error),
+                            alarmSilencedByDnd = true,
+                        )
+                    }
+                    compose.waitForIdle()
+                    save("alarm-under-mode-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
+                    val picture = unclipped("video")
+                    if (picture.height < full.height * MIN_PICTURE_SHARE - 1f) failures += "$what: the picture $picture is below half its height $full"
+                    for (tag in listOf("home_alarm_tone_missing", "home_dnd_hint", "home_open_dnd")) {
+                        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag"
+                    }
+                    runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
+                    for (tag in listOf("home_alarm_tone_missing", "home_dnd_hint", "home_open_dnd")) {
+                        runCatching { compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed() }
+                            .onFailure { failures += "$what: $tag cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
+                    }
                 }
             }
             assertTrue(failures.joinToString("\n"), failures.isEmpty())

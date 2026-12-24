@@ -68,8 +68,8 @@ import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.NapColors
-import io.github.sanieldous.napreceiver.ui.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.longestWordWidth
 import kotlinx.coroutines.delay
 

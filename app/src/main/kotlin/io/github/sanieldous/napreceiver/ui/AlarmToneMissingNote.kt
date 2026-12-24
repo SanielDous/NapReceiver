@@ -2,7 +2,6 @@ package io.github.sanieldous.napreceiver.ui
 
 import android.content.Context
 import android.media.AudioManager
-import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -20,10 +19,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import io.github.sanieldous.napreceiver.BuildConfig
-import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.alarmToneNoteText
 import kotlinx.coroutines.delay
 
 /**
@@ -60,14 +59,6 @@ internal fun AlarmToneMissingNote(
             .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag(tag),
     )
-}
-
-/** F23: the words of [note], the same on the alarm screen, the home screen, the notification and the test alarm. */
-@StringRes
-internal fun alarmToneNoteText(note: AlarmToneNote): Int = when (note) {
-    AlarmToneNote.NOT_PLAYING -> R.string.alarm_tone_missing
-    AlarmToneNote.VOLUME_ZERO -> R.string.alarm_tone_missing_volume_zero
-    AlarmToneNote.SILENCED_BY_MODE -> R.string.alarm_tone_missing_dnd
 }
 
 /**
