@@ -17,3 +17,7 @@ counter-proof@36 SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the per
 versions@35      WifiLossE2eTest.withTheWifiOffTheCameraIsNotReachedOverMobileData        image limit: the API 35 image connects no mobile data (connectivity.txt), so there is no network to refuse; runs on 33, 36, 37.2
 versions@35      WifiLossE2eTest.withTheVpnAllowedButNoVpnTheCameraIsNotReachedOverMobileData image limit: the API 35 image connects no mobile data (connectivity.txt), so there is no network to refuse; runs on 33, 36, 37.2
 versions@37*     PermissionSettingsTest.*                                on API 37 the local network access is a real runtime permission; the rationale path is a device test (spec 13.5)
+versions@35      EarDelayProbeTest.*                                     image limit: the API 35 image's audio driver fails its writes whenever sound plays (about 1700 "pcm_writei failed" a run, 51523643807), so the ear hears nothing to measure; measured on 33 and 37.2
+versions@35      EarDelayProbeLastTest.*                                 image limit: as EarDelayProbeTest on API 35
+versions@36      EarDelayProbeTest.*                                     image limit: the API 36 image's audio driver fails its writes whenever sound plays (about 1700 "pcm_writei failed" a run, 51523643807), so the ear hears nothing to measure; measured on 33 and 37.2
+versions@36      EarDelayProbeLastTest.*                                 image limit: as EarDelayProbeTest on API 36

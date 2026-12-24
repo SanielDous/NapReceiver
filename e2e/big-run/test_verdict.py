@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Self-test of verdict.py and plan.py on made-up results. Run: python3 -I e2e/big-run/test_verdict.py"""
+"""Self-test of verdict.py, plan.py and the ear's tonestop (e2e/host-ear.py) on made-up results. Run: python3 -I e2e/big-run/test_verdict.py"""
 
 import datetime
 import importlib.util
 import json
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -330,10 +331,37 @@ own = plan.test_classes(root / "app/src/androidTestBigRun")
 for job in jobs:
     if job["block"] == "versions" and ".notClass=" in job["arguments"]:
         check("the last shard leaves out the big run's classes", all(f".{name}" in job["arguments"] for name in own))
+ear_jobs = [job for job in jobs if job["ear"]]
+check("the ear's probe runs in shard 1 of each Android version",
+      sorted((job["block"], job["shard"], job["api"]) for job in ear_jobs) == [("versions", "1", api) for api in plan.APIS])
+for job in ear_jobs:
+    listed = job["arguments"].split(".class=", 1)[1].split()[0].split(",")
+    check("the ear's probe comes first and last", [listed[0], listed[-1]] == [f"{plan.PACKAGE}.{name}" for name in plan.EAR_CLASSES])
+check("the ear's probe is one of the big run's own classes", set(plan.EAR_CLASSES) <= set(own))
 Arguments.blocks = "2"
 chosen, jobs = plan.plan(Arguments())
 check("a block by number", chosen == ["soak"] and len(jobs) == 1 and "soakMinutes=120" in jobs[0]["arguments"])
 json.dumps(jobs)
+
+# The ear's "tonestop" (e2e/host-ear.py), on a made-up recording: the camera's tone, which stops
+# 800 ms after the mark and comes back 1.5 s later.
+spec = importlib.util.spec_from_file_location("host_ear", HERE.parent / "host-ear.py")
+host_ear = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(host_ear)
+
+
+def tone(seconds, amplitude=4096):
+    return [round(amplitude * math.sin(2 * math.pi * 1000 * i / host_ear.RATE)) for i in range(round(seconds * host_ear.RATE))]
+
+
+recording = tone(1.0) + tone(0.8) + [0] * round(1.5 * host_ear.RATE) + tone(1.0)
+before, control, stop = host_ear.tone_stop(recording, host_ear.RATE)
+check("the ear hears the tone before the mark", before > -30 and control < before - 20)
+check("the ear finds where the tone stops", stop is not None and 780 <= stop <= 800)
+_, _, stop = host_ear.tone_stop(tone(1.0) + tone(3.0), host_ear.RATE)
+check("a tone that never stops has no stop", stop is None)
+before, _, stop = host_ear.tone_stop([0] * (3 * host_ear.RATE), host_ear.RATE)
+check("silence before the mark is no tone", before == host_ear.SILENCE_DBFS and stop == 0)
 
 if FAILURES:
     print(f"{FAILURES} check(s) failed")

@@ -277,6 +277,43 @@ The signal line and the tombstone are matched by the crashed process's pid, so t
 stay apart; a fatal signal whose tombstone is missing is red as "fatal signal in pid N, process
 unknown".
 
+### Images that report their play position late
+
+On the API 33 image (r17, emulator 37.3.10) the position that Android's `AudioTrack` reports falls
+behind what the speaker plays, by an offset that grows with the emulator's uptime, about 0.4 ms per
+second; the real delay to the speaker stays flat. Measured in run 51579623294 (issue #348): a plain
+`AudioTrack` of the test itself reported its play head 88 ms ahead of its timestamp at 113 s of
+uptime, 395 ms at 721 s, 624 ms at 1353 s and 862 ms at 1984 s, steady within each minute and back
+at 85 to 88 ms after every fresh boot. The host's ear meanwhile heard the test's bursts at the
+speaker 680 to 760 ms after they were written, from 720 to 2040 s of uptime alike, and the app's
+sound 720 to 1000 ms after the relay held the stream, while the lag the player reported went from
+706 to 1250 ms. The emulator never slept (its awake time equalled its uptime). So on that image a
+lag computed from the player's position grows by itself, while the sound is on time.
+
+By the owner's decision (issue #348, variant A) the big run passes the instrumentation argument
+`positionReportedLate=true` on the images that `big-run/images.txt` lists as `position-late`,
+today API 33 only; `big-run/suite.sh` reads that list. Tests that measure the sound's lag then
+count it by what the level tap heard instead of by the player's position. A new image is measured
+again before its line stays or goes.
+
+Where the position cannot be trusted, the ear checks the real delay instead: `EarDelayProbeTest`
+(app/src/androidTestBigRun) runs first in shard 1 of the versions block on every Android version,
+`EarDelayProbeLastTest` last in the same job, on the same emulator, in each of its three runs. The
+job starts `host-ear.py` (`--no-recording`; plan.py sets `ear` for it). The probe lets the app play
+the test camera, waits 15 s, marks the moment the relay holds the stream for 2.3 s and asks the ear
+when the camera's tone stopped at the speaker (`tonestop`): that is when the sound the app held
+has played out, the real delay from the stream to the speaker. It must be at most 2 s: the
+specification allows the sound 2 s behind the camera, twice the most measured above (1000 ms).
+Only the first hold of a session counts; later holds in run 51579623294 heard no gap. The API 35
+and 36 images' audio driver fails its writes whenever sound plays (about 1700 "pcm_writei failed"
+a run, 51523643807), so the ear hears nothing there and the probe skips, allowed in
+`big-run/allowed-skips.txt`; a skip for that reason on 33 or 37.2 is red like any other.
+
+Cost: each probe takes about half a minute (the start, 15 s of settling, the hold and the stop),
+two per run, so about 3 minutes for the three runs of that job on each Android version, 12 runner
+minutes a big run. The ear keeps no whole recording, only each probe's stretch of about 4 s
+(`ear/tonestop-<n>.wav`, about 140 kB) and its marks: under 1 MB per job.
+
 ## Camera variety (block 5 of the big run)
 
 Three classes play the cameras of a real household on the user's way through the app (spec 13.3,

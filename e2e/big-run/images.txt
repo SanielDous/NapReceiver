@@ -12,3 +12,13 @@ image       35     9         x86_64-35_r09.zip                   0103e6dab21290c
 image       36     7         x86_64-36_r07.zip                   c6bf44bdcd885bb902b4ba752d111a073ad7a817
 image       37.0   8         x86_64-37.0_r08.zip                 a266cfbcf4d6c769b166c0af4d68eff0e4f4a5e3
 image       37.2   8         x86_64-37.2_r08.zip                 3bb0633af633263a067acfcb31ddc957bdea7656
+
+# Images that report the play position of their sound late (issue #348, owner's decision A; measured
+# in run 51579623294, e2e/README.md, "Images that report their play position late"). On
+# them suite.sh passes the instrumentation argument positionReportedLate=true, and the tests that
+# measure the sound's lag count it by what the level tap heard instead of by the player's position.
+# A line stands for the image pinned above for that API; a new image is measured again before its
+# line stays.
+#
+# kind          api
+position-late   33

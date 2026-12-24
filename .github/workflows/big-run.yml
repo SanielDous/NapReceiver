@@ -187,6 +187,9 @@ jobs:
       FAULT: ${{ matrix.fault }}
       RUNS: ${{ matrix.runs }}
       ARGUMENTS: ${{ matrix.arguments }}
+      # "true" for the job that runs the ear's probe of the real delay to the speaker (plan.py,
+      # EAR_CLASSES): suite.sh then starts e2e/host-ear.py.
+      EAR: ${{ matrix.ear }}
       NAPRECEIVER_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

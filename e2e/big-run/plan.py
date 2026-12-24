@@ -60,6 +60,15 @@ class Block:
     # A block that is not sharded but too long for one job: one job per part, each with the
     # block's arguments and its own (label, [arguments]).
     parts: list = field(default_factory=list)
+    # The shard whose job also runs the ear's probe of the real delay to the speaker, first and
+    # last (EAR_CLASSES; e2e/README.md, "Images that report their play position late"); 0 for none.
+    ear_shard: int = 0
+
+
+# The probe of the real delay from the relay to the emulator's speaker (app/src/androidTestBigRun):
+# the first runs before the shard's classes, the second after them, on the same emulator. The job
+# starts the host's ear (e2e/host-ear.py) for them.
+EAR_CLASSES = ("EarDelayProbeTest", "EarDelayProbeLastTest")
 
 
 BLOCKS = [
@@ -68,8 +77,9 @@ BLOCKS = [
     # about two minutes, too long for the pull requests. The two further sessions of the short holds
     # of the stream (#290, ShortHoldAllSessionsE2eTest in app/src/androidTest, which bigRunOnly of
     # e2e/shard-args.sh keeps out of the shards) run beside them.
+    # Shard 1 (about 14 minutes of tests a run, three runs) also runs the ear's probe, early and late.
     Block("versions", "1", "Android versions", "suite", apis=APIS, sharded=True,
-          own_classes=["ScreenPictureSequencesE2eTest", "ShortHoldAllSessionsE2eTest"]),
+          own_classes=["ScreenPictureSequencesE2eTest", "ShortHoldAllSessionsE2eTest"], ear_shard=1),
     Block(
         "soak", "2", "Soak, two hours", "suite",
         arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],
@@ -135,11 +145,12 @@ def shard_argument(shard):
 
 
 def test_classes(source_root):
-    """The test classes (files with @Test) of a source folder, by simple name."""
+    """The test classes (files with @Test, or with @RunWith for a class that inherits its tests,
+    such as EarDelayProbeLastTest) of a source folder, by simple name."""
     classes = {}
     for path in sorted(source_root.rglob("*.kt")):
         text = path.read_text(encoding="utf-8")
-        if "@Test" in text:
+        if "@Test" in text or "@RunWith" in text:
             classes[path.stem] = text
     return classes
 
@@ -175,7 +186,7 @@ def split(value):
     return [item for item in re.split(r"[\s,]+", value or "") if item]
 
 
-def job(block, api, shard, arguments, runs, fault="", label=""):
+def job(block, api, shard, arguments, runs, fault="", label="", ear=False):
     name = f"{block.number} {block.title}"
     if fault:
         name = f"Counter-proof {fault}"
@@ -196,6 +207,7 @@ def job(block, api, shard, arguments, runs, fault="", label=""):
         "arguments": " ".join(arguments),
         "timeout": block.timeout,
         "scope": f"{block.name if not fault else 'counter-proof'}@{api}",
+        "ear": "true" if ear else "",
     }
 
 
@@ -236,7 +248,10 @@ def suite_jobs(block, apis, shards, runs, root, fault="", tests=()):
                     if not picked:
                         continue
                     arguments = [f"{RUNNER_ARGUMENT}.class=" + ",".join(f"{PACKAGE}.{name}" for name in sorted(picked))]
-                jobs.append(job(block, api, shard, arguments + block.arguments, runs, fault))
+                ear = shard == block.ear_shard and not fault
+                if ear:
+                    arguments = [with_ear_probe(arguments[0])]
+                jobs.append(job(block, api, shard, arguments + block.arguments, runs, fault, ear=ear))
             if block.own_classes and not fault:
                 jobs.append(job(block, api, "", [selected_argument(block.own_classes)] + block.arguments, runs, fault,
                                 "own classes"))
@@ -263,6 +278,14 @@ def without_big_run_classes(argument, root):
     # run 51234775766), so the shards leave it out.
     own += [name for name in CALLED_CLASSES if name not in own]
     return argument + "".join(f",{PACKAGE}.{name}" for name in own)
+
+
+def with_ear_probe(argument):
+    """A shard's class list with the ear's probe first and last."""
+    if ".class=" not in argument:
+        raise SystemExit(f"the ear's probe needs a shard that names its classes: {argument}")
+    first, last = (f"{PACKAGE}.{name}" for name in EAR_CLASSES)
+    return argument.replace(".class=", f".class={first},", 1) + f",{last}"
 
 
 def shard_classes(shard, root):

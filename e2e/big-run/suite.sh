@@ -41,6 +41,24 @@ record() {
   done
 }
 
+# An image listed in images.txt as reporting its play position late gets the argument the lag tests
+# read (issue #348). API is the job's Android version (big-run.yml).
+late_position=()
+if [[ -n "${API:-}" ]] && awk -v api="$API" '$1 == "position-late" && $2 == api { found = 1 } END { exit !found }' "$(dirname "$0")/images.txt"; then
+  echo "API $API reports its play position late (images.txt): positionReportedLate=true"
+  late_position=(-Pandroid.testInstrumentationRunnerArguments.positionReportedLate=true)
+fi
+
+# The job of the ear's probe (EAR=true, plan.py's EAR_CLASSES) listens at the emulator's speaker,
+# the null sink "ear" of emulator-audio.sh, without keeping the whole recording: only the probe's
+# stretches (<out>/ear/tonestop-<n>.wav) and its marks.
+ear=
+if [[ "${EAR:-}" == true ]]; then
+  mkdir -p "$out/ear"
+  nohup python3 -I "$(dirname "$0")/../host-ear.py" --no-recording ear.monitor "$out/ear" 8766 > "$out/ear/host-ear.log" 2>&1 &
+  ear=$!
+fi
+
 bash "$(dirname "$0")/../quiet-emulator.sh"
 for k in $(seq 1 "$runs"); do
   echo "::group::Run $k of $runs"
@@ -64,7 +82,7 @@ for k in $(seq 1 "$runs"); do
     -PbigRun=true \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
     -Pandroid.testInstrumentationRunnerArguments.listener=io.github.sanieldous.napreceiver.EvidenceListener \
-    "$@"
+    "${late_position[@]}" "$@"
   code=$?
   echo "$code" > "$run/status"
   : > "$recording_flag"
@@ -86,5 +104,6 @@ for k in $(seq 1 "$runs"); do
   adb shell rm -f /sdcard/bigrun-rec-\*.mp4 > /dev/null 2>&1 || true
   echo "::endgroup::"
 done
+[[ -n "$ear" ]] && { kill "$ear" 2> /dev/null || true; }
 rm -f "$recording_flag"
 exit "$status"
