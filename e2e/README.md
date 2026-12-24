@@ -338,14 +338,27 @@ probe after boot. A skip names its driver errors.
 
 The early probes of run 51618625443 on 36 and 37.2 come from the ear's own marks (logcat had
 rolled over); their uptime is reckoned back from the late probe.
-The 2100 ms right after boot (run 51618625443, without #304) is a finding without a cause yet:
-the tone went on 2.1 s after the hold, dipped a few dB just before it, and came back 0.3 s after
-the release. Since then the probe also logs, just before the hold, what the player holds (the
-controller's position, buffered position and the time it holds ahead, the level meter's buffers),
-the output's own figures from `dumpsys media.audio_flinger` (latency, frame counts, the track rows)
-and `/proc/loadavg`, so that the next one tells sound queued in the app before the output (N3) from
-sound sitting in the image's output after boot. The bound stays at 2 s, with no retry; a settle
-rule for the early probe would be the owner's decision.
+The 2100 ms right after boot (run 51618625443, without #304) had its cause found once the probe
+also logged, just before the hold, what the player holds (the controller's position, buffered
+position and the time it holds ahead, the level meter's buffers), the output's own figures from
+`dumpsys media.audio_flinger` (latency, frame counts, the track rows) and `/proc/loadavg`. Main
+before #304 let the sound wait for the first picture: sound queued in the app before the start,
+and the session began 1 to 2 s behind, worked off only slowly. #304 (the sound starts without
+waiting for the picture) removed it. The output's part stayed about the same.
+
+| Probe, about 15 s into the session | Main before #304 (run 51655720034) | With #304 (run 51644298315) |
+|---|---|---|
+| API 33, early (uptime 86 / 80 s) | **1600 ms**; player 1237 ms ahead; track latency 587 ms | 580 ms; player 202 ms ahead; track latency 498 ms |
+| API 35, early (uptime 121 / 99 s) | **2200 ms**, red; player 1931 ms ahead; track latency 590 ms | 800 ms; player 462 ms ahead; track latency 522 ms |
+| API 36, early | skipped (no tone before the hold) | skipped (no tone before the hold) |
+| API 37.2, early | 1220 ms | 700 ms |
+| API 33, late (≈930 / 967 s) | 1400 ms (player 3408 ms ahead, reported late on this image) | 720 ms (player 2427 ms ahead, reported late) |
+| API 35, late | skipped, 80 driver errors | 720 ms; player 334 ms ahead |
+| API 36, late | 740 ms; player 359 ms ahead | 680 ms; player 284 ms ahead |
+| API 37.2, late | 680 ms; player 379 ms ahead | 740 ms; player 328 ms ahead |
+
+Both runs: the load right after boot was 10 to 16 on both sides. The bound stays at 2 s, with no
+retry; a settle rule for the early probe would be the owner's decision.
 
 Cost: each probe takes about half a minute (the start, 15 s of settling, the hold and the stop),
 two per run, so about 3 minutes for the three runs of that job on each Android version, 12 runner
