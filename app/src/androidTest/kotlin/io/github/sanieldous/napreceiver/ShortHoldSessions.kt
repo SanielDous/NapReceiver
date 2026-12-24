@@ -139,47 +139,55 @@ abstract class ShortHoldSessions {
 
     /**
      * [HOLDS] holds, each followed by a watch of more than the detection time, in a session that
-     * plays. The holds go on after one failed, so that the result says how often.
+     * plays. The holds go on after one failed, so that the result says how often. [settled]: the
+     * caller let the session play for [SETTLE_MS] already.
      */
-    protected fun holds(where: String): List<Hold> {
+    protected fun holds(where: String, settled: Boolean = false): List<Hold> {
+        if (!settled) settle()
+        return (1..HOLDS).map { number -> hold(number, HOLD_MS[(number - 1) % HOLD_MS.size], where) }
+    }
+
+    /** The session plays and has played for a while, as the session of the soak had. */
+    protected fun settle() = SystemClock.sleep(SETTLE_MS)
+
+    /** What the player holds of the sound that arrived and is not played yet, in ms ([LiveLag]). */
+    protected fun heldMs(): Long = LiveLag(relay()).use { it.measureMs() }
+
+    /** One hold of [lastsMs] in a session that plays, followed by a watch of more than the detection time. */
+    protected fun hold(number: Int, lastsMs: Long, where: String): Hold {
         val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
-        // Settled: the session plays and has played for a while, as the session of the soak had.
-        SystemClock.sleep(SETTLE_MS)
-        return (1..HOLDS).map { number ->
-            waitUntil("connected before hold $number", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-            val lastsMs = HOLD_MS[(number - 1) % HOLD_MS.size]
-            val interruptionsBefore = interruptionLines()
-            val trace = StringBuilder()
-            val waits = WaitSpan.begin()
-            val begunAt = SystemClock.elapsedRealtime()
-            Log.i(TAG, "$where: hold $number of $lastsMs ms")
-            relay().holdingMedia = true
-            var outage = false
-            var endedAt = -1L
-            var buffersAtEnd = 0
-            var soundBackMs = -1L
-            while (SystemClock.elapsedRealtime() - begunAt < lastsMs + WATCH_MS) {
-                val now = SystemClock.elapsedRealtime()
-                val since = now - begunAt
-                if (endedAt < 0 && since >= lastsMs) {
-                    relay().holdingMedia = false
-                    endedAt = now
-                    buffersAtEnd = meter.totalBuffers
-                }
-                val sample = sample(since)
-                trace.append(sample.text).append('\n')
-                if (endedAt >= 0 && soundBackMs < 0 && sample.playing && meter.totalBuffers > buffersAtEnd) {
-                    soundBackMs = SystemClock.elapsedRealtime() - endedAt
-                }
-                if (MonitorMode.state != WatchdogState.CONNECTED) outage = true
-                SystemClock.sleep(POLL_MS)
+        waitUntil("connected before hold $number", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        val interruptionsBefore = interruptionLines()
+        val trace = StringBuilder()
+        val waits = WaitSpan.begin()
+        val begunAt = SystemClock.elapsedRealtime()
+        Log.i(TAG, "$where: hold $number of $lastsMs ms")
+        relay().holdingMedia = true
+        var outage = false
+        var endedAt = -1L
+        var buffersAtEnd = 0
+        var soundBackMs = -1L
+        while (SystemClock.elapsedRealtime() - begunAt < lastsMs + WATCH_MS) {
+            val now = SystemClock.elapsedRealtime()
+            val since = now - begunAt
+            if (endedAt < 0 && since >= lastsMs) {
+                relay().holdingMedia = false
+                endedAt = now
+                buffersAtEnd = meter.totalBuffers
             }
-            relay().holdingMedia = false
-            if (interruptionLines() > interruptionsBefore) outage = true
-            val hold = Hold(number, lastsMs, outage, soundBackMs, waits.waitsMs(), trace.toString())
-            Log.i(TAG, "$where: $hold\n$trace")
-            hold
+            val sample = sample(since)
+            trace.append(sample.text).append('\n')
+            if (endedAt >= 0 && soundBackMs < 0 && sample.playing && meter.totalBuffers > buffersAtEnd) {
+                soundBackMs = SystemClock.elapsedRealtime() - endedAt
+            }
+            if (MonitorMode.state != WatchdogState.CONNECTED) outage = true
+            SystemClock.sleep(POLL_MS)
         }
+        relay().holdingMedia = false
+        if (interruptionLines() > interruptionsBefore) outage = true
+        val hold = Hold(number, lastsMs, outage, soundBackMs, waits.waitsMs(), trace.toString())
+        Log.i(TAG, "$where: $hold\n$trace")
+        return hold
     }
 
     private fun sample(sinceMs: Long): Sample {
@@ -201,7 +209,7 @@ abstract class ShortHoldSessions {
     protected fun assertNoOutage(holds: List<Hold>) {
         val failed = holds.filter { it.failed }
         assertTrue(
-            "${failed.size} of ${holds.size} holds of 0.5 to 0.9 s ended in an outage, without sound within $SOUND_BACK_MS ms, " +
+            "${failed.size} of ${holds.size} short holds ended in an outage, without sound within $SOUND_BACK_MS ms, " +
                 "or with more than $MAX_WAITS_PER_HOLD waits: " + failed.joinToString() +
                 (failed.firstOrNull()?.let { "\nplayer during hold ${it.number}:\n${it.trace}" } ?: "") +
                 "\n" + DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n"),

@@ -79,6 +79,21 @@ action's default options without `-noaudio` and `-no-window`.
 - The errors sit below Android, in the emulator's sound device (virtio-snd). The app's AudioTrack
   never ran dry; it reports a stall ("device stall time corrected"), and Media3's audio renderer
   is "not ready" for a moment (see "Waits of the player").
+- Images that report the player's position late, for which a run passes the instrumentation
+  argument `positionReportedLate=true`: **API 33** (issue #348, variant A). There, by ear, the
+  sound reached the speaker flat 0.74 to 0.92 s after the camera, and the reported position fell
+  0.41 ms further behind per second of the emulator's uptime (run 51579623294). Beside that, a
+  lag read from the position is larger in later repeats on the same emulator (big run
+  51523643807: 238, 1881 and 2737 ms in three repeats of
+  `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`; trial 407 alike on two
+  emulators). The drift does not account for the step within one session (307 to 2737 ms in
+  26 s, at the video decoder's return); it is unexplained, and it was read through the media
+  controller's estimated position, so it may be the estimate's error at a decoder change. With
+  the argument, that test waits up to 10 s instead of 5 s for the returning picture, which
+  follows the reported position (the largest lag measured at a return was 3.15 s, probe run
+  51443274695, plus up to 2 s for the next key frame), and `ShortHoldE2eTest` logs what the
+  player holds before its controlling hold instead of asserting it. Every other assertion stays.
+  This list is the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
@@ -246,11 +261,13 @@ instrumentation argument `cameraVariety=all` the full set, in block 5 of the big
 
 - `CameraVarietyE2eTest`: the check of the setup, saving, monitoring with tone and picture (size
   from the player, frame rate and bit rate counted in the relay), 10 s without an outage, then
-  the camera switched off and the alarm. Sample: 2K (2560x1440) at 15 fps. Full set: also Full HD
-  at 25 fps with about 6 Mbit/s, 718x404 at 10 fps, upright 360x640 at 30 fps, 320x240 at 5 fps
-  with a key frame every 4 s, sound only ("Save anyway", and the home screen says in place of the
-  picture that the camera sends none), picture only (no saving at all). The
-  pictures are the paths `variety-...` of `mediamtx.yml`, started when asked for.
+  the camera switched off and the alarm. Every start plays its sound soon after it is ready and
+  connects within the detection time, without waiting for the picture (issue #280). Sample: 2K
+  (2560x1440) at 15 fps, and 320x240 at 5 fps with a key frame every 4 s (the start that waited
+  longest for its picture). Full set: also Full HD at 25 fps with about 6 Mbit/s, 718x404 at
+  10 fps, upright 360x640 at 30 fps, sound only ("Save anyway", and the home screen says in place
+  of the picture that the camera sends none), picture only (no saving at all). The pictures are
+  the paths `variety-...` of `mediamtx.yml`, started when asked for.
 - `CameraRestartE2eTest`: the camera restarts and comes back with another session description;
   `TrackRelay.servedPath` leads the app's requests to another path. Sample: from H.264 and G.711, AAC and H.264 change
   places and payload types with another picture size, then H.264 and AAC; and a camera that first
