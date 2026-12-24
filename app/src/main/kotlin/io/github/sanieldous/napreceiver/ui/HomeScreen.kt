@@ -135,6 +135,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -767,7 +768,7 @@ private fun HomeContent(
     // F5a, F8: the words a picture may show instead of the camera's, the longest of them ruling.
     // During an alarm the picture is never made lower than they need (see below).
     val placeholderTexts = PLACEHOLDER_TEXTS.map { stringResource(it) }
-    val placeholderStyle = MaterialTheme.typography.bodyMedium
+    val placeholderStyle = placeholderTextStyle()
     val placeholderMeasurer = rememberTextMeasurer()
     Layout(
         content = {
@@ -1627,7 +1628,7 @@ private fun Picture(
         }
         if (placeholder != null) {
             val words = stringResource(placeholder.first)
-            val style = MaterialTheme.typography.bodyMedium
+            val style = placeholderTextStyle()
             val measurer = rememberTextMeasurer()
             // No pointer input: a gesture on it reaches the picture or scrolls the screen as before.
             BoxWithConstraints(
@@ -2425,6 +2426,19 @@ private const val PLACEHOLDER_ICON_DP = 32
 private const val PLACEHOLDER_GAP_DP = 8
 private const val PLACEHOLDER_MARGIN_DP = 16
 private const val PLACEHOLDER_TIGHT_DP = 8
+
+/**
+ * The style of the words in place of the picture: bodyMedium, with its line height in em, so that
+ * it follows the font when the words get smaller (Material's 20 sp stayed 20 sp at 10 sp type, and
+ * the lines did not get lower). At the full size it is the same 20 sp.
+ */
+@Composable
+private fun placeholderTextStyle(): TextStyle {
+    val body = MaterialTheme.typography.bodyMedium
+    return remember(body) {
+        if (body.lineHeight.isSp && body.fontSize.isSp) body.copy(lineHeight = (body.lineHeight.value / body.fontSize.value).em) else body
+    }
+}
 
 /** The least size of the placeholder's words, only where even the whole picture is too low for them. */
 internal const val MIN_PLACEHOLDER_SP = 10

@@ -61,6 +61,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -95,6 +96,7 @@ import io.github.sanieldous.napreceiver.ui.PictureZoom
 import io.github.sanieldous.napreceiver.ui.StateTone
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -630,20 +632,28 @@ class HomeLayoutUiTest {
                     val node = compose.onNode(hasText(expected) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
                         .fetchSemanticsNode()
                     val text = layout(node)
-                    val size = text.layoutInput.style.fontSize.value
+                    // The size auto-sizing chose: the semantics hand over the drawn layout, but with
+                    // the text's own style at its full size (TextAnnotatedStringNode of foundation
+                    // 1.13). The paragraphs are those drawn, so their width on one line, against the
+                    // same words measured at the full size, gives the size drawn.
+                    val input = text.layoutInput
+                    val atFull = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
+                        .measure(input.text, input.style, softWrap = false, skipCache = true)
+                        .multiParagraph.intrinsics.maxIntrinsicWidth
+                    val size = input.style.fontSize.value * text.multiParagraph.intrinsics.maxIntrinsicWidth / atFull
                     val symbol = compose.onAllNodesWithTag("home_no_picture_symbol", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
                     val outside = text.hasVisualOverflow &&
                         (text.getLineBottom(text.lineCount - 1) > node.size.height + 1f ||
                             (0 until text.lineCount).any { text.getLineRight(it) - text.getLineLeft(it) > node.size.width + 1f })
-                    Log.i("HomeLayoutUiTest", "no picture: $what: ${size}sp, ${text.lineCount} lines, symbol $symbol, layout ${text.size} in ${node.size}, overflow ${text.hasVisualOverflow}")
+                    Log.i("HomeLayoutUiTest", "no picture: $what: ${"%.2f".format(size)}sp, ${text.lineCount} lines, lines of ${(text.getLineBottom(0) - text.getLineTop(0)).toInt()} px, symbol $symbol, layout ${text.size} in ${node.size}, overflow ${text.hasVisualOverflow}")
                     if (outside || (0 until text.lineCount).any { text.isLineEllipsized(it) }) failures += "$what: not whole at ${size}sp, ${text.lineCount} lines, layout ${text.size} in ${node.size}"
-                    if (size < MIN_PLACEHOLDER_SP - 0.01f) failures += "$what: ${size}sp, below the least size"
+                    if (size < MIN_PLACEHOLDER_SP - SIZE_SLACK_SP) failures += "$what: ${size}sp, below the least size"
                     if (symbol) {
                         // With the symbol the words have their full size, the same in every case.
                         if (full == null) full = size
-                        if (size != full) failures += "$what: ${size}sp beside the symbol, not the full ${full}sp"
+                        if (abs(size - full!!) > SIZE_SLACK_SP) failures += "$what: ${size}sp beside the symbol, not the full ${full}sp"
                     }
-                    forms.getOrPut(if (symbol) "symbol" else if (size == full) "tight" else "smaller") { mutableListOf() } += what
+                    forms.getOrPut(if (symbol) "symbol" else if (full != null && size >= full!! - SIZE_SLACK_SP) "tight" else "smaller") { mutableListOf() } += what
                 }
             }
         }
@@ -2027,6 +2037,9 @@ class HomeLayoutUiTest {
         const val MIN_TOUCH_DP = 48
 
         const val SMALL_WIDTH_DP = 320
+
+        /** How far a font size read from the drawn words may be off by rounding of their widths. */
+        const val SIZE_SLACK_SP = 0.1f
         const val SMALL_HEIGHT_DP = 640
 
         /** O13: the phone of the store pictures, 1080 x 1920 px at 420 dpi. */
