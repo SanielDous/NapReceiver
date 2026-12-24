@@ -42,6 +42,13 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         return readings.sorted()[READINGS / 2]
     }
 
+    /** What the controller says the player holds ahead of its position, in ms. */
+    fun bufferedMs(): Long {
+        val buffered = AtomicReference<Long>()
+        instrumentation.runOnMainSync { buffered.set(controller.totalBufferedDuration) }
+        return buffered.get()
+    }
+
     override fun close() {
         instrumentation.runOnMainSync { controller.release() }
     }

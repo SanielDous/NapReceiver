@@ -209,7 +209,7 @@ abstract class ShortHoldSessions {
     protected fun assertNoOutage(holds: List<Hold>) {
         val failed = holds.filter { it.failed }
         assertTrue(
-            "${failed.size} of ${holds.size} holds under a second ended in an outage, without sound within $SOUND_BACK_MS ms, " +
+            "${failed.size} of ${holds.size} short holds ended in an outage, without sound within $SOUND_BACK_MS ms, " +
                 "or with more than $MAX_WAITS_PER_HOLD waits: " + failed.joinToString() +
                 (failed.firstOrNull()?.let { "\nplayer during hold ${it.number}:\n${it.trace}" } ?: "") +
                 "\n" + DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n"),

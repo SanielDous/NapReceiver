@@ -701,7 +701,13 @@ class MonitorService : MediaSessionService() {
     @Volatile
     private var renewalKeepsPicture = false
 
-    /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
+    /**
+     * Issue #179: when the renderers of the session were first ready; 0 if not. The same race as
+     * [firstFrame]'s: a "ready" of the old session's renderer that reaches the main thread after the
+     * next session was set up would count for it. Not guarded, since a renderer turns ready at a
+     * session's start, long before a change can begin; worst case one wrong number in the log line
+     * "… plays", or a false red in the tests' assertPlayedSoonAfterSound.
+     */
     private var audioReadyAtMs = 0L
     private var videoReadyAtMs = 0L
 
@@ -4207,6 +4213,13 @@ class MonitorService : MediaSessionService() {
         // session may still decode a buffer until then. The level meter starts counting for the
         // new session on that thread, behind the stop, so only sound of the new session is proof
         // of it: of the first connection, of a change of mode and of a return.
+        // Review of PR #304: the first frame is judged by the same line between the sessions. The
+        // message runs behind the stop, when the old session can draw no more frames, and before
+        // the prepare below, before the new one can draw any; a frame drawn before it is the old
+        // session's, even if the main thread hears of it after this call ([SessionFirstFrame]).
+        // The only emulator test that met this race (a change to the picture surface 0.8 s after
+        // the start, before the first frame, big run 51523643807) now waits for the first frame;
+        // the rule is covered by SessionFirstFrameTest.
         player.createMessage { _, _ ->
             levelMeter.beginSession(id)
             firstFrame.playbackBegins(clock())
