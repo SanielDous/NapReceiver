@@ -53,7 +53,7 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
     }
 
     companion object {
-        /** N3: the most the sound may lag behind the camera. */
+        /** N3: the most the sound may lag behind the camera; asserted after the return with #309. */
         const val MOST_MS = 2_000L
         private const val READINGS = 5
         private const val GAP_MS = 200L
