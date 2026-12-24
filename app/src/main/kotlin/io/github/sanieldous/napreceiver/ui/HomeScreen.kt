@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -610,6 +611,11 @@ private fun HomeLayout(
     // content writes it as it is measured, before the buttons are placed.
     val flowAt = remember { mutableIntStateOf(0) }
     val whole = arrangement == HomeArrangement.FULL || arrangement == HomeArrangement.PIP
+    // O13, F8: more is below when more than a rounding of the layout is: one pixel left to scroll
+    // hides nothing, and a fade over it said otherwise (screens check, foldable inner screen at
+    // font 1.3). Derived, so that scrolling changes it only when it flips.
+    val slack = with(LocalDensity.current) { max(MORE_BELOW_SLACK_DP.dp.toPx(), 1f) }
+    val moreToScroll by remember(slack) { derivedStateOf { scroll.maxValue - scroll.value > slack } }
     SubcomposeLayout(
         modifier
             .fillMaxSize()
@@ -703,7 +709,7 @@ private fun HomeLayout(
         // the view says so; during an alarm on a small phone or with a large font the safety note
         // would otherwise stay unseen until someone happens to scroll. Still, and nothing for TalkBack,
         // which reads the content whole. Read here, so that only its change measures again.
-        val moreBelow = if (!whole && scroll.canScrollForward && noteHelpForTests) {
+        val moreBelow = if (!whole && moreToScroll && noteHelpForTests) {
             subcompose(Layer.MORE_BELOW) {
                 Box(
                     Modifier
@@ -2370,6 +2376,9 @@ internal const val MIN_PICTURE_SHARE = 0.5f
 
 /** O13, F8: how high the fade is that says more of the home screen is below. */
 private const val MORE_BELOW_DP = 32
+
+/** O13, F8: what may be left to scroll without the fade (and at least a pixel): a rounding, no content. */
+private const val MORE_BELOW_SLACK_DP = 1
 
 /**
  * Review of PR 282: and never lower than this, so that "whole picture" (two lines of a large label
