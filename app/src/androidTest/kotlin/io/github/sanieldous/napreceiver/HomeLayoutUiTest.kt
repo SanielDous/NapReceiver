@@ -345,15 +345,18 @@ class HomeLayoutUiTest {
             }
         }
 
-        // Counter-proof: the state below the whole row, as before the fix.
-        val before = Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, Locale.GERMAN, light = true)
+        // Counter-proof: the state below the whole row, as before the fix. The flag is no state
+        // Compose watches: it is set while monitoring runs, and the row of the name comes, and its
+        // texts are measured anew, when monitoring is off again.
         try {
             nameRowAsBeforeForTests = true
             compose.runOnIdle {
                 camera = nursery
-                ui = MonitorUi()
+                ui = connected
             }
-            show(before)
+            show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, Locale.GERMAN))
+            compose.runOnIdle { ui = MonitorUi() }
+            compose.waitForIdle()
             save("name-as-before")
             val old = gap("as before")
             if (old <= MAX_NAME_GAP_DP) failures += "counter-proof: placed as before the fix the gap is ${"%.1f".format(old)} dp, which the test should find too large"
