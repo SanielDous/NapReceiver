@@ -449,6 +449,31 @@ class WatchdogTest {
         }
     }
 
+    /**
+     * Known residual (round 5 of the review of PR #302, spec F22b): packets in three ticks of a
+     * cycle (t, t+1, t+3) every 10 ticks with 60 s of held sound. The third packet comes with the
+     * completion of the return, so by its data it is a real one, and the break comes the full
+     * detection time later as a new outage: "Verbunden" every cycle, the grace period anew each
+     * time, the alarm only once the held sound has ended. Pinned as today's behaviour, not as what
+     * is wanted; never later than before issue #301, when the held sound kept the stream connected
+     * until it ended and the alarm came the detection time and the grace period after that.
+     */
+    @Test
+    fun `known residual - bursts of three packets with held sound restart the grace period`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            val run = runPattern(5, 30, tickMs, 130, dataAt = { it >= 10 && it % 10 in setOf(0, 1, 3) }, soundAt = { it <= 60 })
+            val case = "tick $tickMs ms: $run"
+            assertTrue(run.states.count { it.second == WatchdogState.CONNECTED } >= 3, case)
+            val alarms = run.states.filter { it.second == WatchdogState.ALARM }
+            assertEquals(1, alarms.size, case)
+            // After the held sound (60 ticks), before the alarm of the time before issue #301
+            // (held sound end + detection + grace).
+            assertTrue(alarms.single().first in 60 * tickMs..(60 + 5 + 30) * tickMs + tickMs, case)
+            // Today: "Verbunden" at 13, 23 … 53, the last break at 58, the alarm its grace period later.
+            assertEquals(88L, alarms.single().first / tickMs, case)
+        }
+    }
+
     /** Round 4: a return that lasts is one; an outage minutes later starts a clock of its own. */
     @Test
     fun `F22b an outage minutes after a real return starts a new clock`() {
