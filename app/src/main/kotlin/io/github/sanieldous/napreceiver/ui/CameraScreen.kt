@@ -65,15 +65,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
@@ -897,11 +902,64 @@ internal fun Field(
     modifier: Modifier = Modifier,
 ) {
     val support = error ?: hint
+    val name = stringResource(label)
+    // Material keeps room above the field for a label of one line, in the border. A longer one,
+    // with a large font or on a narrow phone, stood above that room and was cut off (screens check:
+    // "Background stream address (optional)" at font 1.3 on a 320 dp phone). Such a label stands
+    // above the field instead, whole; TalkBack still hears it as the field's label. Material 3 1.5
+    // has a label above the field only for fields with a TextFieldState, not for this one.
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.bodySmall
+        val labelWidth = remember(name, labelStyle, measurer) {
+            measurer.measure(name, labelStyle, softWrap = false, maxLines = 1).size.width
+        }
+        val inset = with(LocalDensity.current) { FIELD_LABEL_INSET_DP.dp.roundToPx() }
+        val inBorder = labelWidth <= constraints.maxWidth - inset
+        Column {
+            if (!inBorder) {
+                Text(
+                    name,
+                    style = labelStyle.copy(
+                        hyphens = Hyphens.Auto,
+                        localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+                    ),
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(start = FIELD_LABEL_START_DP.dp, bottom = 4.dp)
+                        // Said with the field, not on its own.
+                        .semantics { hideFromAccessibility() }
+                        .testTag(tag + "_label"),
+                )
+            }
+            FieldBox(value, onChange, name.takeIf { inBorder }, name, tag, placeholder, keyboard, secret, support, error, imeAction, trailing, enabled, onDone, modifier)
+        }
+    }
+}
+
+@Composable
+private fun FieldBox(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String?,
+    name: String,
+    tag: String,
+    placeholder: String?,
+    keyboard: KeyboardType,
+    secret: Boolean,
+    support: Int?,
+    error: Int?,
+    imeAction: ImeAction,
+    trailing: (@Composable () -> Unit)?,
+    enabled: Boolean,
+    onDone: (() -> Unit)?,
+    modifier: Modifier,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
-        label = { Text(stringResource(label)) },
+        label = label?.let { text -> { Text(text) } },
         placeholder = placeholder?.let { text -> { Text(text) } },
         trailingIcon = trailing,
         supportingText = support?.let { id -> { Text(stringResource(id)) } },
@@ -921,9 +979,21 @@ internal fun Field(
         keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
         modifier = modifier
             .fillMaxWidth()
+            // The label above the field is the field's name for TalkBack, as one in the border is.
+            .then(if (label == null) Modifier.semantics { text = AnnotatedString(name) } else Modifier)
             .testTag(tag),
     )
 }
+
+/**
+ * The room a label in the border of a field does not have: the padding of the field at both sides,
+ * which Material takes off the width it measures that label in. A label that fits there stays in
+ * the border, as before.
+ */
+private const val FIELD_LABEL_INSET_DP = 32
+
+/** Where a label above a field starts, below where one in the border would. */
+private const val FIELD_LABEL_START_DP = 4
 
 /**
  * Issue #114: the column of a page. It scrolls; [pinned] (the main action of the page, with what
