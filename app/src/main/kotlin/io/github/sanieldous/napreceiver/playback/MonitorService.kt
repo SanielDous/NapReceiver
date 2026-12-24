@@ -903,6 +903,13 @@ class MonitorService : MediaSessionService() {
     /** N3: the speed the player was last set to. */
     private var playbackSpeed = LagControl.NORMAL_SPEED
 
+    /**
+     * N3, decision of the owner of 24.12.2026 (issue #348): the short form of the delay notice in
+     * the line below the state of the ongoing notification and the media card, empty without it.
+     * Said quietly: that notification's channel makes no sound and it alerts only once.
+     */
+    private var delayShort = ""
+
     /** N3: the session whose measure was written to the log once ([logSessionLag]). */
     private var lagLoggedSession = -1
 
@@ -955,6 +962,7 @@ class MonitorService : MediaSessionService() {
         val text = if (delayed) getString(R.string.home_sound_delayed) else ""
         if (text != MonitorMode.delayText) {
             MonitorMode.delayText = text
+            delayShort = if (delayed) getString(R.string.notification_sound_delayed) else ""
             DiagnosticLog.add(
                 LOG_TAG,
                 if (delayed) "sound delayed (${lagText(measure)}), no reconnect left for it in 30 min" else "sound delay hint ended",
@@ -2501,6 +2509,7 @@ class MonitorService : MediaSessionService() {
                 picture = if (shownPicture != null) pictureTime else "",
                 stream = streamShort,
                 connected = snapshot.state == WatchdogState.CONNECTED,
+                delay = delayShort,
                 notes = notes.map {
                     getString(
                         when (it) {
@@ -3946,6 +3955,7 @@ class MonitorService : MediaSessionService() {
         // N3, issue #301: the bound of reconnects for lag and its notice belong to the run.
         lagControl = LagControl()
         MonitorMode.delayText = ""
+        delayShort = ""
         startedAtMs = SystemClock.elapsedRealtime()
         firstSoundTickAtMs = 0
         // The home screen shows the battery from the start on (issue #114), from this reading.
@@ -4102,6 +4112,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
         MonitorMode.delayText = ""
+        delayShort = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
         MonitorMode.alarmSilencedByDnd = false

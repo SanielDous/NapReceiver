@@ -1,6 +1,8 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -18,6 +20,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +51,7 @@ class SoundLagE2eTest {
     private val context: Context = instrumentation.targetContext
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private val notifications = context.getSystemService(NotificationManager::class.java)
     private var relay: TcpRelay? = null
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -198,7 +202,9 @@ class SoundLagE2eTest {
      * A link that carries less than the camera sends (50 %): the backlog grows in the camera's
      * queue, which playing faster cannot win back. The app reconnects, at most three times in
      * 30 minutes, then says on the home screen that the sound is delayed; no outage, no alarm, and
-     * no fourth reconnect.
+     * no fourth reconnect. The ongoing notification says it too, quietly (decision of the owner of
+     * 24.12.2026, issue #348): in its line, on its silent channel, alerting only once, and with no
+     * other notification; once the connection does not stand, it is gone again.
      */
     @Test
     fun aLinkTooSlowForTheStreamIsReconnectedBoundedTimesAndTheDelayIsSaid() {
@@ -209,6 +215,7 @@ class SoundLagE2eTest {
         val rate = (relay().bytesToApp.get() - bytesBefore) * 1_000 / RATE_SAMPLE_MS
         assertTrue("the camera sends: $rate bytes/s", rate > 0)
         DiagnosticLog.clear()
+        val notificationsBefore = notifications.activeNotifications.map { it.id }.toSet()
         relay().cameraBytesPerSecond = rate * SLOW_LINK_PERCENT / 100
 
         val delayed = context.getString(R.string.home_sound_delayed)
@@ -223,7 +230,28 @@ class SoundLagE2eTest {
         assertEquals(delayed, MonitorMode.delayText)
         assertFalse("no outage: $after", "-> INTERRUPTED" in after)
         assertFalse("no alarm: $after", "-> ALARM" in after)
+
+        // Quietly in the ongoing notification.
+        val short = context.getString(R.string.notification_sound_delayed)
+        waitUntil("the notification says the sound is delayed", TICKS_MS) { short in ongoingText() }
+        val ongoing = checkNotNull(notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }).notification
+        assertEquals("on the channel of monitoring", NotificationChannels.MONITORING, ongoing.channelId)
+        val channel = checkNotNull(notifications.getNotificationChannel(ongoing.channelId))
+        assertTrue("a channel without sound: ${channel.importance}", channel.importance <= NotificationManager.IMPORTANCE_LOW)
+        assertTrue("it alerts only once", ongoing.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals("no other notification for it", notificationsBefore, notifications.activeNotifications.map { it.id }.toSet())
+        // Gone once the connection does not stand (here: the link is cut; within the detection
+        // time of 15 s the outage comes, the alarm only after 120 s).
+        relay().cut()
+        waitUntil("the outage", OUTAGE_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        waitUntil("the notice goes from the notification", TICKS_MS) { short !in ongoingText() }
+        assertEquals("", MonitorMode.delayText)
     }
+
+    /** The text of the ongoing notification of the service. */
+    private fun ongoingText(): String =
+        notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }
+            ?.notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
 
     /**
      * Review of #309: the reconnect for lag on a link too slow for the stream at the default
@@ -451,6 +479,10 @@ class SoundLagE2eTest {
         const val SOUND_POLL_MS = 50L
         const val POLL_MS = 100L
         const val TAG = "SoundLagE2eTest"
+        const val NOTIFICATION_ONGOING = 1
+
+        /** The detection time of [SETTINGS] and a tick, with room. */
+        const val OUTAGE_MS = 25_000L
 
         /** Review of #309: the default detection time and the shortest the settings allow. */
         const val DEFAULT_DETECTION_S = 5

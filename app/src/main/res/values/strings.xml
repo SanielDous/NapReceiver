@@ -19,6 +19,7 @@
     <string name="notification_stream_fallback">background stream not answering, main stream in use</string>
     <string name="home_stream_fallback">The background stream does not answer. Until monitoring ends, the main stream runs in the background as well, which costs more battery and data. Check the streams on the camera page.</string>
     <string name="home_sound_delayed">The sound arrives a few seconds late. Usually the connection to the camera is too slow for its stream; then better Wi-Fi reception or a stream with a lower data rate helps.</string>
+    <string name="notification_sound_delayed">sound a few seconds late</string>
     <string name="camera_background_stream_failed">During this monitoring the background stream did not answer, so the main stream runs in its place. Check the streams, or choose none for the background.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Connecting…</string>

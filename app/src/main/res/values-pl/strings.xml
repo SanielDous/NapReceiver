@@ -22,6 +22,7 @@
     <string name="notification_stream_fallback">strumień w tle nie odpowiada, działa strumień główny</string>
     <string name="home_stream_fallback">Strumień w tle nie odpowiada. Do końca monitorowania również w tle działa strumień główny, co zużywa więcej baterii i danych. Sprawdź strumienie na stronie kamery.</string>
     <string name="home_sound_delayed">Dźwięk dociera z opóźnieniem kilku sekund. Zwykle połączenie z kamerą jest za wolne dla jej strumienia; wtedy pomaga lepszy zasięg Wi-Fi lub strumień o niższej przepływności danych.</string>
+    <string name="notification_sound_delayed">dźwięk opóźniony o kilka sekund</string>
     <string name="camera_background_stream_failed">Podczas tego monitorowania strumień w tle nie odpowiadał, więc zamiast niego działa strumień główny. Sprawdź strumienie albo nie wybieraj żadnego strumienia dla tła.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Łączenie…</string>

@@ -21,6 +21,7 @@
     <string name="notification_stream_fallback">el stream de segundo plano no responde, se usa el principal</string>
     <string name="home_stream_fallback">El stream de segundo plano no responde. Hasta que termine la vigilancia, el stream principal se usa también en segundo plano, lo que gasta más batería y datos. Revisa los streams en la página de la cámara.</string>
     <string name="home_sound_delayed">El sonido llega con unos segundos de retraso. Normalmente la conexión con la cámara es demasiado lenta para su stream; en ese caso ayuda una mejor recepción de Wi-Fi o un stream con una tasa de datos menor.</string>
+    <string name="notification_sound_delayed">sonido con unos segundos de retraso</string>
     <string name="camera_background_stream_failed">Durante esta vigilancia, el stream de segundo plano no respondió, así que se usa el stream principal en su lugar. Revisa los streams o no elijas ninguno para el segundo plano.</string>
     <string name="channel_alarm">Alarma</string>
     <string name="watchdog_connecting">Conectando…</string>

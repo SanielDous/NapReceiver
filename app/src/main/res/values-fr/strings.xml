@@ -23,6 +23,7 @@
     <string name="notification_stream_fallback">le flux d’arrière-plan ne répond pas, le flux principal est utilisé</string>
     <string name="home_stream_fallback">Le flux d’arrière-plan ne répond pas. Jusqu’à la fin de la surveillance, le flux principal est aussi utilisé en arrière-plan, ce qui consomme plus de batterie et de données. Vérifie les flux sur la page de la caméra.</string>
     <string name="home_sound_delayed">Le son arrive avec quelques secondes de retard. Le plus souvent, la connexion à la caméra est trop lente pour son flux ; une meilleure réception Wi-Fi ou un flux avec un débit plus faible aide alors.</string>
+    <string name="notification_sound_delayed">son en retard de quelques secondes</string>
     <string name="camera_background_stream_failed">Pendant cette surveillance, le flux d’arrière-plan n’a pas répondu, donc le flux principal est utilisé à sa place. Vérifie les flux, ou n’en choisis aucun pour l’arrière-plan.</string>
     <string name="channel_alarm">Alarme</string>
     <string name="watchdog_connecting">Connexion…</string>
