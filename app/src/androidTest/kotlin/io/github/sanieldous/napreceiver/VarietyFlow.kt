@@ -6,6 +6,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -180,6 +184,28 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
 
     fun count(tag: String): Int =
         runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
+
+    /**
+     * F8, issue #323: how often the words of a camera without a picture stand in place of the
+     * picture. Throws where the screen cannot be read, so that a count of none is a real one.
+     */
+    fun noPictureWords(): Int = compose.onAllNodes(
+        hasText(context.getString(R.string.home_picture_none)) and hasAnyAncestor(hasTestTag("home_no_picture")),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().size
+
+    /**
+     * Waits until [noPictureWords] is [count]; a screen not yet readable counts as not yet. Through
+     * the rule: the screen reads the state of the service on the clock of Compose, which moves only
+     * while the rule waits (a plain sleep left the words of a fresh state unseen, CI run 51569789823).
+     */
+    fun waitForNoPictureWords(count: Int, timeoutMs: Long = UI_MS) {
+        try {
+            compose.waitUntil(timeoutMs) { runCatching { noPictureWords() == count }.getOrDefault(false) }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("$label: the words of a camera without a picture do not stand $count time(s); state ${MonitorMode.state}, no picture track ${MonitorMode.noPictureTrack}\n${tail()}", e)
+        }
+    }
 
     fun waitForTag(tag: String, timeoutMs: Long = UI_MS) {
         compose.waitUntil(timeoutMs) { count(tag) > 0 }

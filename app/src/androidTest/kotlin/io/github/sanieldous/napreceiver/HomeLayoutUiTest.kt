@@ -732,31 +732,43 @@ class HomeLayoutUiTest {
      * F5a, F8, O13: the words in place of the picture stand whole, in one of three forms. With room
      * ("symbol"): the symbol above them and margins of 16 dp. Without room for the symbol ("tight"):
      * no symbol, margins of 8 dp, the words at their size. Where even that is too low ("smaller"):
-     * smaller words, down to [MIN_PLACEHOLDER_SP]. "Bild ist alt" and "Bild hängt", the longest of these words, in every
-     * language on the narrowest phone at font 1.0, 1.3 and 2.0, without an alarm. Read from the layout
+     * smaller words, down to [MIN_PLACEHOLDER_SP]. "Bild ist alt" and "Bild hängt", the longest of these words, and
+     * "Diese Kamera sendet kein Bild" of a camera with sound only (issue #323), in every language on
+     * the narrowest phone at font 1.0, 1.3 and 2.0, without an alarm. Read from the layout
      * that is drawn: its font size and whether its lines stand outside its box. Each of the three
      * forms must turn up, so that both sides of each line are proven.
      */
     @Test
     fun theWordsInPlaceOfThePictureStandWholeInEachOfTheirForms() {
         var words by mutableStateOf(context.resources)
-        var stuck by mutableStateOf(false)
+        var kind by mutableStateOf("old")
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, Locale.ENGLISH)) {
-            connected.copy(stateText = words.getString(R.string.watchdog_connected), pictureOld = true, videoOff = stuck)
+            connected.copy(
+                stateText = words.getString(R.string.watchdog_connected),
+                pictureOld = kind != "none",
+                videoOff = kind == "stuck",
+                noPictureTrack = kind == "none",
+            )
         }
         val forms = mutableMapOf<String, MutableList<String>>()
         val failures = mutableListOf<String>()
         var full: Float? = null
         for (locale in APP_LOCALES) {
             for (font in listOf(1f, 1.3f, 2f)) {
-                for (frozen in listOf(false, true)) {
+                for (form in listOf("old", "stuck", "none")) {
                     compose.runOnIdle {
                         words = resources(locale)
-                        stuck = frozen
+                        kind = form
                     }
                     show(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, font, locale))
-                    val expected = words.getString(if (frozen) R.string.home_picture_stuck else R.string.home_picture_old)
-                    val what = "${locale.toLanguageTag()} font $font ${if (frozen) "stuck" else "old"}"
+                    val expected = words.getString(
+                        when (form) {
+                            "stuck" -> R.string.home_picture_stuck
+                            "none" -> R.string.home_picture_none
+                            else -> R.string.home_picture_old
+                        },
+                    )
+                    val what = "${locale.toLanguageTag()} font $font $form"
                     val node = compose.onNode(hasText(expected) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
                         .fetchSemanticsNode()
                     val text = layout(node)
@@ -1195,6 +1207,33 @@ class HomeLayoutUiTest {
         val section = checkNotNull(zoomStore.load()).section
         assertTrue("zoomed left of the middle: $section", section.centerX < 0.5f - OFF_MIDDLE)
         assertEquals("at the height of the middle: $section", 0.5f, section.centerY, CENTER_SLACK)
+    }
+
+    /**
+     * F8, F8a, issue #323: a camera with sound only, connected. The place of the picture says that
+     * the camera sends none, before "Bild ist alt" (which cannot come without a picture track, but
+     * the order is pinned here), on the home screen and in the full screen; in the small window
+     * only the symbol, without words, as for every placeholder there.
+     */
+    @Test
+    fun aCameraWithSoundOnlySaysSoInPlaceOfThePicture() {
+        val none = context.getString(R.string.home_picture_none)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected.copy(noPictureTrack = true, pictureOld = true) }
+        fun words() = compose.onAllNodes(hasText(none) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
+        words().assertCountEquals(1)
+        compose.onAllNodes(hasText(context.getString(R.string.home_picture_old)), useUnmergedTree = true).assertCountEquals(0)
+        save("picture-none")
+
+        compose.onNodeWithTag("home_fullscreen").performClick()
+        compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
+        words().assertCountEquals(1)
+        save("picture-none-fullscreen")
+
+        compose.runOnIdle { pictureInPicture = true }
+        show(Look(PIP_WIDTH_DP, PIP_HEIGHT_DP))
+        compose.onAllNodesWithTag("home_no_picture_symbol", useUnmergedTree = true).assertCountEquals(1)
+        words().assertCountEquals(0)
+        save("pip-picture-none")
     }
 
     /**

@@ -3141,6 +3141,11 @@ class MonitorService : MediaSessionService() {
                     if (!tracks.groups.isEmpty()) sessionReady = true
                     // F5b: the fastest clock decides when the session is renewed.
                     renewal?.tracks(rtpClocks(tracks))
+                    // F8, issue #323: no picture track at all, so no picture can come. Between two
+                    // sessions the tracks are empty: the last word stays until the next session's.
+                    if (!tracks.groups.isEmpty()) {
+                        MonitorMode.noPictureTrack = monitoring && !activeAudioOnly && tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
+                    }
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
                     val move = pendingMove
@@ -3895,6 +3900,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.silenceText = ""
         MonitorMode.videoDecoderFailing = false
         MonitorMode.pictureOld = false
+        MonitorMode.noPictureTrack = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""
@@ -4052,6 +4058,8 @@ class MonitorService : MediaSessionService() {
     private fun useStream(target: String, audioOnly: Boolean) {
         activeUrl = target
         activeAudioOnly = audioOnly
+        // F8, issue #323: what the last stream had says nothing about this one, whose tracks follow.
+        MonitorMode.noPictureTrack = false
         currentTlsPin = if (RtspUrl.isSecure(target)) (if (target == mainUrl) mainPin else backgroundPin) else null
         // The card shows the state from the session player (SessionPlayer). The item has no
         // metadata of its own: the player would report it, and the session would put it on the
