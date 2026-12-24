@@ -99,8 +99,10 @@ action's default options without `-noaudio` and `-no-window`.
   CI, the audible block and the big run (CI 51520229647 and 51546370916, big run 51456837247). So the downloaded `.deb` files are cached with
   `actions/cache`, keyed on the runner image (`ImageOS`, `ImageVersion`) and on
   `emulator-audio.sh`: with the cache the step installs them without the mirror
-  (`EMULATOR_AUDIO_DEBS`, `apt-get --no-download`), and only the first job of a new image
-  downloads them. When it fails, `emulator-audio-failed.sh` names the job's failure in
+  (`EMULATOR_AUDIO_DEBS`, `dpkg -i` of exactly those files; `apt-get` would resolve them against
+  the image's older package lists and download anyway), and only the first job of a new image
+  downloads them. A job whose cached files do not suffice says so in a warning, "Audio packages
+  from the mirror", and downloads as before. When it fails, `emulator-audio-failed.sh` names the job's failure in
   an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
   packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
 
