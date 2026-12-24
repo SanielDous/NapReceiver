@@ -839,6 +839,7 @@ class NotificationPictureE2eTest {
         val behindMs = checkNotNull(liveLag).measureMs()
         val waitsMs = sinceStart.waitsMs().filter { it != Long.MAX_VALUE }
         Log.i(TAG, "live lag: $behindMs ms, waits ${waitsMs.sum()} ms $waitsMs, after the picture came back (not asserted before #309)")
+        Log.i(TAG, "probe: live lag after the picture came back: player ${checkNotNull(liveLag).measureRealMs() ?: "none"} ms")
     }
 
     /**
@@ -852,6 +853,7 @@ class NotificationPictureE2eTest {
     private fun logLag(station: String) {
         val lag = checkNotNull(liveLag)
         Log.i(TAG, "live lag at $station: ${lag.measureMs()} ms, buffered ${lag.bufferedMs()} ms ahead (controller)")
+        Log.i(TAG, "probe: live lag at $station: player ${lag.measureRealMs() ?: "none"} ms")
     }
 
     /** The log after the last line with [marker], or nothing if there is none. */
@@ -1032,6 +1034,8 @@ class NotificationPictureE2eTest {
         val lag = LiveLag(relay()).also { liveLag = it }
         val startLagMs = lag.measureMs()
         Log.i(TAG, "live lag after the first connection: $startLagMs ms")
+        // The probe: the same measure from the player's own position, logged only.
+        Log.i(TAG, "probe: live lag after the first connection: player ${lag.measureRealMs() ?: "none"} ms")
         assertTrue(
             "the sound is at most $START_LAG_MS ms behind the camera right after the first connection: $startLagMs ms; $log",
             startLagMs <= START_LAG_MS,

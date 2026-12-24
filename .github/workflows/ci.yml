@@ -368,6 +368,8 @@ jobs:
         run: >-
           ./gradlew :app:assemblePlayRelease :app:assemblePlayReleaseAndroidTest :app:resolveTestPlatform
           -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS
+      - name: Check the release build has no probe of the player
+        run: bash e2e/check-no-probe.sh app/build/outputs/apk/play/release/*.apk
       - name: Check the versionCode of the build and of the scripts agree
         run: |
           expected=$(bash .github/release/version-code.sh "$SMOKE_VERSION")
