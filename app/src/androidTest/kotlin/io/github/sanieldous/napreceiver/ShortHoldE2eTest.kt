@@ -56,23 +56,28 @@ class ShortHoldE2eTest : ShortHoldSessions() {
      * reserve of 0 after a rebuffer the sound comes back. With the 500 ms of before #290 that wait
      * never ended (Media3 counts the buffer as the minimum over the tracks, and the picture's is
      * empty): connected without sound for G.711 until the watchdog's "no sound", for good for a
-     * format not sent continuously (F19a).
+     * format not sent continuously (F19a). The rebuffer comes where a sound output that runs dry
+     * makes the player wait, as on the images of API 35 and 36; on that of API 33 the player often
+     * stays ready (see the control below), and the test shows there only that the holds are no outage.
      */
     @Test
     fun shortHoldsInASessionWithoutAPictureAreNoOutage() {
         relay().video = false
         startConnected()
         settle()
-        // The positive control: one hold that surely runs the sound dry, so that this session
-        // reaches the wait the test is about. The player holds, of the sound that came, about what
-        // it started with (F5: 250 ms, and what arrived meanwhile); a hold that runs it dry adds
-        // its dry part for good (it does not catch up), so that the regular holds of 0.5 to 0.9 s
-        // after the first dry ones ran nothing dry in run 51500460394, and only 2 of 6 waited,
-        // 10 and 12 ms. So the controlling hold comes first, and is measured: what the player holds
-        // just before it ([heldMs]; the controller's buffered duration reads 0 in this session)
-        // and [CONTROL_DRY_MS] more, which stays under a second (N8, F19). The wait is about 10 ms
-        // however long the dry part is (the audio renderer is ready again as soon as the next
-        // packet is at hand); that it comes at all is the control.
+        // The positive control: one hold that surely runs the sound output dry, so that this
+        // session reaches what the test is about. The player holds, of the sound that came, about
+        // what it started with (F5: 250 ms, and what arrived meanwhile); a hold that runs it dry
+        // adds its dry part for good (it does not catch up), so that the regular holds of 0.5 to
+        // 0.9 s after the first dry ones ran nothing dry in run 51500460394. So the controlling hold
+        // comes first, and is measured: what the player holds just before it ([heldMs]; the
+        // controller's buffered duration reads 0 in this session) and [CONTROL_DRY_MS] more, which
+        // stays under a second (N8, F19).
+        // Asserted is the app's own line that the sound output ran dry during that hold (Media3's
+        // underrun, in the detailed log the settings switch on). A wait of the player is not proof:
+        // on the API 33 image the output ran dry in that hold and the player stayed ready, no wait
+        // (big run 51523643807, 2 of 3 repeats), while API 35 and 36 waited about 10 ms each time.
+        // The waits stay in the hold's line.
         val heldMs = heldMs()
         Log.i(TAG, "held before the controlling hold: $heldMs ms")
         assertTrue(
@@ -80,12 +85,21 @@ class ShortHoldE2eTest : ShortHoldSessions() {
                 "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms",
             heldMs + CONTROL_DRY_MS <= CONTROL_MOST_MS,
         )
+        val dryBefore = lastDryLine()
         val control = hold(0, maxOf(heldMs, 0L) + CONTROL_DRY_MS, "in a session without a picture, the controlling hold")
+        val dry = lastDryLine()
+        Log.i(TAG, "the controlling hold: ${dry.takeIf { it != dryBefore } ?: "the sound output did not run dry"}")
         assertNoOutage(listOf(control))
-        assertTrue("the controlling hold made the player wait (a rebuffer): $control", control.waitsMs.isNotEmpty())
+        assertTrue(
+            "the sound output ran dry during the controlling hold: $control\n${DiagnosticLog.text()}",
+            dry != null && dry != dryBefore,
+        )
         assertNoOutage(holds("in a session without a picture", settled = true))
         assertFalse("no reconnect: ${DiagnosticLog.text()}", "reconnect attempt" in DiagnosticLog.text())
     }
+
+    /** The newest "ran dry" line: the log keeps its details in a ring, so the line, not a count. */
+    private fun lastDryLine(): String? = DiagnosticLog.text().lines().lastOrNull { "sound output ran dry" in it }
 
     private companion object {
         /** The controlling hold runs the sound dry by this much at the least. */
