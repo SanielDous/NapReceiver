@@ -245,7 +245,10 @@ class SoundLagE2eTest {
         relay().cut()
         waitUntil("the outage", OUTAGE_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
         waitUntil("the notice goes from the notification", TICKS_MS) { short !in ongoingText() }
-        assertEquals("", MonitorMode.delayText)
+        // The notification drops it with the state (StatusLine shows it only while connected); the
+        // home screen's notice ends at the service's next tick of 1 s (controlLag), so right after
+        // the state it may still stand (CI run 51630140096). Within two ticks it is gone.
+        waitUntil("the notice goes from the home screen", NOTICE_ENDS_MS) { MonitorMode.delayText == "" }
     }
 
     /** The text of the ongoing notification of the service. */
@@ -426,6 +429,9 @@ class SoundLagE2eTest {
 
         /** Catching up starts within a few ticks of the backlog. */
         const val TICKS_MS = 8_000L
+
+        /** Two ticks of the service (1 s each): the home screen's delay notice ends at the next one after the outage. */
+        const val NOTICE_ENDS_MS = 2_000L
 
         /**
          * 3 s held are caught up to 0.5 s at 1.1x in some 25 s; under 2 s behind after some 10 s.
