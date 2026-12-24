@@ -35,11 +35,13 @@ import org.junit.runner.RunWith
  * there and is what Android uses for the internet. Android then makes mobile data its default
  * network; the camera must still be reached over the Wi-Fi.
  *
- * The test makes the case on purpose: it points Android's internet check at an address that never
- * answers (the test URLs Android's network stack reads from the device configuration for ten
- * minutes at most, `test_captive_portal_http(s)_url`) and connects the Wi-Fi anew, since Android
- * reads those URLs when it starts to check a network (a check asked for again with
- * `reportNetworkConnectivity` still used the real ones, CI 51629151922). The Wi-Fi comes back
+ * The test makes the case on purpose: it points Android's internet check at a port of the phone
+ * itself where nothing listens (the test URLs Android's network stack reads from the device
+ * configuration for ten minutes at most, `test_captive_portal_http(s)_url`; it takes them only on
+ * localhost, NetworkMonitor.isValidTestUrl, and an address of the documentation was skipped in CI
+ * 51634001152) and connects the Wi-Fi anew, since Android reads those URLs when it starts to check
+ * a network (a check asked for again with `reportNetworkConnectivity` still used the real ones,
+ * CI 51629151922). The Wi-Fi comes back
  * without VALIDATED and mobile data stays the default. The test waits past Android's linger for a
  * network that is not the default, so that the app meets the Wi-Fi as it would after a while.
  * Everything goes back in [tearDown], also after a failure.
@@ -211,9 +213,9 @@ class WifiWithoutInternetE2eTest {
         const val KEY_EXPIRATION = "test_url_expiration_time"
         const val TEST_URL_VALID_MS = 9 * 60_000L
 
-        /** A documentation address (RFC 5737) that never answers. */
-        const val DEAD_URL = "http://192.0.2.1/generate_204"
-        const val DEAD_HTTPS_URL = "https://192.0.2.1/generate_204"
+        /** Android takes test URLs only on localhost; nothing listens on the discard port there. */
+        const val DEAD_URL = "http://localhost:9/generate_204"
+        const val DEAD_HTTPS_URL = "https://localhost:9/generate_204"
 
         /** T3: the shortest detection time and grace period the settings allow. */
         val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
