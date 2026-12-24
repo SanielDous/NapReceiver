@@ -81,17 +81,20 @@ action's default options without `-noaudio` and `-no-window`.
   is "not ready" for a moment (see "Waits of the player").
 - On the image of API 33 the sound falls behind the camera while the player stays ready, with
   no wait of the player and no underrun, and nothing catches up: the lag starts at 127 to 323 ms
-  in every session and grows with the emulator's uptime (big run 51523643807,
+  in every session and is larger in later repeats on the same emulator (big run 51523643807,
   `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`: 238, 1881 and 2737 ms in three
   repeats; trial 407 on two emulators alike: about 0.2-0.4, 1.4-1.9 and 2.4-2.6 s, then the wait
   for the returning picture ran out, since the picture is shown in step with the lagging sound).
-  That test cannot pass reliably on this image before PR #309; #304 is judged on API 33 together
-  with #309. Whether the growth is the image's audio path is being measured (position probe,
-  branch `test/real-position-probe`). That test logs the lag after the return ("live lag: …
-  after the picture came back") and at each of its stations ("live lag at …"), and does not
-  assert it; only the lag right after the first connection (at most 1 s) is asserted. A green
-  run does not say that the lag is bounded: the plain "at most 2 s behind the camera after the
-  return" (N3) is asserted by PR #309, which catches up.
+  Whether the image's audio path causes it is not shown. That test cannot pass reliably on this
+  image while the app does not catch up. It logs the lag at each of its stations ("live lag at
+  …"), before the picture's return and after it ("live lag: … after the picture came back"), and
+  asserts only the lag right after the first connection (at most 1 s). A green run does not say
+  that the lag is bounded later in a session.
+- Images whose sound output is known to fall behind real time, for which a run passes the
+  instrumentation argument `soundOutputFallsBehind=true`: **API 33** (the bullet above). With it,
+  `ShortHoldE2eTest` logs what the player holds before its controlling hold instead of asserting
+  it against 1 s. This list is the one place for such images; a run that sets the argument for
+  another image adds it here with its reason.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row

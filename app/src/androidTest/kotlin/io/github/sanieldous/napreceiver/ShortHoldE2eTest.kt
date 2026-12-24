@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -87,6 +88,21 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         // The waits stay in the hold's line.
         val heldMs = heldMs()
         Log.i(TAG, "held before the controlling hold: $heldMs ms")
+        // N3 (review of PR #304, round 4): after the settling, a session that started 250 ms ahead
+        // holds about that; more than [HELD_MOST_MS], the bound of the lag right after a start,
+        // is a lag finding. Not on an image whose sound output is known to fall behind real time
+        // (the argument soundOutputFallsBehind, which the big run sets for the images listed in
+        // e2e/README.md, "The emulator's audio path"): there the lag grows with the player ready,
+        // and it is logged only.
+        if (InstrumentationRegistry.getArguments().getString("soundOutputFallsBehind") == "true") {
+            Log.i(TAG, "held before the controlling hold not checked against $HELD_MOST_MS ms: the image's sound output falls behind")
+        } else {
+            assertTrue(
+                "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, more than " +
+                    "$HELD_MOST_MS ms: a finding on the lag of N3, not on the holds",
+                heldMs <= HELD_MOST_MS,
+            )
+        }
         assertTrue(
             "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, " +
                 "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms: a finding on the lag of N3 (#309), " +
@@ -110,6 +126,9 @@ class ShortHoldE2eTest : ShortHoldSessions() {
     private fun lastDryLine(): String? = DiagnosticLog.text().lines().lastOrNull { "sound output ran dry" in it }
 
     private companion object {
+        /** The most the player may hold after the settling: the bound of the lag right after a start (N3). */
+        const val HELD_MOST_MS = 1_000L
+
         /** The controlling hold runs the sound dry by this much at the least. */
         const val CONTROL_DRY_MS = 400L
 

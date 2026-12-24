@@ -704,9 +704,10 @@ class MonitorService : MediaSessionService() {
     /**
      * Issue #179: when the renderers of the session were first ready; 0 if not. The same race as
      * [firstFrame]'s: a "ready" of the old session's renderer that reaches the main thread after the
-     * next session was set up would count for it. Not guarded, since a renderer turns ready at a
-     * session's start, long before a change can begin; worst case one wrong number in the log line
-     * "… plays", or a false red in the tests' assertPlayedSoonAfterSound.
+     * next session was set up would count for it. Not guarded: a renderer turns ready at a session's
+     * start and again after every wait, so the race is possible whenever a change begins right
+     * after the old session waited; worst case one wrong number in the log line "… plays", or a
+     * false red in the tests' assertPlayedSoonAfterSound. Nothing else reads these times.
      */
     private var audioReadyAtMs = 0L
     private var videoReadyAtMs = 0L
