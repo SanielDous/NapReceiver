@@ -137,6 +137,373 @@ class WatchdogTest {
         assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
     }
 
+    /**
+     * Decision of 23.12.2026, issue #301: the link stops, and the player goes on playing the sound it
+     * holds. The outage counts from the last packet that arrived, not from that sound, and it began
+     * with that packet. Before, decoded sound set the data clock too and put the outage off by the
+     * length of the player's buffer (5.0 s after the link with a detection time of 3 s, PR #298).
+     */
+    @Test
+    fun `F19 the outage counts from the last packet, not from the sound the player still holds`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        val lastPacketAtMs = h.nowMs
+        // The player plays what it holds, more than the detection time of it.
+        repeat(4) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        assertEquals(lastPacketAtMs, h.watchdog.snapshot.outageSinceMs)
+        assertEquals(lastPacketAtMs + 5_000, h.watchdog.snapshot.interruptedSinceMs)
+        // Grace period and alarm count from the detection, as for every outage.
+        repeat(29) {
+            h.nowMs += 1000
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(1)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, lastPacketAtMs)), h.effects)
+    }
+
+    /** Issue #301, the same for a format that is not sent continuously (F19a): its sound never kept it either. */
+    @Test
+    fun `F19a the outage counts from the last packet also for a format not sent continuously`() {
+        val h = Harness()
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = false))
+        h.healthy(10)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        repeat(4) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+    }
+
+    /**
+     * Issue #301, the rule beside it: data arrives, but no sound. It keeps its own clock, from the
+     * last sound, and says so; the outage began with that sound.
+     */
+    @Test
+    fun `F19 data without sound keeps its own clock from the last sound`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        val lastSoundAtMs = h.nowMs
+        h.dataOnly(4)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.dataOnly(1)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        assertEquals(lastSoundAtMs, h.watchdog.snapshot.outageSinceMs)
+    }
+
+    /**
+     * Review of PR #302: the sound the player still holds once the outage was seen brings nothing
+     * back. Before, it began a return, the stream counted as connected for a moment, "no data"
+     * came again and the grace period started anew: the alarm at 21 s instead of 13 s with 11 s
+     * held (3 s / 10 s). Now "Unterbrochen" comes the detection time after the last packet and
+     * the alarm the grace period after that, exactly, whatever the player holds.
+     */
+    @Test
+    fun `F22b sound held after the last packet is no return, the alarm comes at detection and grace`() {
+        for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+            for (held in listOf(0, 3, 7, 11)) {
+                val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds))
+                h.connectG711()
+                h.healthy(10)
+                val lastPacketAtMs = h.nowMs
+                val states = mutableListOf<Pair<Long, WatchdogState>>()
+                repeat(detection + grace + 20) { i ->
+                    h.nowMs += 1000
+                    if (i < held) h.send(AudioDecoded)
+                    val before = h.state
+                    h.send(Tick)
+                    if (h.state != before) states += (h.nowMs - lastPacketAtMs) to h.state
+                }
+                val case = "detection $detection s, grace $grace s, $held s held: $states"
+                assertEquals(
+                    listOf(detection * 1000L to WatchdogState.INTERRUPTED, (detection + grace) * 1000L to WatchdogState.ALARM),
+                    states,
+                    case,
+                )
+                assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, lastPacketAtMs)), h.effects, case)
+                assertEquals(lastPacketAtMs + detection * 1000L, h.watchdog.snapshot.interruptedSinceMs, case)
+            }
+        }
+    }
+
+    /**
+     * Review of PR #302, round 2: one stray packet a second after the break does not let the held
+     * sound bring the stream back; after data in one tick only, a return needs data younger than
+     * the longest healthy gap (2 s) at each of its signs. The outage keeps its start (the last packet before the break) and its grace period,
+     * counted from when it was seen: a packet during an outage resets neither (F22b, "Einzelne
+     * Pakete setzen die Schonfrist nicht zurück"). So the alarm comes at detection + grace after
+     * the last packet before the break.
+     */
+    @Test
+    fun `F22b a stray packet after the break lets held sound bring nothing back`() {
+        for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+            val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds))
+            h.connectG711()
+            h.healthy(10)
+            val lastPacketAtMs = h.nowMs
+            val states = mutableListOf<Pair<Long, WatchdogState>>()
+            repeat(detection + grace + 20) { i ->
+                h.nowMs += 1000
+                if (i < 11) h.send(AudioDecoded)
+                // The stray packet, a second after the outage was seen.
+                if (i + 1 == detection + 1) h.send(DataReceived)
+                val before = h.state
+                h.send(Tick)
+                if (h.state != before) states += (h.nowMs - lastPacketAtMs) to h.state
+            }
+            val case = "detection $detection s, grace $grace s: $states, ${h.effects}"
+            assertEquals(
+                listOf(detection * 1000L to WatchdogState.INTERRUPTED, (detection + grace) * 1000L to WatchdogState.ALARM),
+                states,
+                case,
+            )
+            // The cause may have become "the camera sends no sound" (D4: the stray packet is an
+            // answer, and no sound came for the detection time after the held sound ended).
+            val alarm = h.effects.single() as StartAlarm
+            assertEquals(lastPacketAtMs, alarm.outageSinceMs, case)
+        }
+    }
+
+    /** What [runPattern] saw: the changes of state, in ms after the last packet before the stop, and the effects. */
+    private data class PatternRun(val states: List<Pair<Long, WatchdogState>>, val effects: List<WatchdogEffect>, val interruptedSinceMs: Long?, val lastPacketAtMs: Long)
+
+    /**
+     * A connected G.711 stream, then [ticks] ticks [tickMs] apart in the order of the service
+     * (data, sound, tick): data where [dataAt] says, sound where [soundAt] says (tick 1 is the
+     * first after the last packet). The device's ticks are a second plus their own run time apart,
+     * the unit tests' exactly a second: round 3 of the review of PR #302 runs both.
+     */
+    private fun runPattern(
+        detection: Int,
+        grace: Int,
+        tickMs: Long,
+        ticks: Int,
+        dataAt: (Int) -> Boolean,
+        soundAt: (Int) -> Boolean,
+    ): PatternRun {
+        val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds))
+        h.connectG711()
+        h.healthy(10)
+        val lastPacketAtMs = h.nowMs
+        val states = mutableListOf<Pair<Long, WatchdogState>>()
+        for (i in 1..ticks) {
+            h.nowMs = lastPacketAtMs + i * tickMs
+            val before = h.state
+            if (dataAt(i)) h.send(DataReceived)
+            if (soundAt(i)) h.send(AudioDecoded)
+            h.send(Tick)
+            if (h.state != before) states += (h.nowMs - lastPacketAtMs) to h.state
+        }
+        return PatternRun(states, h.effects.toList(), h.watchdog.snapshot.interruptedSinceMs?.minus(lastPacketAtMs), lastPacketAtMs)
+    }
+
+    /**
+     * Round 3 of the review of PR #302: the link stops, the player holds 60 s of sound, and a stray
+     * packet comes every 4 or every 5 ticks (gaps longer than the detection time of 3 s: the link
+     * is down by the rule for a connected stream). Before the comparisons were strict, the exact
+     * grid of the unit tests let the stream come back every 8 s with the grace period anew (every
+     * 4 ticks) or held the alarm until the held sound ended (every 5 ticks), while ticks of 1002 ms
+     * alarmed in time. Now both grids alike: never connected, the grace period never starts anew,
+     * one alarm, the grace period after the outage, held by a return under way by at most the
+     * stabilisation time and the longest healthy gap (3 + 2 s) and a tick.
+     */
+    @Test
+    fun `F22b stray packets every 4 or 5 ticks with held sound alarm on time on both grids`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            for (every in listOf(4, 5)) {
+                val run = runPattern(3, 10, tickMs, 70, dataAt = { it % every == 0 }, soundAt = { it <= 60 })
+                val case = "tick $tickMs ms, a packet every $every ticks: $run"
+                assertEquals(2, run.states.size, case)
+                val (interruptedAt, interrupted) = run.states[0]
+                val (alarmAt, alarm) = run.states[1]
+                assertEquals(WatchdogState.INTERRUPTED, interrupted, case)
+                assertEquals(WatchdogState.ALARM, alarm, case)
+                assertTrue(interruptedAt in 3_000L..3_000L + tickMs, case)
+                assertEquals(interruptedAt, run.interruptedSinceMs, case)
+                val dueAt = interruptedAt + 10_000
+                assertTrue(alarmAt in dueAt..dueAt + 5_000 + tickMs, case)
+                // The same tick on both grids. Every 4: the return begun at the packet of tick 12
+                // holds the alarm until the packet of tick 16, whose return begins after the grace
+                // period and holds nothing. Every 5: the return begun at tick 10 has its last sign
+                // at tick 12 (data 2 s old) and lapses at tick 14.
+                assertEquals(if (every == 4) 16L else 14L, alarmAt / tickMs, case)
+                assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, run.lastPacketAtMs)), run.effects, case)
+            }
+        }
+    }
+
+    /**
+     * Round 3 of the review of PR #302, a limping link: 6 s without data, then data in clumps every
+     * 3 ticks while the sound plays without a gap. Gaps of 3 ticks are within the detection time,
+     * so a connected stream would stay connected with them; after data in two ticks since the
+     * break, a return needs no more than that. Before, every clump began a return that lapsed, the
+     * stream stayed "Unterbrochen" for good, and the return under way held the alarm without end.
+     */
+    @Test
+    fun `F22b a limping link whose sound plays without a gap comes back and stays`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+                val run = runPattern(detection, grace, tickMs, 120, dataAt = { it > 6 && (it - 6) % 3 == 0 }, soundAt = { true })
+                val case = "tick $tickMs ms, detection $detection s: $run"
+                assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.CONNECTED), run.states.map { it.second }, case)
+                // Back the stabilisation time after the return began, at the second clump (tick 12).
+                assertTrue(run.states[1].first <= 15 * tickMs, case)
+                assertTrue(run.effects.isEmpty(), case)
+            }
+        }
+    }
+
+    /**
+     * The other side of the limping link: clumps every 4 ticks are longer gaps than the detection
+     * time of 3 s, so the link is down although its held sound plays: alarm the grace period after
+     * the outage, held by at most 3 + 2 s and a tick. At 5 s the same gaps are a working link.
+     */
+    @Test
+    fun `F22b clumps longer apart than the detection time are an outage, shorter ones a return`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            val down = runPattern(3, 10, tickMs, 120, dataAt = { it > 6 && (it - 6) % 4 == 0 }, soundAt = { true })
+            val case = "tick $tickMs ms, 3 s: $down"
+            assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.ALARM), down.states.map { it.second }, case)
+            val dueAt = down.states[0].first + 10_000
+            assertTrue(down.states[1].first in dueAt..dueAt + 5_000 + tickMs, case)
+            val up = runPattern(5, 30, tickMs, 120, dataAt = { it > 6 && (it - 6) % 4 == 0 }, soundAt = { true })
+            assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.CONNECTED), up.states.map { it.second }, "tick $tickMs ms, 5 s: $up")
+        }
+    }
+
+    /** Review of PR #302: a connection whose data arrives again still comes back, after the stabilisation time. */
+    @Test
+    fun `F22b the same connection comes back once its data arrives again`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        // The player holds 12 s; data stops.
+        repeat(6) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        repeat(3) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        // The link carries again.
+        h.healthy(2)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.healthy(2)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.none { it is StartAlarm })
+    }
+
+    /** Review of PR #302: a new attempt comes back with its sound, also before its data was counted. */
+    @Test
+    fun `F22b a new attempt comes back with its sound, counted data or not`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        repeat(7) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.send(AttemptStarted)
+        // Its sound arrives a tick before its data is counted.
+        h.nowMs += 1000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        h.healthy(3)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.healthy(60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.none { it is StartAlarm })
+    }
+
+    /** Review of PR #302: the AAC rule of #269 (data, no sound) still comes back once sound does. */
+    @Test
+    fun `F22b data without sound comes back once its sound does`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        h.dataOnly(5)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        h.healthy(4)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+    }
+
+    /**
+     * Issue #301: a change of mode that completes with its first sound before the service counted
+     * any data of the new session (it counts once a tick, and only once the player knows the
+     * tracks) is not ended at once by the data clock of the old session.
+     */
+    @Test
+    fun `a connection whose data was not counted yet is not ended by the old session's data clock`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(2)
+        h.send(ModeSwitchStarted)
+        h.nowMs += 4_500
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1_000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.healthy(60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    /**
+     * Issue #301, the other side: data of the new session that was counted keeps its time. The
+     * connection does not put off an outage whose data stopped before it.
+     */
+    @Test
+    fun `a connection does not put off the outage of data that stopped before it`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(2)
+        h.send(ModeSwitchStarted)
+        h.nowMs += 500
+        h.send(DataReceived)
+        val lastPacketAtMs = h.nowMs
+        h.nowMs += 4_000
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1_000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        assertEquals(lastPacketAtMs, h.watchdog.snapshot.outageSinceMs)
+    }
+
     @Test
     fun `F19a discontinuous format tolerates silence while data flows`() {
         val h = Harness()
