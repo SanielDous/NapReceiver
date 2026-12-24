@@ -14,6 +14,7 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 /**
@@ -194,6 +195,21 @@ class TcpRelay(
             check(filtering) { "a relay without filtering cannot end its connections" }
             field = value
         }
+
+    /**
+     * Issue #301: the most bytes a second the relay passes from the camera to the app, 0 for no
+     * limit: a link that carries less than the camera sends. What it cannot pass waits in the
+     * camera's queue, as the relay then reads no more than it passes. Needs [filtering].
+     */
+    @Volatile
+    var cameraBytesPerSecond: Long = 0
+        set(value) {
+            check(filtering) { "a relay without filtering cannot limit its rate" }
+            field = value
+        }
+
+    /** Issue #301: the bytes passed from the camera to the app with [filtering], over all connections. */
+    val bytesToApp = AtomicLong()
 
     /** The connections the relay ended because their [mediaLifetimeMs] was over. */
     val endedConnections = AtomicInteger()
@@ -516,6 +532,10 @@ class TcpRelay(
         // Video packets dropped so far; the ones passed on are numbered without the gap, as a
         // camera that sends fewer would number them.
         var droppedVideo = 0
+        // Issue #301: the rate this connection is held to, since when, and what it passed since.
+        var limitedRate = 0L
+        var limitedSinceMs = 0L
+        var limitedBytes = 0L
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -594,9 +614,26 @@ class TcpRelay(
                     }
                 }
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                // Issue #301: at most the rate, counted from when it was set; the bytes wait meanwhile.
+                val rate = cameraBytesPerSecond
+                if (rate > 0) {
+                    if (rate != limitedRate) {
+                        limitedRate = rate
+                        limitedSinceMs = SystemClock.elapsedRealtime()
+                        limitedBytes = 0
+                    }
+                    limitedBytes += message.size
+                    val dueMs = limitedSinceMs + limitedBytes * 1_000 / rate
+                    while (SystemClock.elapsedRealtime() < dueMs && !closed && !from.isClosed) {
+                        Thread.sleep(minOf(HANG_POLL_MS, dueMs - SystemClock.elapsedRealtime()).coerceAtLeast(1))
+                    }
+                } else {
+                    limitedRate = 0
+                }
                 if (from.isClosed || to.isClosed) break
                 output.write(message)
                 output.flush()
+                bytesToApp.addAndGet(message.size.toLong())
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.

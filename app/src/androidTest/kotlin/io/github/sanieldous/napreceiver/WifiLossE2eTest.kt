@@ -142,7 +142,7 @@ class WifiLossE2eTest {
             "connected $connectedAfterMs ms after the Wi-Fi was back, not after the scheduled wait of at least 30 s: ${DiagnosticLog.text()}",
             connectedAfterMs < AT_ONCE_MS,
         )
-        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() }
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() }
     }
 
     /** A line "reconnect attempt N in S s" with a wait of at least [LONG_WAIT_S]. */

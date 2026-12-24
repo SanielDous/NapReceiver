@@ -459,7 +459,7 @@ class RestartNoticeTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         compose.enterCameraByHand()
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
+        typeCameraName()
 
         tap()
         settle(3_000)
@@ -635,7 +635,26 @@ class RestartNoticeTest {
             compose.onNodeWithTag("cameras_row_${CameraStore(context).selectedId}").performClick()
         }
         waitForTag("camera_name")
+        typeCameraName()
+    }
+
+    /**
+     * Types the new name and waits until the keyboard and the field have come to rest, before any
+     * test sends the tap.
+     *
+     * The tap brings the activity to the front again and so restarts the keyboard's input. If that
+     * restart comes within about 140 ms of the edit, the input connection Compose's legacy text
+     * field hands the keyboard still holds the old text, and when the keyboard ends its batch edit
+     * that connection writes the old name back. The form then has no change, and the tap leaves
+     * the page without asking. A probe showed it on API 33 (run 51505871952): with the tap right
+     * after typing 10 of 240 runs of these tests turned red, with this wait 0 of 240.
+     *
+     * So these tests no longer cover an input restart within about 140 ms of an edit; they cover
+     * the tap on a page whose edit has settled.
+     */
+    private fun typeCameraName() {
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
+        compose.waitUntilAtRest("camera_name")
     }
 
     private fun fieldText(tag: String): String =
