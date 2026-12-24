@@ -21,8 +21,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">lo stream in background non risponde, si usa quello principale</string>
     <string name="home_stream_fallback">Lo stream in background non risponde. Fino alla fine del monitoraggio, lo stream principale viene usato anche in background, e questo consuma più batteria e più dati. Controlla gli stream nella pagina della telecamera.</string>
-    <string name="home_sound_delayed">Il suono arriva con alcuni secondi di ritardo. Di solito la connessione alla telecamera è troppo lenta per il suo stream; in tal caso aiuta una migliore ricezione Wi-Fi o uno stream con un bitrate più basso.</string>
-    <string name="notification_sound_delayed">suono in ritardo di alcuni secondi</string>
+    <string name="home_sound_delayed">L\'audio arriva con alcuni secondi di ritardo. Di solito la connessione alla telecamera è troppo lenta per il suo stream; in tal caso aiuta una migliore ricezione Wi-Fi o uno stream con un bitrate più basso.</string>
+    <string name="notification_sound_delayed">audio in ritardo di alcuni secondi</string>
     <string name="camera_background_stream_failed">Durante questo monitoraggio lo stream in background non ha risposto, quindi al suo posto si usa lo stream principale. Controlla gli stream o non sceglierne nessuno per il background.</string>
     <string name="channel_alarm">Allarme</string>
     <string name="watchdog_connecting">Connessione in corso…</string>
