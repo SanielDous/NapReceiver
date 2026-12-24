@@ -124,6 +124,57 @@ def tap_repeats(run):
     return counts
 
 
+# A native crash of the app: the signal line of libc, then the tombstone of debuggerd ("Cmdline:" names
+# the process, "#NN pc …" the frames). Issue 336: a fatal codec error frees the codec's input buffer
+# under the playback thread (SIGSEGV in ExoPlayer:Playb, memmove <- DirectByteBuffer.put <-
+# SampleDataQueue.readData). Always red: the app died.
+FATAL_SIGNAL = re.compile(r"F libc\s*: Fatal signal \d+ \((SIG\w+)\).*? in tid \d+ \(([^)]*)\)")
+CMDLINE = re.compile(r"F DEBUG\s*: Cmdline: (\S+)")
+FRAME = re.compile(r"F DEBUG\s*:\s+#\d+ pc \S+\s+\S+(?: \(offset [^)]*\))? \((.+?)(?:\+\d+)?\)")
+APP_PROCESS = "io.github.sanieldous.napreceiver"
+
+
+SKIPPED_FRAMES = ("art_", "Execute", "DoCall", "artQuick", "Invoke", "GetPrimitiveArrayRegion")
+
+
+def frame_name(text):
+    """"memmove", "GetByteArrayRegion", "DirectByteBuffer.put" from a frame's symbol."""
+    text = text.split("(")[0].strip()
+    if "::" in text:
+        return text.split("::")[-1]
+    parts = text.split(".")
+    return ".".join(parts[-2:]) if len(parts) >= 2 else text
+
+
+def native_crashes(run):
+    """["SIGSEGV in ExoPlayer:Playb at memmove <- … <- SampleDataQueue.readData", …] for the app's process."""
+    crashes, signal, process, frames = [], None, None, []
+
+    def close():
+        if signal and process and process.startswith(APP_PROCESS):
+            crashes.append(f"{signal[0]} in {signal[1]}" + (" at " + " <- ".join(frames[:6]) if frames else ""))
+
+    for line in logcat_lines(run):
+        match = FATAL_SIGNAL.search(line)
+        if match:
+            close()
+            signal, process, frames = (match.group(1), match.group(2)), None, []
+            continue
+        if signal is None:
+            continue
+        match = CMDLINE.search(line)
+        if match:
+            process = match.group(1)
+            continue
+        match = FRAME.search(line)
+        if match:
+            name = frame_name(match.group(1))
+            if name and name not in frames and not name.startswith(SKIPPED_FRAMES):
+                frames.append(name)
+    close()
+    return crashes
+
+
 def picture_branches(run):
     """{format: "decodes" or "rests"} from the logcat files of one run, the last line per format."""
     branches = {}
@@ -154,7 +205,8 @@ def read_runs(directory, runs):
             if previous is None or previous[0] != "failed":
                 cases[name] = (outcome, lines)
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
-                     "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run)}
+                     "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
+                     "native_crashes": native_crashes(run)}
     return result
 
 
@@ -178,6 +230,8 @@ def judge_job(runs, scope, known, allowed, fault=""):
         # The instrumentation reports a crashed process as a failed pseudo test; the tests after the
         # crash did not run. A problem, not a catch of the counter-proof (run 51456837247: a native
         # crash of Media3 in a shard of alarm-silent counted as "caught by").
+        for crash in run.get("native_crashes", []):
+            report["problems"].append(f"run {k}: native crash of the app (issue 336 if it is the codec one): {crash}")
         for name in failures:
             if name.startswith(CRASH_PREFIX):
                 lines = run["cases"][name][1]

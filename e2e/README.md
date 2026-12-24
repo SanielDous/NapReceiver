@@ -259,6 +259,13 @@ It runs at most 12 jobs at once and block 7 (input `parallel`), so that a pull r
 start one big run at a time and cancel one you no longer need. How it works, how to read its
 verdict and how to add a block: [big-run/README.md](big-run/README.md).
 
+A native crash of the app is always red, never a known failure: the app died. The report names it
+"native crash of the app" with the signal, the thread and the top frames. One signature is known,
+issue 336: `SIGSEGV in ExoPlayer:Playb at memmove <- GetByteArrayRegion <- DirectByteBuffer.put <-
+SampleDataQueue.readData`, about 1 ms after `Codec reported err … actionCode 0` of a video decoder
+that fails (a race in Android's MediaCodec, androidx/media#3650). Seen once in two full runs, on API
+36 with H.265. If it shows up, add the run to issue 336 rather than opening a new one.
+
 ## Camera variety (block 5 of the big run)
 
 Three classes play the cameras of a real household on the user's way through the app (spec 13.3,
