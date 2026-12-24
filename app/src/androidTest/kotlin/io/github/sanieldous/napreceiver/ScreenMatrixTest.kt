@@ -700,6 +700,12 @@ class ScreenMatrixTest(private val run: Run) {
             // at font 1.3 on either phone and ended with "…" (review of #320, S2).
             Run("pl", SMALL_PHONE, 1.3f, listOf(Case.CAMERA_FIND, Case.CAMERA_SIGN_IN, Case.CAMERA_CHECK), subset = true),
             Run("pl", PHONE, 1.3f, listOf(Case.CAMERA_FIND), subset = true),
+            // Big run 51456837247, block 6: the labels of the address fields stood above the room
+            // Material keeps for them and were cut off, and "connection" of "Test connection" was
+            // divided, at twice the font on the small phone; the fade stood over one pixel of
+            // nothing on the inner screen of a foldable at 1.3.
+            Run("en", SMALL_PHONE, 2f, listOf(Case.CAMERA_EDIT), subset = true),
+            Run("en", FOLDABLE_INNER, 1.3f, listOf(Case.HOME_CONNECTED), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.
