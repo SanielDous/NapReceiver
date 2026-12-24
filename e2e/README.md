@@ -91,9 +91,15 @@ action's default options without `-noaudio` and `-no-window`.
   controller's estimated position, so it may be the estimate's error at a decoder change. With
   the argument, that test waits up to 10 s instead of 5 s for the returning picture, which
   follows the reported position (the largest lag measured at a return was 3.15 s, probe run
-  51443274695, plus up to 2 s for the next key frame), and `ShortHoldE2eTest` logs what the
-  player holds before its controlling hold instead of asserting it. Every other assertion stays.
-  This list is the one place for such images.
+  51443274695, plus up to 2 s for the next key frame). With the argument, too, `LiveLag` reads
+  the sound that waits before the level tap instead of the position (#309: what the app catches
+  up, N3 "nur Ton, der vor der Ausgabe wartet"; it leaves out the audio track's buffer after the
+  tap, some 250 ms), so every assertion on the lag (`NotificationPictureE2eTest`'s start and "at
+  most 2 s after the picture's return", `ShortHoldE2eTest`'s held sound) applies there too; the
+  station lines log the player, the controller and the tap side by side. The owner decided so on
+  24.12.2026 (issue #348); the other images keep the bound by the position. Every other
+  assertion stays. The big run's own list, `e2e/big-run/images.txt` (`position-late 33`), sets
+  the argument from this one. This list is the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
@@ -120,21 +126,6 @@ action's default options without `-noaudio` and `-no-window`.
   from the mirror", and downloads as before. When it fails, `emulator-audio-failed.sh` names the job's failure in
   an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
   packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
-
-## Images that report their position late (issue #348)
-
-The lag the tests assert (`LiveLag`, N3: at most 2 s behind the camera) is read from the player's
-position. On some images the sound output reports that position late while the sound is on time.
-With the instrumentation argument `positionReportedLate=true`, `LiveLag` reads the sound that waits
-before the level tap instead, which is what the app catches up (N3, "nur Ton, der vor der Ausgabe
-wartet"). The argument is off by default. The owner decided on 24.12.2026 (issue #348) that the
-big run sets it on the images listed here, and keeps the bound by the position on the others.
-
-| Image | Why |
-|---|---|
-| API 33 | Ear measurement, run 51579623294: the real delay to the speaker stays flat (a plain AudioTrack burst 680 to 760 ms; relay to speaker in the app 740 to 920 ms, uptime 195 to 1953 s), while the output's timestamp falls behind its writes by 88 to 862 ms (0.41 ms per second of uptime, about 88 ms again after each boot) and the lag by the position grows from 706 to 1250 ms, late in the run more than the whole real delay. |
-
-API 35, 36 and 37.2 keep the bound by the position.
 
 ## Screens: sizes, fonts, languages
 
