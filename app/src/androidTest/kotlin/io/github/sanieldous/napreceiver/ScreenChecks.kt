@@ -476,7 +476,14 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
     private fun frameOf(root: SemanticsNode, nodes: List<SemanticsNode>, tag: String): Rect =
         nodes.firstOrNull { tagOf(it) == tag }?.let { unclipped(it) } ?: unclipped(root)
 
-    private fun scrollAncestor(node: SemanticsNode): SemanticsNode? = ancestors(node).firstOrNull { SemanticsActions.ScrollBy in it.config }
+    /**
+     * What scrolls [node] into view. Not a text field: a field scrolls only the text typed into it,
+     * sideways, never its label, which stands in its border above it. Taken as the container, the
+     * field made a label in the border look cut whenever the field was below the fold (screens block
+     * of run 51514408221: "Stream-Adresse (RTSP)" at font 1.3 on the small phone, in seven languages).
+     */
+    private fun scrollAncestor(node: SemanticsNode): SemanticsNode? =
+        ancestors(node).firstOrNull { SemanticsActions.ScrollBy in it.config && SemanticsProperties.EditableText !in it.config }
 
     private fun inside(node: SemanticsNode, ancestor: LayoutInfo): Boolean = ancestors(node).any { it.layoutInfo === ancestor }
 
