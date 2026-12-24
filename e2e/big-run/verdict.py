@@ -209,16 +209,36 @@ def picture_branches(run):
     return branches
 
 
-# Issue #353: when the emulator's Wi-Fi fails Android's validation in a boot (its DNS probe is
-# refused), mobile data becomes the default network and the Wi-Fi lingers in the background; the
-# app binds its socket to that Wi-Fi and gets ENETUNREACH. A known defect of the app, by chance per
-# boot. connectivity.txt (taken by suite.sh before each run) tells whether the Wi-Fi validated and
-# which network is the default; a failure in such a run with ENETUNREACH ("no route") in its message
-# or in the run's logcat is named as #353. It stays red.
+# The environment: in some boots the emulator's Wi-Fi has no path to the host at all (DNS over
+# wlan0 refused, every socket bound to wlan0 gets ENETUNREACH; sockets that are not bound still
+# reach the host over eth0). The app's camera socket is bound to the Wi-Fi, so its tests fail there.
+# Not a defect of the app (PR #355 makes the case of an unvalidated Wi-Fi on purpose, and the app
+# connects). emulator.sh boots again when its check after the boot fails (boots.txt; at most three
+# boots, then environment-failure and no test runs). suite.sh checks again before each run
+# (rep-k/wifi-path.txt); a failure with ENETUNREACH ("no route") in its message or in the run's logcat,
+# in a run whose check failed, is named after the environment. It stays red. connectivity.txt tells
+# besides whether Android validated the Wi-Fi, which is reported only: it is not the signature.
 NETWORK_AGENT = re.compile(r"NetworkAgentInfo\{network\{(\d+)\}.*?ni\{([A-Z_]+)[^ ]* (\w+).*?Score\(Policies : ([^ ;]*)")
 DEFAULT_NETWORK = re.compile(r"Active default network: (\d+)")
 UNREACHABLE = re.compile(r"ENETUNREACH|no route")
-ISSUE_353 = "#353 (known app defect, Wi-Fi not validated in this boot)"
+NO_PATH = "environment: the emulator's Wi-Fi had no path to the host in this boot"
+ENVIRONMENT_FAILURE = "environment failure"
+
+
+def wifi_path(run):
+    """"ok", "failed", "unknown" or None (no check) from rep-k/wifi-path.txt."""
+    path = run / "wifi-path.txt"
+    if not path.is_file():
+        return None
+    word = path.read_text(encoding="utf-8", errors="replace").strip().split(":", 1)[0].strip()
+    return word if word in ("ok", "failed", "unknown") else "unknown"
+
+
+def boots(directory):
+    """The lines of boots.txt (emulator.sh start) and whether the job ended as an environment failure."""
+    path = directory / "boots.txt"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []
+    return [line.strip() for line in lines if line.strip()], (directory / "environment-failure").is_file()
 
 
 def network_state(run):
@@ -266,19 +286,27 @@ def read_runs(directory, runs):
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
                      "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
                      "native_crashes": native_crashes(run), "network": network_state(run),
-                     "unreachable": unreachable_in_logcat(run)}
+                     "wifi_path": wifi_path(run), "unreachable": unreachable_in_logcat(run)}
     return result
 
 
 CRASH_PREFIX = "android-test.testRunFailed"
 
 
-def judge_job(runs, scope, known, allowed, fault=""):
+def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_failure=False):
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
               "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {},
-              "wifi_not_validated": [], "issue_353": []}
+              "wifi_not_validated": [], "wifi_no_path": [], "no_path_failures": [],
+              "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
+              "environment_failure": environment_failure}
+    if environment_failure:
+        # emulator.sh found no Wi-Fi path to the host in any boot and ran no test: a red of its own.
+        report["problems"].append(f"{ENVIRONMENT_FAILURE}: the emulator's Wi-Fi had no path to the host in "
+                                  f"{len(boot_lines)} boot(s); no test ran")
     for k, run in sorted(runs.items()):
+        if environment_failure:
+            continue
         if not run["present"]:
             report["problems"].append(f"run {k}: no results at all (the job broke off before it)")
         elif not run["cases"]:
@@ -341,12 +369,14 @@ def judge_job(runs, scope, known, allowed, fault=""):
         network = run.get("network") or {}
         if network.get("wifi_validated") is False:
             report["wifi_not_validated"].append(f"run {k} (default network {network.get('default') or 'unknown'})")
+        if run.get("wifi_path") == "failed":
+            report["wifi_no_path"].append(f"run {k}")
     for name in report["failed"] + report["flaky"]:
         for k, run in sorted(runs.items()):
             outcome, lines = run["cases"].get(name, ("missing", []))
-            if outcome == "failed" and (run.get("network") or {}).get("wifi_validated") is False and (
+            if outcome == "failed" and run.get("wifi_path") == "failed" and (
                     UNREACHABLE.search("\n".join(lines)) or run.get("unreachable")):
-                report["issue_353"].append(name)
+                report["no_path_failures"].append(name)
                 break
     for k, run in sorted(runs.items()):
         for name, branch in sorted(run.get("picture_branches", {}).items()):
@@ -355,7 +385,7 @@ def judge_job(runs, scope, known, allowed, fault=""):
             report["tap_repeats"].append(f"run {k}: `{tag}` tapped again {count} time(s)")
     red = any(report[key] for key in ("failed", "flaky", "skipped", "incomplete", "problems"))
     red = red or (TAP_REPEATS_FAIL and bool(report["tap_repeats"]))
-    report["verdict"] = "red" if red else "green"
+    report["verdict"] = ENVIRONMENT_FAILURE if environment_failure else ("red" if red else "green")
     return report
 
 
@@ -367,9 +397,14 @@ def job_markdown(meta, report):
                  f"known failures {counts['known']}.")
     lines.append("")
     lines += [f"- Problem: {problem}" for problem in report["problems"]]
+    if report.get("reboots"):
+        lines.append(f"- Booted again before the tests (no Wi-Fi path to the host, a precondition): "
+                     f"{report['reboots']} time(s): " + "; ".join(report.get("boots", [])))
+    if report.get("wifi_no_path"):
+        lines.append(f"- No Wi-Fi path to the host before {', '.join(report['wifi_no_path'])}: a socket bound to "
+                     "the Wi-Fi did not reach the host.")
     if report.get("wifi_not_validated"):
-        lines.append(f"- Wi-Fi not validated in this boot: {', '.join(report['wifi_not_validated'])}. A direct "
-                     "connection of the app to the camera then fails with ENETUNREACH (issue #353).")
+        lines.append(f"- Wi-Fi not validated by Android: {', '.join(report['wifi_not_validated'])} (reported only).")
     lines += [f"- Tap after typing repeated{'' if TAP_REPEATS_FAIL else ' (reported only)'}: {item}"
               for item in report.get("tap_repeats", [])]
     for key, heading in (("failed", "Failed"), ("flaky", "Flaky"), ("skipped", "Skipped unexpectedly"),
@@ -378,7 +413,7 @@ def job_markdown(meta, report):
                          ("allowed_skips", "Skipped as allowed")):
         for name in report[key]:
             outcomes = " ".join(report["tests"][name]["outcomes"])
-            cause = f", {ISSUE_353}" if key in ("failed", "flaky") and name in report.get("issue_353", []) else ""
+            cause = f", {NO_PATH}" if key in ("failed", "flaky") and name in report.get("no_path_failures", []) else ""
             lines.append(f"- {heading}: `{name}` ({outcomes}){cause}")
     lines.append("")
     for name in report["failed"] + report["flaky"]:
@@ -394,7 +429,9 @@ def command_job(arguments):
     runs = read_runs(arguments.directory, arguments.runs)
     meta = {"name": arguments.name, "scope": arguments.scope, "fault": arguments.fault or "", "runs": arguments.runs,
             "url": arguments.job_url or ""}
-    report = judge_job(runs, arguments.scope, known_failures(), allowed_skips(), arguments.fault or "")
+    boot_lines, environment_failure = boots(Path(arguments.directory))
+    report = judge_job(runs, arguments.scope, known_failures(), allowed_skips(), arguments.fault or "",
+                       boot_lines, environment_failure)
     out = Path(arguments.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}, indent=1), encoding="utf-8")
@@ -410,7 +447,7 @@ def command_job(arguments):
                 message = "\n".join(report["tests"][name]["message"]) or key
                 print(f"::error title={SUMMARY.annotation(key + ': ' + name).replace(',', '%2C').replace(':', '%3A')}::"
                       f"{SUMMARY.annotation(message)}")
-    return 1 if report["verdict"] == "red" and not meta["fault"] else 0
+    return 1 if report["verdict"] != "green" and not meta["fault"] else 0
 
 
 # --- the whole run -----------------------------------------------------------------------------
@@ -534,10 +571,10 @@ def command_report(arguments):
             name = f"[{name}]({job['meta']['url']})"
         lines.append(f"| {name} | {report['verdict']} | {len(report['tests'])} | {len(report['failed'])} | "
                      f"{len(report['flaky'])} | {len(report['skipped'])} | {len(report['incomplete'])} | {len(report['known'])} |")
-        red = red or report["verdict"] == "red"
+        red = red or report["verdict"] != "green"
     lines.append("")
     for job in sorted(normal, key=lambda j: j["meta"]["name"]):
-        if job["report"]["verdict"] == "red" or job["report"]["known_passing"]:
+        if job["report"]["verdict"] != "green" or job["report"]["known_passing"]:
             lines += job_markdown(job["meta"], job["report"])
 
     # A skip allowed as a limit of one image ("image limit: ..." in allowed-skips.txt) must not hide
@@ -553,16 +590,35 @@ def command_report(arguments):
             red = True
     lines.append("")
 
-    # Issue #353: the boots whose Wi-Fi was not validated, and the failures named after it (reported;
-    # they stay red above).
-    unvalidated = [job for job in sorted(normal, key=lambda j: j["meta"]["name"]) if job["report"].get("wifi_not_validated")]
-    if unvalidated:
-        lines += ["### Boots whose Wi-Fi was not validated (issue #353)", "",
-                  "Mobile data was then the default network; a direct connection of the app to the camera fails "
-                  f"with ENETUNREACH there, a known defect of the app. Failures with that sign are named {ISSUE_353}; "
-                  "they stay red.", "", "| Job | Runs | Failures named #353 |", "|---|---|---|"]
-        lines += [f"| {job['meta']['name']} | {', '.join(job['report']['wifi_not_validated'])} | "
-                  f"{', '.join(f'`{name}`' for name in job['report'].get('issue_353', [])) or 'none'} |" for job in unvalidated]
+    # The environment: boots without a Wi-Fi path to the host (booted again before the tests, per
+    # Android version), runs without it, and the failures named after it (reported; red above).
+    reboots = {}
+    for job in jobs:
+        api = job["meta"]["scope"].split("@", 1)[-1]
+        reboots.setdefault(api, [0, 0, 0])
+        reboots[api][0] += 1
+        reboots[api][1] += job["report"].get("reboots", 0)
+        reboots[api][2] += 1 if job["report"].get("environment_failure") else 0
+    if any(count[1] or count[2] for count in reboots.values()):
+        lines += ["### Boots without a Wi-Fi path to the host", "",
+                  "In some boots the emulator's Wi-Fi does not reach the host at all; emulator.sh then boots again "
+                  "before any test (a precondition of the device, at most three boots). A job whose three boots all "
+                  f"failed ends as \"{ENVIRONMENT_FAILURE}\", red.", "",
+                  "| Android | Jobs | Booted again | Environment failures |", "|---|---|---|---|"]
+        lines += [f"| {api} | {count[0]} | {count[1]} | {count[2]} |" for api, count in sorted(reboots.items())]
+        lines.append("")
+    without = [job for job in sorted(normal, key=lambda j: j["meta"]["name"])
+               if job["report"].get("wifi_no_path") or job["report"].get("wifi_not_validated")]
+    if without:
+        lines += ["### Runs without a Wi-Fi path to the host, or with the Wi-Fi not validated", "",
+                  "Before each run suite.sh checks that a socket bound to the Wi-Fi reaches the host. Failures with "
+                  f"ENETUNREACH in a run without that path are named \"{NO_PATH}\"; they stay red. "
+                  "Android's validation of the Wi-Fi is reported beside it only.", "",
+                  "| Job | No path before | Not validated | Failures named after the environment |", "|---|---|---|---|"]
+        lines += [f"| {job['meta']['name']} | {', '.join(job['report'].get('wifi_no_path', [])) or '–'} | "
+                  f"{', '.join(job['report'].get('wifi_not_validated', [])) or '–'} | "
+                  f"{', '.join(f'`{name}`' for name in job['report'].get('no_path_failures', [])) or 'none'} |"
+                  for job in without]
         lines.append("")
 
     # Which way H.265 pictures went, per job and so per image (reported only).

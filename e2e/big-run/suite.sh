@@ -10,6 +10,7 @@
 #   <out>/rep-<k>/logcat.txt.gz  the whole logcat of the device during the run
 #   <out>/rep-<k>/recordings/    the screen, in pieces of 3 minutes, only of a run with a failure
 #   <out>/rep-<k>/connectivity.txt  the networks of the device before the run
+#   <out>/rep-<k>/wifi-path.txt     whether the Wi-Fi reached the host before the run (emulator.sh wifi-path)
 #
 # Usage: suite.sh <runs> <out> <Gradle task> [Gradle argument ...]
 # APP_ID names the package of the app under test (for its media folder), default the debug build.
@@ -71,6 +72,9 @@ for k in $(seq 1 "$runs"); do
     echo "mobile_data=$(adb shell settings get global mobile_data | tr -d '\r') mobile_data_always_on=$(adb shell settings get global mobile_data_always_on | tr -d '\r')"
     adb shell dumpsys connectivity
   } > "$run/connectivity.txt" 2>&1 || true
+  # Whether a socket bound to the Wi-Fi reaches the host in this run (emulator.sh, wifi_path):
+  # verdict.py names a failure with ENETUNREACH in a run without that path after the environment.
+  bash "$(dirname "$0")/emulator.sh" wifi-path > "$run/wifi-path.txt" 2>&1 || true
   adb shell rm -rf /sdcard/bigrun-rec-\*.mp4 "$evidence_dir" > /dev/null 2>&1 || true
   adb logcat -c || true
   echo on > "$recording_flag"

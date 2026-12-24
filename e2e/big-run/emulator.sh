@@ -4,6 +4,7 @@
 #   emulator.sh install <api>   installs the emulator and the system image of images.txt, pinned
 #   emulator.sh start <api>     creates the AVD and starts the emulator, waits until it has booted
 #   emulator.sh wait-boot       waits until Android has booted (also after `adb reboot`)
+#   emulator.sh wifi-path       checks that the emulator's Wi-Fi reaches the host (prints ok, failed or unknown)
 #   emulator.sh describe        prints what runs: emulator version and build fingerprint
 #   emulator.sh stop            ends the emulator
 #
@@ -105,28 +106,94 @@ wait_boot() {
   done
 }
 
-start() {
-  local api=$1
-  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
-  sudo udevadm control --reload-rules
-  sudo udevadm trigger --name-match=kvm
-  mkdir -p "$ANDROID_AVD_HOME"
-  echo no | "$tools/avdmanager" create avd --force -n "$avd" --package "system-images;android-$api;google_apis;x86_64" > /dev/null
-  # hw.mainKeys=no: a phone without keys for back and home, so Android shows its navigation bar.
-  # An AVD without a device profile has the emulator's default, keys, and then the images of
-  # Android 13 and 17 have no navigation bar at all (no inset at the bottom, NavigationUiTest has
-  # nothing to check; big run 51206797252). Those of Android 15 and 16 showed one anyway, the
-  # launcher's, which is why the pull requests do not notice. The device profiles of Android Studio
-  # set it the same way.
-  printf 'hw.cpu.ncore=2\nhw.mainKeys=no\n' >> "$HOME/.android/avd/$avd.avd/config.ini"
-  mkdir -p "${BIG_RUN_OUT:-big-run-out}"
+# The emulator's Wi-Fi must reach the host, where the test camera runs (10.0.2.2:8554). In some
+# boots it has no path there at all: never validated, DNS to 10.0.2.3 over wlan0 refused, and every
+# socket bound to wlan0 gets ENETUNREACH, while sockets that are not bound still reach the host
+# over eth0 (big run 51600394062; PR #355 showed that the app itself is right there). The check is
+# the same kind of socket the app uses for its camera, one bound to the Wi-Fi: ping bound to wlan0.
+# It is a precondition of the device, taken before any test: a boot without that path is booted
+# again, which reruns no test (e2e/big-run/README.md, "A boot without a Wi-Fi path to the host").
+# Prints "ok …", "failed …", or "unknown …" when the check itself could not run (then nothing is
+# booted again: an unproven check must not cost boots).
+wifi_path() {
+  local deadline=$((SECONDS + 60)) address="" out
+  # Wi-Fi connects some seconds after the boot; give it a minute to get its address.
+  while ((SECONDS < deadline)); do
+    address=$(adb -s "emulator-$port" shell ip -4 -o addr show wlan0 2> /dev/null | tr -d '\r' | awk '{print $4}' | head -1)
+    [[ -n "$address" ]] && break
+    sleep 2
+  done
+  [[ -n "$address" ]] || { echo "failed: wlan0 got no IPv4 address within 60 s"; return; }
+  # A settle of up to 30 s for a link that has just come up; a path is there or not.
+  deadline=$((SECONDS + 30))
+  while :; do
+    out=$(adb -s "emulator-$port" shell "ping -I wlan0 -c 2 -W 2 10.0.2.2 2>&1; echo exit=\$?" 2>&1 | tr -d '\r')
+    if [[ "$out" == *exit=0* ]]; then
+      echo "ok: wlan0 $address reaches 10.0.2.2 ($(grep -o '[0-9]* received' <<< "$out" | head -1))"
+      return
+    fi
+    if grep -qiE "not permitted|permission denied|unknown iface|no such device|not found|usage:|invalid option" <<< "$out"; then
+      echo "unknown: the check could not run: $(tr '\n' ' ' <<< "$out" | cut -c1-200)"
+      return
+    fi
+    ((SECONDS < deadline)) || break
+    sleep 3
+  done
+  echo "failed: wlan0 $address does not reach 10.0.2.2: $(grep -iE 'unreachable|loss|exit=' <<< "$out" | tr '\n' ' ' | cut -c1-200)"
+}
+
+launch() {
   # EMULATOR_OPTIONS from e2e/emulator-audio.sh: a hidden window and sound, as on the pull
   # requests. Without it (a run outside the workflow), no window and no sound.
   local options
   read -r -a options <<< "${EMULATOR_OPTIONS:--no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim}"
   nohup "$sdk/emulator/emulator" -port "$port" -avd "$avd" "${options[@]}" \
-    > "${BIG_RUN_OUT:-big-run-out}/emulator.log" 2>&1 &
+    >> "${BIG_RUN_OUT:-big-run-out}/emulator.log" 2>&1 &
+  emulator_pid=$!
   wait_boot
+}
+
+end_emulator() {
+  adb -s "emulator-$port" emu kill > /dev/null 2>&1 || true
+  local deadline=$((SECONDS + 60))
+  while kill -0 "$emulator_pid" 2> /dev/null && ((SECONDS < deadline)); do sleep 1; done
+  kill -9 "$emulator_pid" 2> /dev/null || true
+  adb kill-server > /dev/null 2>&1 || true
+}
+
+# At most this many boots in all for one job (the first and two more).
+BOOTS=3
+
+start() {
+  local api=$1 out=${BIG_RUN_OUT:-big-run-out} boot result
+  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --name-match=kvm
+  mkdir -p "$ANDROID_AVD_HOME" "$out"
+  rm -f "$out/boots.txt" "$out/environment-failure"
+  for boot in $(seq 1 "$BOOTS"); do
+    # A fresh AVD for every boot, so that a second boot is as cold as the first.
+    echo no | "$tools/avdmanager" create avd --force -n "$avd" --package "system-images;android-$api;google_apis;x86_64" > /dev/null
+    # hw.mainKeys=no: a phone without keys for back and home, so Android shows its navigation bar.
+    # An AVD without a device profile has the emulator's default, keys, and then the images of
+    # Android 13 and 17 have no navigation bar at all (no inset at the bottom, NavigationUiTest has
+    # nothing to check; big run 51206797252). Those of Android 15 and 16 showed one anyway, the
+    # launcher's, which is why the pull requests do not notice. The device profiles of Android Studio
+    # set it the same way.
+    printf 'hw.cpu.ncore=2\nhw.mainKeys=no\n' >> "$HOME/.android/avd/$avd.avd/config.ini"
+    launch
+    result=$(wifi_path)
+    echo "boot $boot: Wi-Fi path to the host: $result" | tee -a "$out/boots.txt"
+    [[ "$result" == failed* ]] || break
+    if ((boot == BOOTS)); then
+      echo "environment failure: the emulator's Wi-Fi had no path to the host in $BOOTS boots" | tee "$out/environment-failure"
+      echo "::error title=Environment failure::the emulator's Wi-Fi had no path to the host in $BOOTS boots; no test ran"
+      describe
+      exit 1
+    fi
+    echo "::warning title=Boot again::boot $boot: the emulator's Wi-Fi had no path to the host; booting again (a precondition, no test ran yet)"
+    end_emulator
+  done
   describe
 }
 
@@ -140,7 +207,8 @@ case "${1:-}" in
   install) install "${2:?api}" ;;
   start) start "${2:?api}" ;;
   wait-boot) wait_boot ;;
+  wifi-path) wifi_path ;;
   describe) describe ;;
   stop) adb -s "emulator-$port" emu kill || true ;;
-  *) echo "usage: $0 install|start <api> | wait-boot | describe | stop" >&2; exit 2 ;;
+  *) echo "usage: $0 install|start <api> | wait-boot | wifi-path | describe | stop" >&2; exit 2 ;;
 esac

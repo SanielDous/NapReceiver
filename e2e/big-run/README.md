@@ -155,15 +155,31 @@ into the summary of the run. A test is
   times:", one that skips in some runs and passes in the others,
 - **missing in a run** when it did not run in a run in which others did: the run broke off.
 
-Issue #353, a known defect of the app: when the emulator's Wi-Fi fails Android's validation in a
-boot (its DNS probe is refused), mobile data becomes the default network and the Wi-Fi lingers in
-the background; the app binds its socket to that Wi-Fi and a direct connection to the camera fails
-with ENETUNREACH. It happens by chance per boot. `verdict.py` reads each run's `connectivity.txt`
-(taken before the run) and says per job which runs had a Wi-Fi that did not validate and which
-network was the default; a failure in such a run with ENETUNREACH ("no route") in its message or in
-the run's logcat is named "#353 (known app defect, Wi-Fi not validated in this boot)". It stays
-red: nothing is allowed away, and the emulator is not made to validate. The run's report lists
-those boots in a table of their own.
+**A boot without a Wi-Fi path to the host.** In some boots the emulator's Wi-Fi has no path to the host at all: Android never validates it,
+DNS to 10.0.2.3 over wlan0 is refused, and every socket bound to wlan0 gets ENETUNREACH, while
+sockets that are not bound still reach the host over eth0 (so the relay tests pass and the app's
+direct connection to the camera fails). That is the environment, not the app: an unvalidated
+Wi-Fi beside mobile data is a case the app handles (`WifiWithoutInternetE2eTest`, PR #355). It was
+first taken for an app defect (#353, withdrawn).
+
+`emulator.sh start` therefore checks after every boot that a socket bound to the Wi-Fi reaches the
+host (`ping -I wlan0 10.0.2.2`, after up to a minute for the Wi-Fi's address and 30 s for the
+link). If it does not, the emulator is booted again, cold, at most twice more. Every boot and its
+check goes to `boots.txt`, the job's summary and the run's report (re-boots per Android version).
+If the third boot has no path either, no test runs and the job ends as **environment failure**, a
+red of its own, never green and never skipped quietly. A check that cannot run at all (a ping
+without `-I`) is written down as "unknown" and boots nothing again.
+
+This is a precondition of the device, not a retry of a test: it is taken before the first test,
+on a fresh emulator, and no test has run or is run again. A boot without the path cannot show
+anything about the app, as a runner without an emulator could not; the tests' own rule (a flaky
+test is a finding, never retried away) is untouched.
+
+`suite.sh` checks the path again before each run (`rep-<k>/wifi-path.txt`). A failure with
+ENETUNREACH ("no route") in its message or in the run's logcat, in a run whose check failed, is
+named "environment: the emulator's Wi-Fi had no path to the host in this boot". It stays red.
+Whether Android validated the Wi-Fi (`connectivity.txt`) is reported beside it only; it is not the
+signature (in run 51618625443 every boot validated).
 
 A run whose Gradle failed without a failed test (the instrumentation crashed), without any result,
 or in which no test passed or failed (every one skipped, even if allowed) is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.2`.

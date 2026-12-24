@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Self-test of verdict.py, plan.py and the ear's tonestop (e2e/host-ear.py) on made-up results. Run: python3 -I e2e/big-run/test_verdict.py"""
 
+import contextlib
 import datetime
+import io
 import importlib.util
 import json
 import math
@@ -60,8 +62,9 @@ def check(what, condition):
 
 A, B = ("A", "a", "passed"), ("B", "b", "passed")
 
-# Issue #353: a run whose boot did not validate the Wi-Fi (connectivity.txt), with ENETUNREACH in its
-# logcat; its failures are named #353 and stay red. The lines are those of dumpsys connectivity.
+# The environment: a run whose Wi-Fi had no path to the host (rep-k/wifi-path.txt, emulator.sh), with
+# ENETUNREACH in its logcat; its failures are named after the environment and stay red. Android's
+# validation (connectivity.txt, the lines of dumpsys connectivity) is reported beside it only.
 UNVALIDATED = ("Active default network: 101\n"
                "  NetworkAgentInfo{network{100}  handle{1}  ni{WIFI CONNECTED extra: } created=x Score(Policies : "
                "TRANSPORT_PRIMARY&EVER_EVALUATED&IS_UNMETERED ; KeepConnected : 0)\n"
@@ -69,24 +72,54 @@ UNVALIDATED = ("Active default network: 101\n"
                "EVER_EVALUATED&EVER_VALIDATED&IS_VALIDATED ; KeepConnected : 0)\n")
 VALIDATED = UNVALIDATED.replace("default network: 101", "default network: 100").replace(
     "IS_UNMETERED ;", "IS_UNMETERED&EVER_VALIDATED&IS_VALIDATED ;")
+NO_PATH_LINE = "failed: wlan0 192.0.2.16/24 does not reach 10.0.2.2: connect: Network is unreachable exit=2\n"
+PATH_LINE = "ok: wlan0 192.0.2.16/24 reaches 10.0.2.2 (2 received)\n"
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
     runs(root, [[A, ("B", "b", "failed")], [A, ("B", "b", "failed")]])
     (root / "rep-1" / "connectivity.txt").write_text(UNVALIDATED, encoding="utf-8")
+    (root / "rep-1" / "wifi-path.txt").write_text(NO_PATH_LINE, encoding="utf-8")
     (root / "rep-1" / "logcat.txt").write_text("E TestRunner: connect failed: ENETUNREACH (Network is unreachable)\n", encoding="utf-8")
     (root / "rep-2" / "connectivity.txt").write_text(VALIDATED, encoding="utf-8")
+    (root / "rep-2" / "wifi-path.txt").write_text(PATH_LINE, encoding="utf-8")
     read = verdict.read_runs(root, 2)
     check("connectivity.txt tells a Wi-Fi that did not validate", read[1]["network"] == {"wifi_validated": False, "default": "MOBILE"})
     check("connectivity.txt tells a validated Wi-Fi", read[2]["network"] == {"wifi_validated": True, "default": "WIFI"})
+    check("wifi-path.txt is read", read[1]["wifi_path"] == "failed" and read[2]["wifi_path"] == "ok")
     report = verdict.judge_job(read, "versions@33", [], [])
-    check("a failure in a boot without validated Wi-Fi is named #353 and stays red",
-          report["issue_353"] == ["B.b"] and report["failed"] == ["B.b"] and report["verdict"] == "red"
-          and report["wifi_not_validated"] == ["run 1 (default network MOBILE)"])
-    check("the job's summary names #353", verdict.ISSUE_353 in "\n".join(verdict.job_markdown(
+    check("a failure in a run without a Wi-Fi path is named after the environment and stays red",
+          report["no_path_failures"] == ["B.b"] and report["failed"] == ["B.b"] and report["verdict"] == "red"
+          and report["wifi_no_path"] == ["run 1"] and report["wifi_not_validated"] == ["run 1 (default network MOBILE)"])
+    check("the job's summary names the environment", verdict.NO_PATH in "\n".join(verdict.job_markdown(
         {"name": "x", "runs": 2}, report)))
-    (root / "rep-1" / "connectivity.txt").write_text(VALIDATED, encoding="utf-8")
+    (root / "rep-1" / "wifi-path.txt").write_text(PATH_LINE, encoding="utf-8")
     report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
-    check("with the Wi-Fi validated no failure is named #353", report["issue_353"] == [] and report["wifi_not_validated"] == [])
+    check("not validated alone names no failure after the environment",
+          report["no_path_failures"] == [] and report["wifi_no_path"] == [] and report["wifi_not_validated"] != [])
+    # Booted again once, then the path was there: reported, not red by itself.
+    (root / "boots.txt").write_text("boot 1: Wi-Fi path to the host: " + NO_PATH_LINE + "boot 2: Wi-Fi path to the host: "
+                                    + PATH_LINE, encoding="utf-8")
+    lines, failure = verdict.boots(root)
+    check("boots.txt is read", len(lines) == 2 and not failure)
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "boots.txt").write_text("".join(f"boot {n}: Wi-Fi path to the host: {NO_PATH_LINE}" for n in (1, 2, 3)), encoding="utf-8")
+    (root / "environment-failure").write_text("environment failure\n", encoding="utf-8")
+    lines, failure = verdict.boots(root)
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [], "", lines, failure)
+    check("three boots without a path end as an environment failure, never green",
+          report["verdict"] == verdict.ENVIRONMENT_FAILURE and report["reboots"] == 2 and len(report["problems"]) == 1)
+    out = root / "verdict"
+    out.mkdir()
+    (out / "verdict.json").write_text(json.dumps({"meta": {"name": "1 Android versions, API 36, shard 1", "scope": "versions@36",
+                                                          "fault": "", "runs": 1, "url": ""}, "report": report}), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = verdict.command_report(type("A", (), {"directory": out, "out": str(root / "report.md"), "run_url": "", "today": "2026-12-24",
+                                                     "narrowed": False, "expected_jobs": None, "audible_result": ""})())
+    text = (root / "report.md").read_text(encoding="utf-8")
+    check("the run report is red and counts the boots per Android version",
+          code == 1 and "| 36 | 1 | 2 | 1 |" in text and verdict.ENVIRONMENT_FAILURE in text)
 
 report = judge([[A, B]] * 3)
 check("all passed is green", report["verdict"] == "green" and len(report["tests"]) == 2)
