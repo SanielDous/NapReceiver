@@ -547,6 +547,11 @@ class NotificationPictureE2eTest {
             assertTrue("two addresses", main != background)
             ContextCompat.startForegroundService(context, MonitorService.startIntent(context, main, background))
             waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            // The hand-over between two sessions with a picture: the main session's first frame is
+            // on the screen before the change. A session plays before its first frame (F5), and a
+            // change begun before it left the old session's first frame to be told after the change
+            // began (big run 51523643807, before the service judged frames by their session).
+            waitUntil("the main session's picture is on the screen", PICTURE_MS) { "first video frame on the screen" in DiagnosticLog.text() }
             MediaCard(instrumentation).use { card ->
                 checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
                 waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }

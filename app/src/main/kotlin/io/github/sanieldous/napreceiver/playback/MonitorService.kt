@@ -124,6 +124,7 @@ import io.github.sanieldous.napreceiver.core.stream.refusedCertificate
 import io.github.sanieldous.napreceiver.core.stream.tlsProblem
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
+import io.github.sanieldous.napreceiver.core.video.SessionFirstFrame
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.StatusLine
@@ -703,7 +704,9 @@ class MonitorService : MediaSessionService() {
     /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
     private var audioReadyAtMs = 0L
     private var videoReadyAtMs = 0L
-    private var firstFrameAtMs = 0L
+
+    /** Review of PR #304: the first frame of each session, never one the old session drew before its stop. */
+    private val firstFrame = SessionFirstFrame()
 
     /**
      * Issue #179: once per session, how long it took from its beginning to the first sound and to
@@ -718,7 +721,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(
             LOG_TAG,
             "$sessionKind plays: first sound after ${after(sound)}, plays after ${after(clock())}; ready: audio after " +
-                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrameAtMs)}",
+                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrame.firstAtMs)}",
         )
     }
     private var batteryAtStart = 0
@@ -3010,7 +3013,7 @@ class MonitorService : MediaSessionService() {
             object : AnalyticsListener {
                 override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                     if (!monitoring) return
-                    if (firstFrameAtMs == 0L) firstFrameAtMs = clock()
+                    if (!firstFrame.rendered(renderTimeMs, clock())) return
                     val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
                     DiagnosticLog.add(LOG_TAG, "first video frame on $where")
                 }
@@ -4183,10 +4186,10 @@ class MonitorService : MediaSessionService() {
             else -> "reconnect"
         }
         // A renewal of a session that showed a picture; read before the times of the new session.
-        renewalKeepsPicture = renewingSinceMs != null && firstFrameAtMs != 0L
+        renewalKeepsPicture = renewingSinceMs != null && firstFrame.firstAtMs != 0L
         audioReadyAtMs = 0
         videoReadyAtMs = 0
-        firstFrameAtMs = 0
+        firstFrame.sessionBegins()
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
         player.stop()
@@ -4196,7 +4199,10 @@ class MonitorService : MediaSessionService() {
         // session may still decode a buffer until then. The level meter starts counting for the
         // new session on that thread, behind the stop, so only sound of the new session is proof
         // of it: of the first connection, of a change of mode and of a return.
-        player.createMessage { _, _ -> levelMeter.beginSession(id) }.send()
+        player.createMessage { _, _ ->
+            levelMeter.beginSession(id)
+            firstFrame.playbackBegins(clock())
+        }.send()
         tickBuffers = 0
         // F10b: set between two sessions. On a running session the player would ask the camera to
         // change its tracks, and cameras refuse that (F10a).
