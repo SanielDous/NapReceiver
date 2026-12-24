@@ -176,6 +176,11 @@ class AlarmToneMissingE2eTest {
         var tries = 0
         while (!dark && tries < DARK_TRIES) {
             tries++
+            // Android opens that screen while the screen comes on and the lock screen moves aside
+            // for it; a finish asked in that moment did not take until the phone was unlocked
+            // (CI run 51588141339: no pause of the screen for 10 s, the lock screen still turning
+            // to "occluded"). So the move is let finish before the screen is closed.
+            if (tries > 1) SystemClock.sleep(OCCLUDE_SETTLE_MS)
             Phone.finishAll(AlarmActivity::class.java)
             Phone.waitFor("the alarm screen is closed", UI_MS) { Phone.resumed<AlarmActivity>() == null }
             Phone.screenOff()
@@ -507,6 +512,9 @@ class AlarmToneMissingE2eTest {
 
         /** How often the phone is sent dark again before the rewrite, should Android wake it. */
         const val DARK_TRIES = 3
+
+        /** Time for the lock screen to make way for the alarm screen Android opened (about 0.5 s in CI). */
+        const val OCCLUDE_SETTLE_MS = 2_000L
 
         /** Longer than two looks of the service's tick (one a second) at the sentence about the tone. */
         const val STAYS_GONE_MS = 3_000L
