@@ -83,6 +83,10 @@ def allowed_skips(path=HERE / "allowed-skips.txt"):
     return [{"scope": scope, "test": test, "reason": reason} for scope, test, reason in read_list(path, 3)]
 
 
+# The beginning of a reason in allowed-skips.txt for a test that may skip in some runs and run in others.
+AT_TIMES = "at times:"
+
+
 def matches(entry, scope, test):
     return fnmatch.fnmatchcase(scope, entry["scope"]) and fnmatch.fnmatchcase(test, entry["test"])
 
@@ -283,7 +287,10 @@ def judge_job(runs, scope, known, allowed, fault=""):
                 report["incomplete"].append(name)
         if skipped:
             allowed_entry = next((entry for entry in allowed if matches(entry, scope, name)), None)
-            if allowed_entry and not ran:
+            # An entry allows a test that never runs in that scope. One whose reason begins with
+            # "at times:" allows a skip beside passing runs too: a probe that skips when the
+            # instrument fails meanwhile (EarDelayProbeTest on the API 35 and 36 images).
+            if allowed_entry and (not ran or allowed_entry["reason"].startswith(AT_TIMES)):
                 report["allowed_skips"].append(name)
             else:
                 report["skipped"].append(name)

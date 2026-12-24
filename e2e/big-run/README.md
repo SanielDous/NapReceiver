@@ -151,7 +151,8 @@ into the summary of the run. A test is
 - **failed** when it failed in every run (unless `known-failures.txt` lists it for its scope),
 - **flaky** when it failed in some runs and passed in others,
 - **skipped unexpectedly** when it was skipped and `allowed-skips.txt` does not allow it for its
-  scope,
+  scope; an entry allows a test that skips in every run, or, if its reason begins with "at
+  times:", one that skips in some runs and passes in the others,
 - **missing in a run** when it did not run in a run in which others did: the run broke off.
 
 A run whose Gradle failed without a failed test (the instrumentation crashed), without any result,

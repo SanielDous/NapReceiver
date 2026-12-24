@@ -304,10 +304,14 @@ the test camera, waits 15 s, marks the moment the relay holds the stream for 2.3
 when the camera's tone stopped at the speaker (`tonestop`): that is when the sound the app held
 has played out, the real delay from the stream to the speaker. It must be at most 2 s: the
 specification allows the sound 2 s behind the camera, twice the most measured above (1000 ms).
-Only the first hold of a session counts; later holds in run 51579623294 heard no gap. The API 35
-and 36 images' audio driver fails its writes whenever sound plays (about 1700 "pcm_writei failed"
-a run, 51523643807), so the ear hears nothing there and the probe skips, allowed in
-`big-run/allowed-skips.txt`; a skip for that reason on 33 or 37.2 is red like any other.
+Only the first hold of a session counts; later holds in run 51579623294 heard no gap. When the
+emulator's audio driver fails writes during the probe ("pcm_writei failed", the speaker then plays
+nothing) the probe measures nothing and skips. The API 35 and 36 images do that now and then, most
+in the first minutes after boot, so there a skip beside measured runs is allowed ("at times:" in
+`big-run/allowed-skips.txt`); on 33 or 37.2 such a skip is red like any other. In the first trial
+(51600394062, the three runs of shard 1, early and late) the ear heard the tone stop 640 to 1020 ms
+after the hold began on API 33 (from 123 to 2904 s of uptime, no growth), 680 to 800 ms on 37.2,
+and 660 to 760 ms on 35 and 36 where it measured (it skipped 2 of 6 probes on each).
 
 Cost: each probe takes about half a minute (the start, 15 s of settling, the hold and the stop),
 two per run, so about 3 minutes for the three runs of that job on each Android version, 12 runner

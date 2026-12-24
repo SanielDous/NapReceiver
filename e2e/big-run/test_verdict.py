@@ -83,6 +83,11 @@ report = judge([[A, ("B", "b", "skipped")]] * 2, allowed=allowed)
 check("an allowed skip is green", report["allowed_skips"] == ["B.b"] and report["verdict"] == "green")
 report = judge([[A, ("B", "b", "skipped")], [A, B]], allowed=allowed)
 check("skipped in one run and run in another is red", report["skipped"] == ["B.b"])
+at_times = [{"scope": "*@*", "test": "B.b", "reason": "at times: the instrument failed"}]
+report = judge([[A, ("B", "b", "skipped")], [A, B]], allowed=at_times)
+check("an entry \"at times:\" allows a skip beside a passing run", report["allowed_skips"] == ["B.b"] and report["verdict"] == "green")
+report = judge([[A, ("B", "b", "skipped")], [A, ("B", "b", "failed")]], allowed=at_times)
+check("an entry \"at times:\" does not allow a failure", report["failed"] == ["B.b"] and report["verdict"] == "red")
 
 report = judge([[A, B], [A]])
 check("a test missing in a run is incomplete", report["incomplete"] == ["B.b"] and report["verdict"] == "red")

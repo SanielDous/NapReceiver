@@ -34,9 +34,9 @@ import org.junit.runner.RunWith
  *
  * When the emulator's audio driver fails writes during the probe ("pcm_writei failed", the
  * speaker then plays nothing), nothing is measured and the probe is skipped with that reason. The
- * API 35 and 36 images fail about 1700 writes per run whenever sound plays (run 51523643807), so
- * there it is always skipped (e2e/big-run/allowed-skips.txt); anywhere else such a skip turns the
- * run red, as every unexpected skip.
+ * API 35 and 36 images do that now and then, most in the first minutes after boot (2 of 6 probes
+ * each in trial 51600394062), where e2e/big-run/allowed-skips.txt allows it "at times"; anywhere
+ * else such a skip turns the run red, as every unexpected skip.
  */
 @RunWith(AndroidJUnit4::class)
 open class EarDelayProbeTest : ShortHoldSessions() {
