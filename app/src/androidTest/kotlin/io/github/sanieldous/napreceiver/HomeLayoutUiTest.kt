@@ -829,8 +829,10 @@ class HomeLayoutUiTest {
      * store phone at the normal font and on a small phone at twice the font; during the alarm the
      * picture stays at half its height at least (or keeps its size where even that is not
      * enough), the first line of the state stays in view above "Acknowledge alarm", which takes a
-     * tap, and the sentence and the button can be scrolled into view. All cases are looked at
-     * before the test fails.
+     * tap, and the sentence and the button can be scrolled into view. At every step there is
+     * exactly one way to the mode's page (review of PR #357); the test alarm and the alarm that
+     * says monitoring ended, with monitoring off, have it below the card's sentence instead. All
+     * cases are looked at before the test fails.
      */
     @Test
     fun anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge() {
@@ -874,6 +876,7 @@ class HomeLayoutUiTest {
                     for (tag in listOf("home_alarm_tone_missing", "home_open_dnd")) {
                         if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag"
                     }
+                    oneWayToTheMode("$what, during the alarm", "home_open_dnd")?.let { failures += it }
                     // Owner decision of 24.12.2026: during the alarm the card says it; the note is left out.
                     if (compose.onAllNodesWithTag("home_dnd_hint").fetchSemanticsNodes().isNotEmpty()) failures += "$what: the note on the mode stands beside the card's sentence"
                     runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
@@ -888,12 +891,36 @@ class HomeLayoutUiTest {
                     for (tag in listOf("home_dnd_hint", "home_open_dnd")) {
                         if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag after the acknowledge"
                     }
+                    oneWayToTheMode("$what, acknowledged", "home_open_dnd")?.let { failures += it }
+                    // Monitoring off: the test alarm, and the alarm that says monitoring ended (F41).
+                    val off = listOf(
+                        "test alarm" to MonitorUi(testAlarmSounding = true),
+                        "monitoring ended" to MonitorUi(
+                            alarmSounding = true,
+                            stateText = words.getString(R.string.alarm_title_ended),
+                            stateCause = words.getString(R.string.cause_ended_not_resumed),
+                        ),
+                    )
+                    for ((which, state) in off) {
+                        compose.runOnIdle { ui = state }
+                        compose.waitForIdle()
+                        oneWayToTheMode("$what, $which", "home_alarm_tone_missing_open_dnd")?.let { failures += it }
+                        runCatching { compose.onNodeWithTag("home_alarm_tone_missing_open_dnd").performScrollTo().assertIsDisplayed() }
+                            .onFailure { failures += "$what, $which: the button cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
+                    }
                 }
             }
             assertTrue(failures.joinToString("\n"), failures.isEmpty())
         } finally {
             AlarmToneNotes.fixedForTests = null
         }
+    }
+
+    /** Review of PR #357: of the two ways to the mode's page, exactly [expected] stands; else what is wrong. */
+    private fun oneWayToTheMode(what: String, expected: String): String? {
+        val counts = listOf("home_open_dnd", "home_alarm_tone_missing_open_dnd")
+            .associateWith { compose.onAllNodesWithTag(it).fetchSemanticsNodes().size }
+        return if (counts[expected] == 1 && counts.values.sum() == 1) null else "$what: the ways to the mode's page are $counts, expected one $expected"
     }
 
     /**
