@@ -132,13 +132,17 @@ paths:
       -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
       -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/silent
     runOnInitRestart: yes
-  # As "cam", with digital silence instead of the tone: a sleeping child in a quiet room.
+  # As "cam", with digital silence instead of the tone: a sleeping child in a quiet room. A key
+  # frame every second, not every two: its test (CameraSoundE2eTest.aQuietRoomIsNoOutage) allows
+  # no interruption at all, also not the one of a start whose player still waits for its first
+  # picture after the detection time of 3 s (issue #179). With a key frame every 2 s, a connection
+  # of 0.9 s left the player waiting for 3.2 s once (CI run 51582524031, API 36).
   quiet:
     runOnInit: >
       ffmpeg -hide_banner -loglevel warning -re
       -f lavfi -i testsrc=size=640x360:rate=15
       -f lavfi -i anullsrc=sample_rate=8000:channel_layout=mono
-      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 15
       -c:a pcm_alaw -ar 8000 -ac 1
       -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/quiet
     runOnInitRestart: yes
