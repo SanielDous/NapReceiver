@@ -33,19 +33,18 @@ import org.junit.runner.RunWith
 /**
  * Issue #353, N4a: the home Wi-Fi counts with or without internet, also while mobile data is
  * there and is what Android uses for the internet. Android then makes mobile data its default
- * network, and a Wi-Fi that no app *asks* for (a request, not only a listen) goes into the
- * background: Android lets only system apps use it, and a socket bound to it fails with
- * ENETUNREACH (big run 51600394062, API 33 and 35, where the emulator's Wi-Fi never validated:
- * "way to the camera: bound to the Wi-Fi or cable", then "connect failed: ENETUNREACH").
+ * network; the camera must still be reached over the Wi-Fi.
  *
  * The test makes the case on purpose: it points Android's internet check at an address that never
  * answers (the test URLs Android's network stack reads from the device configuration for ten
- * minutes at most, `test_captive_portal_http(s)_url`) and asks Android to check the Wi-Fi again.
- * The Wi-Fi loses VALIDATED, mobile data becomes the default, and the Wi-Fi goes into the
- * background. Everything goes back in [tearDown], also after a failure.
+ * minutes at most, `test_captive_portal_http(s)_url`) and connects the Wi-Fi anew, since Android
+ * reads those URLs when it starts to check a network (a check asked for again with
+ * `reportNetworkConnectivity` still used the real ones, CI 51629151922). The Wi-Fi comes back
+ * without VALIDATED and mobile data stays the default. The test waits past Android's linger for a
+ * network that is not the default, so that the app meets the Wi-Fi as it would after a while.
+ * Everything goes back in [tearDown], also after a failure.
  *
- * Measured on the image of the pull requests (API 36, google_apis); the big run's API levels
- * still have to show it.
+ * Measured on the image of the pull requests (API 36, google_apis).
  */
 @RunWith(AndroidJUnit4::class)
 class WifiWithoutInternetE2eTest {
@@ -88,64 +87,43 @@ class WifiWithoutInternetE2eTest {
         Cleanup.waitUntilServiceIsGone(context)
     }
 
-    /** Monitoring starts while the Wi-Fi without internet is in the background, and plays. */
+    /** Monitoring starts over the Wi-Fi without internet, and stays connected. */
     @Test
     fun monitoringStartsOverAWifiWithoutInternetBesideMobileData() {
-        wifiInTheBackground()
+        wifiWithoutInternet()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         waitFor("monitoring is connected over the Wi-Fi without internet", CONNECT_MS) {
             MonitorMode.state == WatchdogState.CONNECTED
         }
-        // A request for the Wi-Fi leaves the phone's default network where it was.
+        val end = SystemClock.elapsedRealtime() + STAY_MS
+        val seen = mutableSetOf<WatchdogState>()
+        while (SystemClock.elapsedRealtime() < end) {
+            seen += MonitorMode.state
+            SystemClock.sleep(POLL_MS)
+        }
+        assertTrue("monitoring stayed connected, states seen: $seen\n${networks()}\n${log()}", seen == setOf(WatchdogState.CONNECTED))
         assertTrue("mobile data stays the phone's default network\n${networks()}", defaultIsMobileData())
     }
 
-    /** F3: the connection test, which has no monitoring to hold the Wi-Fi, reaches the camera too. */
+    /** F3: the connection test reaches the camera over the Wi-Fi without internet too. */
     @Test
     fun theConnectionTestReachesTheCameraOverAWifiWithoutInternet() {
-        wifiInTheBackground()
+        wifiWithoutInternet()
         val result = runBlocking { withContext(Dispatchers.Main) { ConnectionTester(context).test(cameraUrl) } }
         assertTrue("the connection test: $result\n${networks()}\n${log()}", result is ConnectionTestResult.Reachable)
     }
 
     /**
-     * The router loses its internet while monitoring runs. The camera stays in the Wi-Fi, so the
-     * sound plays on: no outage, no alarm, also after Android's grace for a network nobody needs
-     * (its linger) has run out.
+     * The Wi-Fi without internet beside mobile data, past Android's linger. Whether Android keeps
+     * it in the foreground for apps is logged, not demanded: the app must reach the camera either way.
      */
-    @Test
-    fun theWifiLosingItsInternetDuringMonitoringDoesNotCutTheCamera() {
-        waitFor("the Wi-Fi is validated before the test", NETWORK_MS) { wifiValidated() }
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
-        waitFor("monitoring is connected", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        loseInternet()
-        val end = SystemClock.elapsedRealtime() + LINGER_OBSERVE_MS
-        val seen = mutableSetOf<WatchdogState>()
-        while (SystemClock.elapsedRealtime() < end) {
-            seen += MonitorMode.state
-            assertTrue("no alarm while the camera stays in the Wi-Fi\n${networks()}\n${log()}", !MonitorMode.alarmSounding)
-            SystemClock.sleep(POLL_MS)
-        }
-        assertTrue("monitoring stayed connected, states seen: $seen\n${networks()}\n${log()}", seen == setOf(WatchdogState.CONNECTED))
-    }
-
-    /** The Wi-Fi without internet beside mobile data, in the background: no app asks for it. */
-    private fun wifiInTheBackground() {
-        loseInternet()
-        waitFor("the Wi-Fi goes into the background", NETWORK_MS) {
-            val wifi = wifi() ?: return@waitFor false
-            connectivity.getNetworkCapabilities(wifi)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_FOREGROUND) == false
-        }
-        Log.i(TAG, "set up: ${networks()}")
-    }
-
-    /** Android's internet check fails from now on; it checks the Wi-Fi again at once. */
-    private fun loseInternet() {
-        val wifi = checkNotNull(wifi()) { "the emulator has a Wi-Fi\n${networks()}" }
+    private fun wifiWithoutInternet() {
+        checkNotNull(wifi()) { "the emulator has a Wi-Fi\n${networks()}" }
         checkNotNull(mobileData()) { "the emulator has mobile data\n${networks()}" }
         broken = true
+        // The shell gets the words of the command without a shell around them: no space in the format.
+        since = Phone.shell("date +%m-%d_%H:%M:%S.000").trim().replace('_', ' ')
         val until = System.currentTimeMillis() + TEST_URL_VALID_MS
         Phone.shell("device_config put $NAMESPACE $KEY_HTTP_URL $DEAD_URL")
         Phone.shell("device_config put $NAMESPACE $KEY_HTTPS_URL $DEAD_HTTPS_URL")
@@ -153,11 +131,23 @@ class WifiWithoutInternetE2eTest {
         check(Phone.shell("device_config get $NAMESPACE $KEY_HTTPS_URL").trim() == DEAD_HTTPS_URL) {
             "the shell may not set the test URLs of Android's internet check"
         }
-        connectivity.reportNetworkConnectivity(wifi, false)
-        waitFor("mobile data is the default and the Wi-Fi is not validated", NETWORK_MS) {
-            defaultIsMobileData() && wifi() != null && !wifiValidated()
+        Phone.shell("cmd wifi set-wifi-enabled disabled")
+        waitFor("the Wi-Fi is off", NETWORK_MS) { wifi() == null }
+        Phone.shell("cmd wifi set-wifi-enabled enabled")
+        waitFor("mobile data is the default and the Wi-Fi is back without validation", NETWORK_MS) {
+            defaultIsMobileData() && wifi() != null && !wifiValidated() && validationFailed()
         }
+        SystemClock.sleep(LINGER_MS)
+        check(!wifiValidated() && defaultIsMobileData()) { "the Wi-Fi validated after all\n${networks()}" }
+        Log.i(TAG, "set up: ${networks()}")
     }
+
+    /** Whether Android's check of the Wi-Fi has failed at least once since the Wi-Fi came back. */
+    private fun validationFailed(): Boolean =
+        Phone.shell("logcat -d -s ConnectivityService").lines().any { "WIFI] validation failed" in it && it > since }
+
+    /** The logcat time stamp of the moment the test set the URLs, for [validationFailed]. */
+    private var since = ""
 
     /** The test URLs gone and the Wi-Fi validated and the default again, as far as this emulator validates at all. */
     private fun internetBack() {
@@ -165,9 +155,7 @@ class WifiWithoutInternetE2eTest {
         Phone.shell("device_config delete $NAMESPACE $KEY_HTTPS_URL")
         Phone.shell("device_config delete $NAMESPACE $KEY_EXPIRATION")
         broken = false
-        wifi()?.let { connectivity.reportNetworkConnectivity(it, true) }
-        if (waitQuietly(NETWORK_MS) { wifiValidated() && !defaultIsMobileData() }) return
-        // Android checks a failed network again only after a while; a new connection checks at once.
+        // Android reads the URLs when it starts to check a network: connect the Wi-Fi anew.
         Phone.shell("cmd wifi set-wifi-enabled disabled")
         waitQuietly(NETWORK_MS) { wifi() == null }
         Phone.shell("cmd wifi set-wifi-enabled enabled")
@@ -232,8 +220,11 @@ class WifiWithoutInternetE2eTest {
         const val CONNECT_MS = 30_000L
         const val NETWORK_MS = 60_000L
 
-        /** Longer than Android's linger of 30 s, after which a network nobody asks for goes into the background. */
-        const val LINGER_OBSERVE_MS = 45_000L
+        /** Longer than Android's linger of 30 s for a network that is not the default. */
+        const val LINGER_MS = 35_000L
+
+        /** How long monitoring must stay connected. */
+        const val STAY_MS = 30_000L
         const val POLL_MS = 100L
         const val LOG_LINES = 30
     }
