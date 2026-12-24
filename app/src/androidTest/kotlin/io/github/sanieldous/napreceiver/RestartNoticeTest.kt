@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -661,7 +662,7 @@ class RestartNoticeTest {
         compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
 
     private fun waitUntilGone(tag: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntilNotShown(tag, hasTestTag(tag), 10_000)
     }
 
     /** S4: the switch is on the page "Display" of the settings and is stored. */
@@ -733,8 +734,9 @@ class RestartNoticeTest {
         context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /** Also right after [tap], which pauses the activity for a moment (see [countOnScreen]). */
     private fun waitForTag(tag: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilShown(tag, hasTestTag(tag), 10_000)
     }
 
     /**
