@@ -56,7 +56,7 @@ import kotlin.math.min
  *    size and the size of its layout node with all its modifiers ([LayoutInfo.width]): Material's
  *    `minimumInteractiveComponentSize` enlarges the layout, not the semantics node, and Compose
  *    lets a tap land in that room ("touch bounds"); `SemanticsNode.touchBoundsInRoot` is not public.
- * 4. **A label for TalkBack** on every such node: a content description, a text or an edited value.
+ * 4. **A label for TalkBack** on every such node: a content description, a text, an edited value or a hint text.
  *
  * Every scroll position is put back afterwards.
  */
@@ -441,7 +441,10 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
             val described = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.isNotBlank() }
             val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() }
             val value = node.config.getOrNull(SemanticsProperties.EditableText)?.text?.isNotBlank() == true
-            if (!described && !texts && !value) add("no label", "${describe(node)} can be tapped but has no words for TalkBack")
+            // A field whose label stands above it has its name as hint text (PR 331), which
+            // Android hands to TalkBack as the field's hint, empty or not.
+            val hint = node.config.getOrNull(SemanticsProperties.HintText)?.isNotBlank() == true
+            if (!described && !texts && !value && !hint) add("no label", "${describe(node)} can be tapped but has no words for TalkBack")
         }
     }
 
