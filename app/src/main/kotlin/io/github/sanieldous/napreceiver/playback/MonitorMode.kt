@@ -182,6 +182,16 @@ object MonitorMode {
     var pictureOld: Boolean = false
 
     /**
+     * F8, issue #323: the stream of the session has no picture track at all (sound only, F1), so no
+     * picture can come while it is connected; the home screen says so in place of the picture. Not
+     * for a picture track that is there but switched off on purpose (sound only in the background,
+     * F10b) or whose frames do not come (connecting, F5a). Set by the service from the tracks the
+     * camera described, from the main thread.
+     */
+    @Volatile
+    var noPictureTrack: Boolean = false
+
+    /**
      * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;
      * Settings, Diagnose, Erweitert can switch it off, should it ever do harm with a camera. Not
      * stored: on again with each start of the app. Read at each connect.

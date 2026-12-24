@@ -604,31 +604,43 @@ class HomeLayoutUiTest {
      * F5a, F8, O13: the words in place of the picture stand whole, in one of three forms. With room
      * ("symbol"): the symbol above them and margins of 16 dp. Without room for the symbol ("tight"):
      * no symbol, margins of 8 dp, the words at their size. Where even that is too low ("smaller"):
-     * smaller words, down to [MIN_PLACEHOLDER_SP]. "Bild ist alt" and "Bild hängt", the longest of these words, in every
-     * language on the narrowest phone at font 1.0, 1.3 and 2.0, without an alarm. Read from the layout
+     * smaller words, down to [MIN_PLACEHOLDER_SP]. "Bild ist alt" and "Bild hängt", the longest of these words, and
+     * "Diese Kamera sendet kein Bild" of a camera with sound only (issue #323), in every language on
+     * the narrowest phone at font 1.0, 1.3 and 2.0, without an alarm. Read from the layout
      * that is drawn: its font size and whether its lines stand outside its box. Each of the three
      * forms must turn up, so that both sides of each line are proven.
      */
     @Test
     fun theWordsInPlaceOfThePictureStandWholeInEachOfTheirForms() {
         var words by mutableStateOf(context.resources)
-        var stuck by mutableStateOf(false)
+        var kind by mutableStateOf("old")
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, Locale.ENGLISH)) {
-            connected.copy(stateText = words.getString(R.string.watchdog_connected), pictureOld = true, videoOff = stuck)
+            connected.copy(
+                stateText = words.getString(R.string.watchdog_connected),
+                pictureOld = kind != "none",
+                videoOff = kind == "stuck",
+                noPictureTrack = kind == "none",
+            )
         }
         val forms = mutableMapOf<String, MutableList<String>>()
         val failures = mutableListOf<String>()
         var full: Float? = null
         for (locale in APP_LOCALES) {
             for (font in listOf(1f, 1.3f, 2f)) {
-                for (frozen in listOf(false, true)) {
+                for (form in listOf("old", "stuck", "none")) {
                     compose.runOnIdle {
                         words = resources(locale)
-                        stuck = frozen
+                        kind = form
                     }
                     show(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, font, locale))
-                    val expected = words.getString(if (frozen) R.string.home_picture_stuck else R.string.home_picture_old)
-                    val what = "${locale.toLanguageTag()} font $font ${if (frozen) "stuck" else "old"}"
+                    val expected = words.getString(
+                        when (form) {
+                            "stuck" -> R.string.home_picture_stuck
+                            "none" -> R.string.home_picture_none
+                            else -> R.string.home_picture_old
+                        },
+                    )
+                    val what = "${locale.toLanguageTag()} font $font $form"
                     val node = compose.onNode(hasText(expected) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
                         .fetchSemanticsNode()
                     val text = layout(node)

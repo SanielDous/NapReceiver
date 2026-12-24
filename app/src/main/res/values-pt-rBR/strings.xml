@@ -527,6 +527,7 @@
     <string name="home_no_picture_lost">Sem imagem da câmera</string>
     <string name="home_picture_old">Nenhuma imagem nova da câmera no momento. O som continua.</string>
     <string name="home_picture_stuck">A imagem está congelada. O app continua tentando recuperá-la. O som continua.</string>
+    <string name="home_picture_none">Esta câmera não envia imagem. O som está tocando.</string>
     <string name="home_chip_battery_charging">%1$s, carregando</string>
     <string name="home_chip_battery_not_charging">%1$s, não está carregando</string>
     <string name="start_problem_alarm_volume_fixed_title">O volume do alarme não pode ser aumentado</string>
