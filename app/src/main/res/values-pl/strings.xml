@@ -529,6 +529,7 @@
     <string name="home_no_picture_lost">Brak obrazu z kamery</string>
     <string name="home_picture_old">Obecnie z kamery nie dociera nowy obraz. Dźwięk gra dalej.</string>
     <string name="home_picture_stuck">Obraz się zawiesił. Aplikacja wciąż próbuje go przywrócić. Dźwięk gra dalej.</string>
+    <string name="home_picture_none">Ta kamera nie przesyła obrazu. Dźwięk gra.</string>
     <string name="home_chip_battery_charging">%1$s, ładuje się</string>
     <string name="home_chip_battery_not_charging">%1$s, nie ładuje się</string>
     <string name="start_problem_alarm_volume_fixed_title">Nie można zwiększyć głośności alarmu</string>

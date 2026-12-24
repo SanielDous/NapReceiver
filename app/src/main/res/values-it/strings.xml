@@ -525,6 +525,7 @@
     <string name="home_no_picture_lost">Nessuna immagine dalla telecamera</string>
     <string name="home_picture_old">Al momento non arriva nessuna immagine nuova dalla telecamera. L\'audio continua.</string>
     <string name="home_picture_stuck">L\'immagine è bloccata. L\'app continua a tentare di recuperarla. L\'audio continua.</string>
+    <string name="home_picture_none">Questa telecamera non invia immagini. L\'audio arriva.</string>
     <string name="home_chip_battery_charging">%1$s, in carica</string>
     <string name="home_chip_battery_not_charging">%1$s, non in carica</string>
     <string name="start_problem_alarm_volume_fixed_title">Il volume della sveglia non si può alzare</string>

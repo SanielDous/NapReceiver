@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -33,7 +34,8 @@ import org.junit.runners.Parameterized
  * - Picture and sound: 2K (2560x1440, as `stream1` of the Tapo C110 of section 3) at 15 fps; Full
  *   HD at 25 fps with about 6 Mbit/s; an odd size (718x404) at 10 fps; an upright picture
  *   (360x640) at 30 fps; a small picture at 5 fps with a key frame every 4 s.
- * - Sound without a picture: "Save anyway", and monitoring works without a picture (F1, f3).
+ * - Sound without a picture: "Save anyway", and monitoring works without a picture (F1, f3); the
+ *   place of the picture says that the camera sends none (F8, issue #323).
  * - Picture without sound: no saving, not even unchecked ("Ohne Ton lässt sich die Kamera nicht
  *   speichern", F1); its monitoring is scenario 16 (MonitoringScenariosE2eTest).
  *
@@ -103,18 +105,30 @@ class CameraVarietyE2eTest(private val camera: Kind) {
         val picture = camera.picture
         if (picture == null) {
             assertFalse("${camera.name}: no picture track: $tracks", "video/" in tracks)
-            // The spec names no text for the place of the picture of a camera without one while
-            // connected ("Solange kein Bild kommen kann, steht an seiner Stelle ein ruhiger
-            // Platzhalter", F5): what the screen shows is written down for the report.
-            flow.note("sound only, connected: home_no_picture shown ${flow.count("home_no_picture")} time(s)")
+            // F8, issue #323: while connected, the place of the picture says that this camera sends
+            // none and that its sound plays.
+            assertTrue("${camera.name}: no picture track is told", MonitorMode.noPictureTrack)
+            flow.waitForNoPictureWords(1)
+            assertSaysNoPicture()
         } else {
             assertTrue("${camera.name}: the camera's picture plays: $tracks", "video/avc selected=true" in tracks)
             flow.waitForPictureOnScreen()
             assertPicture(picture)
+            assertFalse("${camera.name}: a picture track is there", MonitorMode.noPictureTrack)
+            flow.waitForNoPictureWords(0)
         }
         flow.assertStaysConnected(STAY_MS)
+        // Still so after the stay: neither words over a live picture, nor a dark place without them.
+        flow.waitForNoPictureWords(if (picture == null) 1 else 0)
+        if (picture == null) assertSaysNoPicture() else assertFalse("${camera.name}: still a picture track after the stay", MonitorMode.noPictureTrack)
         flow.assertLossRaisesAlarm(VarietyFlow.GRACE_MS)
         flow.note("passed; picture ${camera.picture}, ${relay.videoFrames.get()} frames, ${relay.videoPackets.get()} picture packets")
+    }
+
+    /** F8, issue #323: connected, and the place of the picture says that the camera sends none. */
+    private fun assertSaysNoPicture() {
+        assertEquals("${camera.name}: connected", WatchdogState.CONNECTED, MonitorMode.state)
+        assertEquals("${camera.name}: the place of the picture says that the camera sends none", 1, flow.noPictureWords())
     }
 
     /**

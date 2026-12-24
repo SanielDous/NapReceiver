@@ -147,6 +147,8 @@ class ScreenMatrixTest(private val run: Run) {
         HOME_PICTURE_OLD("home-picture-old"),
         /** F5a, issue #180: and the decoder is off as well ("Bild hängt"). */
         HOME_PICTURE_STUCK("home-picture-stuck"),
+        /** F8, issue #323: connected to a camera that sends sound only ("Diese Kamera sendet kein Bild"). */
+        HOME_PICTURE_NONE("home-picture-none"),
         /**
          * #284: "Do not disturb" would silence the alarm and mutes the camera, and the sound goes
          * to Bluetooth; one way out, the button of the note about the alarm.
@@ -278,6 +280,16 @@ class ScreenMatrixTest(private val run: Run) {
                     quietMinutes = QUIET_MINUTES,
                     pictureOld = true,
                     videoOff = case == Case.HOME_PICTURE_STUCK,
+                ),
+            )
+            Case.HOME_PICTURE_NONE -> Home(
+                MonitorUi(
+                    state = WatchdogState.CONNECTED,
+                    stateText = words.getString(R.string.watchdog_connected),
+                    levelDbfs = LEVEL_DBFS,
+                    battery = BATTERY,
+                    quietMinutes = QUIET_MINUTES,
+                    noPictureTrack = true,
                 ),
             )
             Case.HOME_DEVICE_NOTES -> Home(
@@ -430,12 +442,18 @@ class ScreenMatrixTest(private val run: Run) {
         // F5a: the words in place of the picture, whole. Reached by scrolling: at a large font on a
         // small phone the picture stands below the state and the fold, as it always has (CI run
         // 51502217574: de, phone-small, font 2.0, the words at 448 to 589 dp behind the buttons).
-        Case.HOME_PICTURE_OLD, Case.HOME_PICTURE_STUCK ->
+        Case.HOME_PICTURE_OLD, Case.HOME_PICTURE_STUCK, Case.HOME_PICTURE_NONE ->
             ScreenRules(
                 covers = listOf(HOME_COVER),
                 musts = homeMusts() + Must.text(
                     "the words in place of the picture",
-                    words.getString(if (case == Case.HOME_PICTURE_STUCK) R.string.home_picture_stuck else R.string.home_picture_old),
+                    words.getString(
+                        when (case) {
+                            Case.HOME_PICTURE_STUCK -> R.string.home_picture_stuck
+                            Case.HOME_PICTURE_NONE -> R.string.home_picture_none
+                            else -> R.string.home_picture_old
+                        },
+                    ),
                     Room.REACHABLE,
                 ),
                 moreBelow = HOME_MORE_BELOW,
@@ -749,6 +767,8 @@ class ScreenMatrixTest(private val run: Run) {
             // "Bild ist alt" and "Bild hängt", the longest of these words (review of #332), at twice
             // the font on the small phone, where they get smaller rather than be cut off.
             Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_PICTURE_OLD, Case.HOME_PICTURE_STUCK), subset = true),
+            // Issue #323: the words of a camera with sound only, in the same place.
+            Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_PICTURE_NONE), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.

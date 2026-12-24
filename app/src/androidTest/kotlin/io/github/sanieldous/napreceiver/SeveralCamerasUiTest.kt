@@ -265,6 +265,9 @@ class SeveralCamerasUiTest {
         compose.onNodeWithTag("cameras_row_${grandma.id}").performClick()
         waitForTag("camera_name")
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Bei Opa")
+        // Typing brings up the keyboard, and the page makes room for it while it slides in: a tap
+        // aimed at "Save" a moment before can then hit nothing, and the list never comes back (CI
+        // run 51582524031, API 36). So the tap waits until keyboard and page are at rest.
         compose.tapWhenAtRest("camera_save")
         waitForTag("cameras_screen")
         compose.waitUntil(UI_WAIT_MS) { CameraStore(context).name(grandma.id) == "Bei Opa" }
