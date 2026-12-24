@@ -372,7 +372,7 @@ waiting for the picture) removed it. The output's part stayed about the same.
 | API 36, late | 740 ms; player 359 ms ahead | 680 ms; player 284 ms ahead |
 | API 37.2, late | 680 ms; player 379 ms ahead | 740 ms; player 328 ms ahead |
 
-Both runs: the load right after boot was 10 to 16 on both sides. The bound stays at 2 s, with no
+One boot per Android version on each side so far. The load right after boot was 10 to 16 on both sides. The bound stays at 2 s, with no
 retry; a settle rule for the early probe would be the owner's decision.
 
 Cost: each probe takes about half a minute (the start, 15 s of settling, the hold and the stop),
