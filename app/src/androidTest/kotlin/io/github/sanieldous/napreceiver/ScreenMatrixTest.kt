@@ -712,6 +712,12 @@ class ScreenMatrixTest(private val run: Run) {
             // cut in seven languages at font 1.3 on the small phone.
             Run("de", SMALL_PHONE, 1.3f, listOf(Case.CAMERA_EDIT), subset = true),
             Run("it", SMALL_PHONE, 1.3f, listOf(Case.CAMERA_EDIT), subset = true),
+            // The words in place of the picture, whole (big run 51456837247, block 6): without an
+            // alarm and in a test alarm at twice the font on the small phone, during an alarm on
+            // the phone, and in a test alarm on the store phone.
+            Run("it", SMALL_PHONE, 2f, listOf(Case.HOME_OFF, Case.HOME_TEST_ALARM), subset = true),
+            Run("it", PHONE, 2f, listOf(Case.HOME_ALARM), subset = true),
+            Run("de", STORE_PHONE, 2f, listOf(Case.HOME_TEST_ALARM), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.
