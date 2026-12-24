@@ -216,7 +216,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 
 | Fault | What breaks |
 |---|---|
-| `alarm-silent` | the alarm says it sounds, but its tone never plays |
+| `alarm-silent` | the alarm sound never plays: not at the alarm's start, and not when the tone check starts it again; the alarm itself runs and vibrates |
 | `no-reconnect` | no reconnect attempt after an outage |
 | `no-audio-watchdog` | the watchdog is told every second that sound arrived |
 | `no-wake-lock` | monitoring runs without its partial wake lock (N6) |

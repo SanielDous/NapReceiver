@@ -46,7 +46,8 @@ class AlarmPlayer(private val context: Context) {
             }
             override fun playAgain(tone: Started) {
                 runCatching { tone.ringtone.volume = 1f }
-                runCatching { tone.ringtone.play() }
+                // The counter-proof's silent alarm stays silent here too, not only at its start.
+                if (!Faults.alarmSilent) runCatching { tone.ringtone.play() }
             }
         },
     )

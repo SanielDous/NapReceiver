@@ -10,13 +10,13 @@
 # A fault is caught only when every test named here ran and failed (verdict.py, counter_proof). With
 # a text, the failure must carry it, and a test that fails for another reason (the camera did not
 # come up) catches nothing; without one, any failure counts, and the report says "caught by test
-# name only". The texts are those of the failures in run 51456837247; OutageE2eTest's alarm case
-# passed there with a silent alarm (it checks the state, not the tone), so alarm-silent expects the
-# tests that hear the tone.
+# name only". The texts are those of the failures in run 51456837247. alarm-silent: the alarm sound
+# never plays, neither at the start nor when the tone check starts it again; the tests that hear the
+# tone expect "alarm sound" in their failure (OutageE2eTest's alarm case hears it since PR 335).
 # The text is looked for in the first lines of the failure (junit-summary.py keeps only those), so
 # it must stand in the assertion's message, not in the diagnostic log appended to it. no-grace-period:
 # the short hang became an alarm, so the outage never ended as INTERRUPTED -> CONNECTED.
-alarm-silent         suite                AlarmRepeatE2eTest.anAcknowledgedAlarmSoundsAgainWhileTheCameraStaysAway AlarmPlayerTest.aPlayingToneIsLeftAloneOverSeveralChecks | alarm sound
+alarm-silent         suite                OutageE2eTest.aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt AlarmRepeatE2eTest.anAcknowledgedAlarmSoundsAgainWhileTheCameraStaysAway AlarmPlayerTest.aPlayingToneIsLeftAloneOverSeveralChecks | alarm sound
 no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind
 no-audio-watchdog    suite,soak           OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | State CONNECTED
 no-wake-lock         suite,soak           SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | monitoring runs without its wake lock
