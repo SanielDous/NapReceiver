@@ -17,7 +17,7 @@
 # it must stand in the assertion's message, not in the diagnostic log appended to it. no-grace-period:
 # the short hang became an alarm, so the outage never ended as INTERRUPTED -> CONNECTED.
 alarm-silent         suite                OutageE2eTest.aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt AlarmRepeatE2eTest.anAcknowledgedAlarmSoundsAgainWhileTheCameraStaysAway AlarmPlayerTest.aPlayingToneIsLeftAloneOverSeveralChecks | alarm sound
-no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind
+no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | State ALARM
 no-audio-watchdog    suite,soak           OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | State CONNECTED
 no-wake-lock         suite,soak           SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | monitoring runs without its wake lock
 no-grace-period      suite                OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm | its end is logged
