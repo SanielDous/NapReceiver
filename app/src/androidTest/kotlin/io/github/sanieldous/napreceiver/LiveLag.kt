@@ -43,6 +43,10 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
      * fail for one that is not there; the debug runs keep the strict figure.
      */
     fun measureMs(): Long {
+        if (positionReportedLate) {
+            return checkNotNull(measureTapMedianMs()) { "the level tap does not count the sound of this stream" }
+                .also { Log.i(TAG, "live lag $it ms from the level tap: this image reports its position late (issue #348)") }
+        }
         if (!fromPlayer) {
             return measureControllerMs().also { Log.i(TAG, "live lag $it ms from the controller's estimate: a release build has no probe of the player") }
         }
@@ -50,7 +54,25 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
     }
 
     /** Whether [measureMs] reads the service player's own position: in debug builds, which have the probe. */
-    val fromPlayer: Boolean get() = BuildConfig.DEBUG
+    val fromPlayer: Boolean get() = BuildConfig.DEBUG && !positionReportedLate
+
+    /**
+     * Issue #348: the instrumentation argument `positionReportedLate=true` names an image whose
+     * sound output reports its position late while the sound is on time (e2e/README.md lists them
+     * and why). There [measureMs] reads the sound waiting before the level tap instead of the
+     * position. Off unless the argument says so.
+     */
+    private val positionReportedLate: Boolean =
+        InstrumentationRegistry.getArguments().getString(POSITION_REPORTED_LATE) == "true"
+
+    /** The median of [READINGS] readings of [measureTapMs], or null where the tap does not count. */
+    private fun measureTapMedianMs(): Long? {
+        val readings = (1..READINGS).map {
+            if (it > 1) SystemClock.sleep(GAP_MS)
+            measureTapMs() ?: return null
+        }
+        return readings.sorted()[READINGS / 2]
+    }
 
     private fun measurePlayerMs(): Long {
         check(relay.firstSoundAtMs > 0) { "the relay passed no sound" }
@@ -100,7 +122,7 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
 
     /** All measures, for a log line: "player X ms, controller Y ms, level tap Z ms". */
     fun bothMs(): String =
-        "player ${if (fromPlayer) "${measurePlayerMs()} ms" else "not read (release build)"}, controller ${measureControllerMs()} ms, " +
+        "player ${if (BuildConfig.DEBUG) "${measurePlayerMs()} ms" else "not read (release build)"}, controller ${measureControllerMs()} ms, " +
             "level tap ${measureTapMs() ?: "not counted"} ms"
 
     override fun close() {
@@ -120,5 +142,6 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         private const val GAP_MS = 200L
         private const val CONTROLLER_S = 10L
         private const val TAG = "LiveLag"
+        private const val POSITION_REPORTED_LATE = "positionReportedLate"
     }
 }

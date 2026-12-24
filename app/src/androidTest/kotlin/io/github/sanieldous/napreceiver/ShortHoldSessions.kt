@@ -167,7 +167,7 @@ abstract class ShortHoldSessions {
      */
     protected fun heldMs(): Long = LiveLag(relay()).use { lag ->
         lag.measureMs().also {
-            val source = if (lag.fromPlayer) "player" else "controller (release build, no probe)"
+            val source = if (lag.fromPlayer) "player" else "level tap or controller (see the LiveLag line)"
             Log.i(TAG, "held before a hold: $source $it ms, controller ${lag.measureControllerMs()} ms")
         }
     }

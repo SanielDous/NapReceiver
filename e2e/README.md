@@ -121,6 +121,21 @@ action's default options without `-noaudio` and `-no-window`.
   an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
   packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
 
+## Images that report their position late (issue #348, not in use yet)
+
+The lag the tests assert (`LiveLag`, N3: at most 2 s behind the camera) is read from the player's
+position. On some images the sound output reports that position late while the sound is on time.
+With the instrumentation argument `positionReportedLate=true`, `LiveLag` reads the sound that waits
+before the level tap instead, which is what the app catches up (N3, "nur Ton, der vor der Ausgabe
+wartet"). The argument is off by default. Whether and where the big run sets it is the owner's
+question in issue #348.
+
+| Image | Why |
+|---|---|
+| API 33 | Ear measurement, run 51579623294: the real delay to the speaker stays flat (a plain AudioTrack burst 680 to 760 ms; relay to speaker in the app 740 to 920 ms, uptime 195 to 1953 s), while the output's timestamp falls behind its writes by 88 to 862 ms (0.41 ms per second of uptime, about 88 ms again after each boot) and the lag by the position grows from 706 to 1250 ms, late in the run more than the whole real delay. |
+
+API 35, 36 and 37.2 keep the bound by the position.
+
 ## Screens: sizes, fonts, languages
 
 `ScreenMatrixTest` (issue #264) shows every screen of the app with made-up states (no camera, no
