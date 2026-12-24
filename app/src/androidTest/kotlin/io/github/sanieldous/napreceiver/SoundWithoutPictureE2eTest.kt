@@ -108,6 +108,8 @@ class SoundWithoutPictureE2eTest {
         SessionTimes.assertPlayedSoonAfterSound(log, "start")
         assertFalse("no picture yet: $log", FIRST_FRAME_ON_SCREEN in log)
         assertTrue("the home screen says that there is no picture yet", MonitorMode.pictureAwaited)
+        // F8, issue #323: the camera describes a picture track, so it is not told as one without.
+        assertFalse("a picture track is described", MonitorMode.noPictureTrack)
         assertTrue("the relay dropped the picture", relay().droppedVideoPackets.get() > 0)
         assertEquals("and passed none of it", 0, relay().videoPackets.get())
 
