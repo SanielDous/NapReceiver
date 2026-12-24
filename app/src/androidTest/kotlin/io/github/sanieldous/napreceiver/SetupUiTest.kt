@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
@@ -481,6 +482,23 @@ class SetupUiTest {
             compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
             waitForTag("settings_test_alarm_note")
             waitForTagText("settings_test_alarm_tone_note", context.getString(R.string.test_alarm_tone_never_played))
+
+            // Issue #326: the line stays as long as the note on the end, and the end of the next
+            // test alarm takes its place: one whose tone plays leaves no line.
+            compose.waitForIdle()
+            assertTrue(compose.onAllNodesWithTag("settings_test_alarm_tone_note").fetchSemanticsNodes().isNotEmpty())
+            AlarmPlayer.failingTonesForTests = 0
+            val endsBefore = checkNotNull(MonitorMode.testAlarmEnded).number
+            compose.onNodeWithTag("settings_test_alarm_start").performScrollTo().performClick()
+            waitForTag("settings_test_alarm_sounding")
+            assertTrue("the tone of the second test plays", !MonitorMode.alarmToneMissing)
+            compose.onNodeWithTag("settings_test_alarm_acknowledge").performScrollTo().performClick()
+            compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
+            val ended = checkNotNull(MonitorMode.testAlarmEnded)
+            assertTrue("a new end", ended.number > endsBefore)
+            assertEquals(TestAlarm.ToneAtEnd.PLAYING, ended.tone)
+            waitForTag("settings_test_alarm_note")
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings_test_alarm_tone_note").fetchSemanticsNodes().isEmpty() }
         }
     }
 

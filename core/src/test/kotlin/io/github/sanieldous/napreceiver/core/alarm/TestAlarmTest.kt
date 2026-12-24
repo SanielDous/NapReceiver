@@ -43,6 +43,18 @@ class TestAlarmTest {
     }
 
     @Test
+    fun `a mode that silences alarms is named before the volume it sets to zero, and also while the check saw the tone play`() {
+        assertEquals(
+            TestAlarm.ToneAtEnd.SILENCED_BY_MODE,
+            TestAlarm.toneAtEnd(missing = true, playedOnce = false, volumeZero = true, silencedByMode = true),
+        )
+        assertEquals(
+            TestAlarm.ToneAtEnd.SILENCED_BY_MODE,
+            TestAlarm.toneAtEnd(missing = false, playedOnce = true, volumeZero = false, silencedByMode = true),
+        )
+    }
+
+    @Test
     fun `at an alarm volume of zero the volume is named, played before or not`() {
         assertEquals(TestAlarm.ToneAtEnd.VOLUME_OFF, TestAlarm.toneAtEnd(missing = true, playedOnce = false, volumeZero = true))
         assertEquals(TestAlarm.ToneAtEnd.VOLUME_OFF, TestAlarm.toneAtEnd(missing = true, playedOnce = true, volumeZero = true))

@@ -7,6 +7,8 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -36,13 +38,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * F23, review of PR #281 (S3, owner question 1): the sentence that the alarm tone does not play
+ * F23, issue #326 (owner decision of 24.12.2026): the sentence that the alarm tone is not heard
  * stands not only on the alarm screen. The home screen says it during an alarm and the test alarm,
- * and the alarm notification carries it as a line, written in when the tone goes missing and
- * taken out when it plays again. The tone is made to fail through the debug seam
- * [AlarmPlayer.failingTonesForTests]; "plays" is the app's own check, as in [AlarmToneE2eTest].
- * The phone is in use and the app in front, so Android shows the notification at the top and the
- * home screen stays (AlarmScreenE2eTest).
+ * and the alarm notification carries it as a line, written in when the tone goes missing and taken
+ * out when it plays again, each time without alerting again. The tone is made to fail through the
+ * debug seam [AlarmPlayer.failingTonesForTests], as in [AlarmToneE2eTest] (PR #281); a mode that
+ * silences alarms is switched on with Android's own command, as in [DeviceNotesE2eTest]. "Plays"
+ * is the app's own check. The phone is in use and the app in front, so Android shows the
+ * notification at the top and the home screen stays (AlarmScreenE2eTest), except where a test
+ * locks the phone itself.
  */
 @RunWith(AndroidJUnit4::class)
 class AlarmToneMissingE2eTest {
@@ -57,6 +61,12 @@ class AlarmToneMissingE2eTest {
     private var scenario: ActivityScenario<MainActivity>? = null
     private var alarmVolumeBefore = -1
 
+    /** Set when the test allowed the full screen intent itself; taken back at the end. */
+    private var fullScreenAllowedByTest = false
+
+    /** Set when the test switched the lock screen on (without a PIN); switched off again at the end. */
+    private var lockScreenOnByTest = false
+
     @get:Rule
     val compose = createEmptyComposeRule()
 
@@ -68,6 +78,7 @@ class AlarmToneMissingE2eTest {
         if (Build.VERSION.SDK_INT >= ANDROID_17) {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
         AlarmPlayer.failingTonesForTests = 0
         // The sentence for a tone that is missing for another reason than an alarm volume of zero.
         alarmVolumeBefore = audio.getStreamVolume(AudioManager.STREAM_ALARM)
@@ -87,19 +98,27 @@ class AlarmToneMissingE2eTest {
     @After
     fun tearDown() {
         try {
-            AlarmPlayer.failingTonesForTests = 0
-            if (MonitorMode.testAlarmSounding) context.startService(MonitorService.acknowledgeTestIntent(context))
-            Cleanup.stopMonitoring(context)
+            // Whatever happened: "Do not disturb" off, so that no other test runs under it.
+            shell("cmd notification set_dnd off")
+            Phone.screenOnAndUnlocked()
         } finally {
+            if (lockScreenOnByTest) Phone.shell("locksettings set-disabled true")
             try {
-                relay?.close()
-                Phone.finishAll(AlarmActivity::class.java)
-                scenario?.close()
+                AlarmPlayer.failingTonesForTests = 0
+                if (MonitorMode.testAlarmSounding) context.startService(MonitorService.acknowledgeTestIntent(context))
+                Cleanup.stopMonitoring(context)
             } finally {
-                Cleanup.clearStores(context)
-                notifications.cancelAll()
-                MonitorMode.notice = ""
-                if (alarmVolumeBefore >= 0) audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolumeBefore, 0)
+                try {
+                    relay?.close()
+                    Phone.finishAll(AlarmActivity::class.java)
+                    scenario?.close()
+                    if (fullScreenAllowedByTest) Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP default")
+                } finally {
+                    Cleanup.clearStores(context)
+                    notifications.cancelAll()
+                    MonitorMode.notice = ""
+                    if (alarmVolumeBefore >= 0) audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmVolumeBefore, 0)
+                }
             }
         }
         Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
@@ -108,14 +127,19 @@ class AlarmToneMissingE2eTest {
 
     /**
      * The alarm of a real outage cannot start its tone. The home screen says so on the card of the
-     * alarm, and the alarm notification has the sentence as a line. Once the tone plays, the line
-     * leaves both, while the notification of the alarm stays.
+     * alarm, and the alarm notification has the sentence as a line. Then the phone is locked and
+     * dark, as at night after a look at the alarm. Once the tone plays after all, the line leaves
+     * the notification, while the notification of the alarm stays: the rewrite may alert only once
+     * (Android's flag for it is set), and it neither turns the screen on nor opens the alarm screen
+     * again, though the full screen intent is allowed. Unlocked, the home screen has lost the line.
      *
      * Fails on main: the home screen has no such line ("home_alarm_tone_missing" never appears),
      * and the notification's text is the cause alone.
      */
     @Test
-    fun aRealAlarmWithoutItsToneSaysSoOnTheHomeScreenAndInTheNotification() {
+    fun aRealAlarmWithoutItsToneSaysSoAndTheLineGoesSilentlyWhenTheTonePlays() {
+        allowFullScreen()
+        useLockScreen()
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         Phone.waitFor("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         AlarmPlayer.failingTonesForTests = MANY_FAILURES
@@ -132,6 +156,12 @@ class AlarmToneMissingE2eTest {
             alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
         }
 
+        // Night again: no alarm screen, the screen dark and locked.
+        Phone.finishAll(AlarmActivity::class.java)
+        Phone.screenOff()
+        Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
+        assertTrue("no alarm screen while dark", Phone.resumed<AlarmActivity>() == null)
+
         // The tone may play from now on: the next start plays it, at the latest after the minute.
         AlarmPlayer.failingTonesForTests = 0
         Phone.waitFor("the tone plays again", AlarmToneCheck.SLOW_ATTEMPT_MS + RESTART_MARGIN_MS) { !MonitorMode.alarmToneMissing }
@@ -139,16 +169,26 @@ class AlarmToneMissingE2eTest {
         Phone.waitFor("the line leaves the alarm notification: ${alarmTexts()}", UI_MS) {
             alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
         }
-        compose.waitUntil(UI_MS) { homeLine() == null }
+        assertTrue("the rewritten notification may alert only once", onlyAlertsOnce())
+        // A rewrite that alerted again would turn the screen on and open the alarm screen at once.
+        val quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
+        while (SystemClock.elapsedRealtime() < quietUntil) {
+            assertFalse("the rewrite turned the screen on", Phone.interactive())
+            assertTrue("the rewrite opened the alarm screen again", Phone.resumed<AlarmActivity>() == null)
+            SystemClock.sleep(POLL_MS)
+        }
 
+        Phone.screenOnAndUnlocked()
+        compose.waitUntil(UI_MS) { homeLine() == null }
         context.startService(MonitorService.acknowledgeIntent(context))
         Phone.waitFor("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+        Phone.waitFor("the alarm notification is gone", UI_MS) { alarmNotification() == null }
     }
 
     /**
      * O12: a test alarm whose tone cannot start. Its notification is posted before the tone starts
-     * and gets the line written in afterwards; the home screen says it as well. Acknowledged while
-     * no check ever saw the tone play, its end says that it only vibrated.
+     * and gets the line written in afterwards, without alerting again; the home screen says it as
+     * well. Acknowledged while no check ever saw the tone play, its end says that it only vibrated.
      *
      * Fails on main: neither the home screen nor the notification says it, and the end of the test
      * carries nothing about the tone.
@@ -170,6 +210,7 @@ class AlarmToneMissingE2eTest {
             "the notification is the test's own: ${alarmTexts()}",
             alarmTexts().all { context.getString(R.string.test_alarm_text) in it },
         )
+        assertTrue("the line was written in without alerting again", onlyAlertsOnce())
 
         context.startService(MonitorService.acknowledgeTestIntent(context))
         Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
@@ -180,6 +221,67 @@ class AlarmToneMissingE2eTest {
         Phone.waitFor("the notification of the test is gone", UI_MS) { alarmNotification() == null }
         compose.waitUntil(UI_MS) { homeLine() == null }
         assertFalse(MonitorMode.alarmToneMissing)
+    }
+
+    /**
+     * F23: the tone of a test alarm fails at its start and at the first quick new starts, and the
+     * last quick one plays. The line stands on the home screen and in the notification while the
+     * tone is missing and goes from both once the check sees it play, while the test still
+     * sounds. Acknowledged then, the end says nothing about the tone: it played at the end.
+     */
+    @Test
+    fun theLineGoesWhenTheToneOfATestAlarmPlaysAfterAll() {
+        // The start and all quick new starts but the last fail; that one plays.
+        AlarmPlayer.failingTonesForTests = AlarmToneCheck.QUICK_ATTEMPTS
+        val endsBefore = MonitorMode.testAlarmEnded?.number ?: 0
+        context.startService(MonitorService.testAlarmIntent(context))
+        Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
+        val sentence = context.getString(R.string.alarm_tone_missing)
+        // Missing from the failed start until the check after the last quick start, about 8 s.
+        compose.waitUntil(UI_MS) { homeLine() == sentence }
+
+        Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
+        assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
+        compose.waitUntil(UI_MS) { homeLine() == null }
+        Phone.waitFor("the line leaves the notification: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
+        }
+        assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
+
+        context.startService(MonitorService.acknowledgeTestIntent(context))
+        Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
+        val ended = checkNotNull(MonitorMode.testAlarmEnded)
+        assertTrue("a new end", ended.number > endsBefore)
+        assertEquals("the tone played at the end", TestAlarm.ToneAtEnd.PLAYING, ended.tone)
+    }
+
+    /**
+     * Review of PR #284, S1, for the new places: a test alarm under total silence, which silences
+     * alarms. Android starts no tone and drops the vibration. The home screen and the notification
+     * name the mode with the sentence of the alarm screen, not "the alarm volume is off, the phone
+     * vibrates"; the end of the test says that it neither rang nor vibrated.
+     */
+    @Test
+    fun aTestAlarmUnderAModeThatSilencesAlarmsNamesTheModeEverywhere() {
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        val endsBefore = MonitorMode.testAlarmEnded?.number ?: 0
+        context.startService(MonitorService.testAlarmIntent(context))
+        Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
+        val sentence = context.getString(R.string.alarm_tone_missing_dnd)
+
+        compose.waitUntil(UI_MS) { homeLine() == sentence }
+        Phone.waitFor("the notification of the test names the mode: ${alarmTexts()}", UI_MS) {
+            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
+        }
+        val volumeZero = context.getString(R.string.alarm_tone_missing_volume_zero)
+        assertTrue("no word of the alarm volume: ${alarmTexts()}", alarmTexts().none { volumeZero in it })
+
+        context.startService(MonitorService.acknowledgeTestIntent(context))
+        Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
+        val ended = checkNotNull(MonitorMode.testAlarmEnded)
+        assertTrue("a new end", ended.number > endsBefore)
+        assertEquals(TestAlarm.ToneAtEnd.SILENCED_BY_MODE, ended.tone)
+        compose.waitUntil(UI_MS) { homeLine() == null }
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
@@ -201,20 +303,64 @@ class AlarmToneMissingE2eTest {
         return listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT).map { extras.getCharSequence(it)?.toString().orEmpty() }
     }
 
+    /** The alarm notification as it stands now carries Android's flag to alert only once. */
+    private fun onlyAlertsOnce(): Boolean =
+        alarmNotification()?.let { (it.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 } ?: false
+
+    /**
+     * Android 14 and newer let only some apps use the full screen intent; an app installed by adb
+     * usually may. Where it may not, the test allows it and takes that back at the end.
+     */
+    private fun allowFullScreen() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()) return
+        Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP allow")
+        fullScreenAllowedByTest = true
+        Phone.waitFor("the full screen intent is allowed", UI_MS) { notifications.canUseFullScreenIntent() }
+    }
+
+    /**
+     * The pipeline's emulator has the lock screen switched off (`locksettings get-disabled`); the
+     * test switches it on, without a PIN, and off again at the end.
+     */
+    private fun useLockScreen() {
+        if (Phone.shell("locksettings get-disabled").trim() != "true") return
+        Phone.shell("locksettings set-disabled false")
+        lockScreenOnByTest = true
+    }
+
+    /** Switches "Do not disturb" with Android's own command and waits until the phone says so. */
+    private fun setDnd(mode: String, filter: Int) {
+        shell("cmd notification set_dnd $mode")
+        Phone.waitFor("do not disturb is $mode", UI_MS) { notifications.currentInterruptionFilter == filter }
+    }
+
+    private fun shell(command: String) {
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+    }
+
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
 
         /** T3: the shortest detection time and grace period the settings allow. */
         val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
         const val CONNECT_MS = 30_000L
         const val ALARM_MS = 45_000L
         const val UI_MS = 10_000L
+        const val LOCK_MS = 5_000L
+        const val POLL_MS = 100L
+
+        /** How long after the rewrite the phone must stay dark and without the alarm screen. */
+        const val QUIET_MS = 3_000L
 
         /** The slow new start comes at the first check after the minute: up to one interval later. */
         const val RESTART_MARGIN_MS = AlarmToneCheck.INTERVAL_MS + 10_000L
+
+        /** The last quick new start, its check, and room for a slow runner. */
+        const val QUICK_PLAY_MS = (AlarmToneCheck.QUICK_ATTEMPTS + 1) * AlarmToneCheck.CONFIRM_MS + 10_000L
 
         /** More failing starts than a test can use up. */
         const val MANY_FAILURES = 100

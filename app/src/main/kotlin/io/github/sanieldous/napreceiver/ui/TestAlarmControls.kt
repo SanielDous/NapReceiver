@@ -161,4 +161,5 @@ internal fun toneEndText(tone: TestAlarm.ToneAtEnd): Int? = when (tone) {
     TestAlarm.ToneAtEnd.NEVER_PLAYED -> R.string.test_alarm_tone_never_played
     TestAlarm.ToneAtEnd.STOPPED_PLAYING -> R.string.test_alarm_tone_stopped
     TestAlarm.ToneAtEnd.VOLUME_OFF -> R.string.test_alarm_tone_volume_zero
+    TestAlarm.ToneAtEnd.SILENCED_BY_MODE -> R.string.test_alarm_tone_silenced_by_mode
 }

@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.device.DeviceChecks
@@ -68,6 +69,7 @@ import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.NapColors
+import io.github.sanieldous.napreceiver.ui.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.longestWordWidth
 import kotlinx.coroutines.delay
 
@@ -277,15 +279,10 @@ internal fun AlarmScreen(
                             .testTag("alarm_title"),
                     )
                     Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                    if (toneMissing || dnd) {
+                    // Issue #326: one choice of the sentence for every place that says it.
+                    AlarmToneNote.of(toneMissing = toneMissing, volumeZero = volumeZero, silencedByMode = dnd)?.let { note ->
                         Text(
-                            text = stringResource(
-                                when {
-                                    dnd -> R.string.alarm_tone_missing_dnd
-                                    volumeZero -> R.string.alarm_tone_missing_volume_zero
-                                    else -> R.string.alarm_tone_missing
-                                },
-                            ),
+                            text = stringResource(alarmToneNoteText(note)),
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag(if (toneMissing) "alarm_tone_missing" else "alarm_dnd"),

@@ -555,6 +555,7 @@
     <string name="test_alarm_tone_never_played">La alarma de prueba solo vibró: no se pudo reproducir el sonido de alarma.</string>
     <string name="test_alarm_tone_stopped">Al final de la alarma de prueba, el sonido de alarma ya no sonaba. En su lugar, el teléfono vibró.</string>
     <string name="test_alarm_tone_volume_zero">El sonido de la alarma de prueba no sonó porque el volumen de alarma está desactivado. El teléfono vibró.</string>
+    <string name="test_alarm_tone_silenced_by_mode">La alarma de prueba no sonó ni vibró: un modo como «No molestar» está silenciando las alarmas.</string>
     <string name="start_problem_alarm_channel_title">La pantalla de alarma no puede aparecer</string>
     <string name="start_problem_alarm_channel_text">En los ajustes de Android, las notificaciones de la alarma están desactivadas o silenciadas. La alarma suena igualmente, pero la pantalla de alarma no aparece.</string>
     <string name="start_problem_notice_channels_title">Hay notificaciones importantes desactivadas</string>

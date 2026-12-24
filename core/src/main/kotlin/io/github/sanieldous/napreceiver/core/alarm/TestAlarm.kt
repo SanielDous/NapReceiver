@@ -69,14 +69,23 @@ public object TestAlarm {
 
         /** The tone did not play when the test ended, and the alarm volume of the phone is at zero. */
         VOLUME_OFF,
+
+        /**
+         * A mode such as "Do not disturb" silenced alarms when the test ended: neither its tone nor
+         * its vibration came through (review of PR #284, S1). Nothing is said about a vibration.
+         */
+        SILENCED_BY_MODE,
     }
 
     /**
      * How to say the tone of a test alarm that ends now. [missing]: the tone does not play now, as
      * the check of the alarm tone (F23) last found. [playedOnce]: a check saw it play during this
      * test. [volumeZero]: the alarm volume of the phone is at zero now, which is the reason then.
+     * [silencedByMode]: a mode such as "Do not disturb" silences alarms now; it comes first, as on
+     * the alarm screen ([AlarmToneNote]), since Android reports the alarm volume as zero under it.
      */
-    public fun toneAtEnd(missing: Boolean, playedOnce: Boolean, volumeZero: Boolean): ToneAtEnd = when {
+    public fun toneAtEnd(missing: Boolean, playedOnce: Boolean, volumeZero: Boolean, silencedByMode: Boolean = false): ToneAtEnd = when {
+        silencedByMode -> ToneAtEnd.SILENCED_BY_MODE
         !missing -> ToneAtEnd.PLAYING
         volumeZero -> ToneAtEnd.VOLUME_OFF
         playedOnce -> ToneAtEnd.STOPPED_PLAYING
