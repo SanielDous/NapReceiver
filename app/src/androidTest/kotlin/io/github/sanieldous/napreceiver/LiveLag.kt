@@ -29,10 +29,26 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
     }
 
     /**
-     * The median of [READINGS] readings [GAP_MS] apart, in ms: the controller's position is an
-     * estimate between the session's updates.
+     * The median of [READINGS] readings [GAP_MS] apart, in ms, from the service player's own
+     * position ([PlayerProbe], debug builds). Not the controller's: a MediaController extrapolates
+     * the position between the session's updates (about 3 s apart) at the nominal speed, so on an
+     * output that runs slow it reads too little lag until the next update (review of #304, big run
+     * 51523643807). Fails without a player.
      */
     fun measureMs(): Long {
+        check(relay.firstSoundAtMs > 0) { "the relay passed no sound" }
+        val readings = (1..READINGS).map {
+            if (it > 1) SystemClock.sleep(GAP_MS)
+            val position = AtomicReference<Long?>()
+            instrumentation.runOnMainSync { position.set(PlayerProbe.positionMs()) }
+            val at = checkNotNull(position.get()) { "the service has no player to read the position of" }
+            SystemClock.elapsedRealtime() - relay.firstSoundAtMs - at
+        }
+        return readings.sorted()[READINGS / 2]
+    }
+
+    /** The same median from the controller's estimate of the position, for the log beside [measureMs]. */
+    fun measureControllerMs(): Long {
         check(relay.firstSoundAtMs > 0) { "the relay passed no sound" }
         val readings = (1..READINGS).map {
             if (it > 1) SystemClock.sleep(GAP_MS)
@@ -50,28 +66,8 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         return buffered.get()
     }
 
-    /**
-     * The probe (test/real-position-probe): the same median, read from the service player's own
-     * position ([PlayerProbe], debug builds) instead of the controller's estimate; null without a
-     * player. Logged beside [measureMs], asserted nowhere yet.
-     */
-    fun measureRealMs(): Long? {
-        check(relay.firstSoundAtMs > 0) { "the relay passed no sound" }
-        val readings = (1..READINGS).mapNotNull {
-            if (it > 1) SystemClock.sleep(GAP_MS)
-            val position = AtomicReference<Long?>()
-            instrumentation.runOnMainSync { position.set(PlayerProbe.positionMs()) }
-            position.get()?.let { at -> SystemClock.elapsedRealtime() - relay.firstSoundAtMs - at }
-        }
-        return readings.sorted().getOrNull(readings.size / 2)
-    }
-
-    /** Both measures, for a log line: "controller X ms, player Y ms". */
-    fun bothMs(): String {
-        val controller = measureMs()
-        return "controller $controller ms, player ${measureRealMs() ?: "none"} ms"
-    }
-
+    /** Both measures, for a log line: "player X ms, controller Y ms". */
+    fun bothMs(): String = "player ${measureMs()} ms, controller ${measureControllerMs()} ms"
     override fun close() {
         instrumentation.runOnMainSync { controller.release() }
     }
@@ -83,7 +79,7 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
     }
 
     companion object {
-        /** N3: the most the sound may lag behind the camera; asserted after the return with #309. */
+        /** N3: the most the sound may lag behind the camera; asserted after the picture's return (#309). */
         const val MOST_MS = 2_000L
         private const val READINGS = 5
         private const val GAP_MS = 200L

@@ -160,9 +160,9 @@ abstract class ShortHoldSessions {
     /** The session plays and has played for a while, as the session of the soak had. */
     protected fun settle() = SystemClock.sleep(SETTLE_MS)
 
-    /** What the player holds of the sound that arrived and is not played yet, in ms ([LiveLag]). */
+    /** What the player holds of the sound that arrived and is not played yet, in ms ([LiveLag], from the player's own position). */
     protected fun heldMs(): Long = LiveLag(relay()).use { lag ->
-        lag.measureMs().also { Log.i(TAG, "probe: held before a hold: controller $it ms, player ${lag.measureRealMs() ?: "none"} ms") }
+        lag.measureMs().also { Log.i(TAG, "held before a hold: player $it ms, controller ${lag.measureControllerMs()} ms") }
     }
 
     /** One hold of [lastsMs] in a session that plays, followed by a watch of more than the detection time. */
