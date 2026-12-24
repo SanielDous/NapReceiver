@@ -457,4 +457,146 @@ class LagControlTest {
         }
         assertTrue(reconnected)
     }
+
+    /**
+     * An output that runs slow: the player's position advances [growthMsPerS] ms a second less
+     * than the speed it is set to, while G.711 packets of 20 ms arrive on time (the API 33 image,
+     * big runs 51523643807 and 51545808032: the lag grows by up to about 90 ms/s with the player
+     * ready and no wait). Each session starts with 250 ms of normal buffer; a reconnect is a new
+     * session 1 s later. The clock runs on across sessions, the [LagControl] is the run's.
+     */
+    private class SlowOutput(growthMsPerS: Int) {
+        private val rate = 1.0 - growthMsPerS / 1_000.0
+        var nowMs = 100_000L
+        private var lag = SoundLag()
+        private var mediaMs = 0L
+        private var played = 0.0
+        private var timestamp = 4_294_900_000L
+
+        /** What arrived and is not played yet: the live lag the tests read from the position. */
+        val liveLagMs get() = mediaMs - played.toLong()
+
+        init {
+            newSession()
+        }
+
+        fun newSession() {
+            lag = SoundLag()
+            mediaMs = 0
+            played = 0.0
+            nowMs += 1_000
+            repeat(250 / 20) { packet() }
+        }
+
+        private fun packet() {
+            nowMs += 20
+            mediaMs += 20
+            timestamp = (timestamp + 160) and 0xFFFF_FFFFL
+            lag.audioPacket(nowMs, timestamp, 8_000)
+        }
+
+        /** A second of packets, played at [speed] on the slow output. */
+        fun second(speed: Float) = repeat(50) {
+            packet()
+            played = minOf(mediaMs.toDouble(), played + 20 * speed * rate)
+        }
+
+        fun measure() = checkNotNull(lag.measure(nowMs, 900_000L + played.toLong(), minOf(liveLagMs, 3_000)))
+    }
+
+    /** What a run of [minutes] on a [SlowOutput] did. */
+    private class SlowRun(
+        val catchUpFromS: Long?,
+        val reconnectsAtS: List<Long>,
+        val delayedFromS: Long?,
+        val speedChangesAtS: List<Long>,
+        val mostLagMs: Long,
+        val lastSpeed: Float,
+    )
+
+    private fun slowRun(growthMsPerS: Int, minutes: Int = 60): SlowRun {
+        val out = SlowOutput(growthMsPerS)
+        val control = LagControl()
+        val startMs = out.nowMs
+        var speed = 1f
+        var catchUpFrom: Long? = null
+        var delayedFrom: Long? = null
+        val reconnects = mutableListOf<Long>()
+        val changes = mutableListOf<Long>()
+        var most = 0L
+        repeat(minutes * 60) {
+            out.second(speed)
+            most = maxOf(most, out.liveLagMs)
+            val step = control.update(out.nowMs, out.measure(), standing = true, mayReconnect = true)
+            val atS = (out.nowMs - startMs) / 1_000
+            if (step.speed > 1f && catchUpFrom == null) catchUpFrom = atS
+            if (step.delayed && delayedFrom == null) delayedFrom = atS
+            if (step.speed != speed) changes += atS
+            speed = step.speed
+            if (step.reconnect) {
+                reconnects += atS
+                out.newSession()
+            }
+        }
+        return SlowRun(catchUpFrom, reconnects, delayedFrom, changes, most, speed)
+    }
+
+    /** The speed never changes twice within [MIN_SPEED_CHANGE_S]. */
+    private fun assertCalm(run: SlowRun, case: String) {
+        val tightest = run.speedChangesAtS.zipWithNext { a, b -> b - a }.minOrNull()
+        assertTrue(tightest == null || tightest >= MIN_SPEED_CHANGE_S, "$case: speed changes ${run.speedChangesAtS.take(20)}")
+    }
+
+    /**
+     * Issue #301, review of #309 for the API 33 image: at 1.1x the lag changes by
+     * 1.1 * g - 100 ms/s. At 60 ms/s catching up wins it back, and the speed goes to and fro, at
+     * most about every 17 s; at 90 ms/s it no longer wins anything (-1 ms/s) and stays at 1.1x
+     * with the lag at about 1.5 s; neither reconnects, says the sound is delayed, or lets the lag
+     * pass 2 s. The lag control has no way to raise an alarm (a reconnect is a renewal, F5b).
+     */
+    @Test
+    fun `an output slow by 60 or 90 ms a second is caught up and held under 2 s without a reconnect`() {
+        for (growth in listOf(60, 90)) {
+            val run = slowRun(growth)
+            val case = "$growth ms/s: catching up from ${run.catchUpFromS} s, lag at most ${run.mostLagMs} ms, " +
+                "reconnects ${run.reconnectsAtS}, ${run.speedChangesAtS.size} changes of speed"
+            // Catching up starts once the lag reaches 1.5 s: (1500 - 250) / g seconds.
+            val due = (LagControl.CATCH_UP_FROM_MS - 250) / growth
+            assertTrue(run.catchUpFromS in due..due + 2, case)
+            assertEquals(emptyList(), run.reconnectsAtS, case)
+            assertNull(run.delayedFromS, case)
+            assertTrue(run.mostLagMs < LagControl.BEHIND_MS, case)
+            assertCalm(run, case)
+        }
+        // At 90 ms/s it stays at 1.1x, held at the threshold.
+        val ninety = slowRun(90)
+        assertEquals(LagControl.CATCH_UP_SPEED, ninety.lastSpeed, "${ninety.speedChangesAtS}")
+        assertTrue(ninety.mostLagMs <= LagControl.CATCH_UP_FROM_MS + 100, "${ninety.mostLagMs}")
+    }
+
+    /**
+     * At 110 ms/s even 1.1x loses 21 ms/s: the lag passes 2 s and stays there, so after 60 s the
+     * app reconnects. At most 3 such reconnects in any 30 min; after the third the home screen
+     * says the sound is delayed. No alarm: the lag control only sets the speed, renews the
+     * connection or shows the notice.
+     */
+    @Test
+    fun `an output slow by 110 ms a second reconnects at most three times in 30 min, then says so`() {
+        val run = slowRun(110)
+        val case = "catching up from ${run.catchUpFromS} s, reconnects ${run.reconnectsAtS}, delayed from ${run.delayedFromS} s"
+        assertTrue(checkNotNull(run.catchUpFromS, { case }) <= (LagControl.CATCH_UP_FROM_MS - 250) / 110 + 2, case)
+        val firstHalfHour = run.reconnectsAtS.filter { it < 30 * 60 }
+        assertEquals(LagControl.MAX_RECONNECTS, firstHalfHour.size, case)
+        for (at in run.reconnectsAtS) {
+            assertTrue(run.reconnectsAtS.count { it in at until at + 30 * 60 } <= LagControl.MAX_RECONNECTS, case)
+        }
+        val third = firstHalfHour.last()
+        assertTrue(checkNotNull(run.delayedFromS, { case }) > third, case)
+        assertCalm(run, case)
+    }
+
+    private companion object {
+        /** Catching up switches no more often than this. */
+        const val MIN_SPEED_CHANGE_S = 10L
+    }
 }
