@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
@@ -66,9 +68,17 @@ class ScreenChecksFieldTest {
                         val field: @Composable () -> Unit = {
                             Field(value = WIDE, onChange = {}, label = R.string.field_url, tag = TAG)
                         }
-                        // A parent lower than the half line above the border, which clips it:
-                        // the top of the label is cut, whatever is scrolled.
-                        if (clipped) Box(Modifier.height(CLIPPED_DP.dp).clipToBounds()) { field() } else field()
+                        // A parent lower than the half line above the border, which clips it: the
+                        // field keeps its own height (CI run 51525367956: squeezed to the parent's
+                        // height, it was only a small touch target), and the label is cut whatever
+                        // is scrolled.
+                        if (clipped) {
+                            Box(Modifier.height(CLIPPED_DP.dp).clipToBounds()) {
+                                Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) { field() }
+                            }
+                        } else {
+                            field()
+                        }
                         Spacer(Modifier.height(100.dp))
                     }
                 }
