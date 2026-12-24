@@ -17,7 +17,7 @@ import androidx.media3.common.Player
  * - [positionMs]: the player's position now, for the tests ([LiveLag] and the short holds); main
  *   thread only, as the player wants.
  * - While a player is attached, one logcat line a second (tag [TAG]): elapsed realtime, position,
- *   state, playing, the player's own buffered duration and the sound of the session that passed the
+ *   state, playing, the speed set, the player's own buffered duration and the sound of the session that passed the
  *   level tap (review of #309: where the two differ, the output reports late). Logcat only, not the diagnostic log,
  *   whose ring of details the tests read.
  *
@@ -39,7 +39,7 @@ internal object PlayerProbe {
             Log.i(
                 TAG,
                 "player probe: elapsed ${SystemClock.elapsedRealtime()} ms, position ${held.currentPosition} ms, " +
-                    "state ${held.playbackState}, playing ${held.isPlaying}, buffered ${held.totalBufferedDuration} ms ahead, " +
+                    "state ${held.playbackState}, playing ${held.isPlaying}, speed ${held.playbackParameters.speed}, buffered ${held.totalBufferedDuration} ms ahead, " +
                     "level tap ${tapSoundMs() ?: "not counted"} ms of the session",
             )
             main.postDelayed(this, EVERY_MS)

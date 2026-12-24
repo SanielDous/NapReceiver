@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver
 
 import android.content.ComponentName
 import android.os.SystemClock
+import android.util.Log
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,8 +36,23 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
      * the position between the session's updates (about 3 s apart) at the nominal speed, so on an
      * output that runs slow it reads too little lag until the next update (review of #304, big run
      * 51523643807). Fails without a player.
+     *
+     * A release build has no probe (review of #309: the release block of the big run runs the
+     * short holds). There it is [measureControllerMs], and the log says so. That figure can only
+     * read too little lag, never too much, so an assertion "at most" on it can miss a lag but never
+     * fail for one that is not there; the debug runs keep the strict figure.
      */
     fun measureMs(): Long {
+        if (!fromPlayer) {
+            return measureControllerMs().also { Log.i(TAG, "live lag $it ms from the controller's estimate: a release build has no probe of the player") }
+        }
+        return measurePlayerMs()
+    }
+
+    /** Whether [measureMs] reads the service player's own position: in debug builds, which have the probe. */
+    val fromPlayer: Boolean get() = BuildConfig.DEBUG
+
+    private fun measurePlayerMs(): Long {
         check(relay.firstSoundAtMs > 0) { "the relay passed no sound" }
         val readings = (1..READINGS).map {
             if (it > 1) SystemClock.sleep(GAP_MS)
@@ -83,7 +99,10 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
     }
 
     /** All measures, for a log line: "player X ms, controller Y ms, level tap Z ms". */
-    fun bothMs(): String = "player ${measureMs()} ms, controller ${measureControllerMs()} ms, level tap ${measureTapMs() ?: "not counted"} ms"
+    fun bothMs(): String =
+        "player ${if (fromPlayer) "${measurePlayerMs()} ms" else "not read (release build)"}, controller ${measureControllerMs()} ms, " +
+            "level tap ${measureTapMs() ?: "not counted"} ms"
+
     override fun close() {
         instrumentation.runOnMainSync { controller.release() }
     }
@@ -100,5 +119,6 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         private const val READINGS = 5
         private const val GAP_MS = 200L
         private const val CONTROLLER_S = 10L
+        private const val TAG = "LiveLag"
     }
 }

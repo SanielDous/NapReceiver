@@ -5,11 +5,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.stream.LagControl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
@@ -223,12 +225,119 @@ class SoundLagE2eTest {
         assertFalse("no alarm: $after", "-> ALARM" in after)
     }
 
+    /**
+     * Review of #309: the reconnect for lag on a link too slow for the stream at the default
+     * detection time (5 s) and at the shortest (3 s), with the default grace period. The new
+     * session must bring its sound within the detection time on that very link, and a renewal that
+     * does not ends as an outage. No "Unterbrochen", no alarm; the renewal lines with their times
+     * go to the test output either way.
+     */
+    @Test
+    fun aLagReconnectOnASlowLinkIsNoOutageAtTheDefaultDetectionTime() = slowLinkAt(DEFAULT_DETECTION_S)
+
+    @Test
+    fun aLagReconnectOnASlowLinkIsNoOutageAtTheShortestDetectionTime() = slowLinkAt(SHORTEST_DETECTION_S)
+
+    private fun slowLinkAt(detectionS: Int) {
+        SettingsStore(context).save(AppSettings(detectionTimeSeconds = detectionS))
+        startConnected()
+        val bytesBefore = relay().bytesToApp.get()
+        SystemClock.sleep(RATE_SAMPLE_MS)
+        val rate = (relay().bytesToApp.get() - bytesBefore) * 1_000 / RATE_SAMPLE_MS
+        assertTrue("the camera sends: $rate bytes/s", rate > 0)
+        DiagnosticLog.clear()
+        relay().cameraBytesPerSecond = rate * SLOW_LINK_PERCENT / 100
+        try {
+            // Up to the third reconnect and its end, or an outage, whichever comes first.
+            waitUntil("three reconnects for the lag and their ends", SLOW_LINK_MS) {
+                "-> INTERRUPTED" in DiagnosticLog.text() || DiagnosticLog.text().lines().count { "connection renewed:" in it } >= 3
+            }
+            SystemClock.sleep(AFTER_RENEWAL_MS)
+            val log = DiagnosticLog.text()
+            assertTrue("a reconnect for the lag came (positive control): $log", reconnectsForLag() >= 1)
+            assertFalse("detection $detectionS s: no outage at a reconnect for lag: $log", "-> INTERRUPTED" in log)
+            assertFalse("detection $detectionS s: no alarm: $log", "-> ALARM" in log)
+        } finally {
+            // The figures, also on success: how long each renewal took to its first sound.
+            DiagnosticLog.text().lines()
+                .filter { "reconnecting to the live stream" in it || "connection renewed:" in it || "-> " in it }
+                .forEach { Log.i(TAG, "detection $detectionS s: $it") }
+        }
+    }
+
+    /**
+     * Review of #309, F19a: a real lag far behind, then the camera's sound stops while its picture
+     * goes on, as a camera that sends no sound in silence (L16 here; Opus and others do so). The
+     * reconnect for the lag would fall due 1.5 s into the silence, and its new session would have
+     * no sound to bring: an outage and, after the grace period, an alarm that the app made. It waits
+     * for a tick at which sound arrives, and by then the lag is under 5 s; no reconnect, no outage.
+     */
+    @Test
+    fun aRealLagFollowedBySilenceOfACameraThatSendsNoSoundInSilenceIsNoReconnect() {
+        val url = cameraUrl.substringBeforeLast('/') + "/" + SILENT_FORMAT_PATH
+        relay().soundByDescription = true
+        CameraWake.wake(url)
+        startConnected(url)
+        val connections = relay().openedConnections.get()
+        DiagnosticLog.clear()
+        hold(SILENCE_HOLD_MS)
+        waitUntil("the player catches up", TICKS_MS) { "catching up at 1.1x" in DiagnosticLog.text() }
+        val behindLine = DiagnosticLog.text().lines().first { "catching up at 1.1x" in it }
+        val behindMs = checkNotNull(BEHIND.find(behindLine)).groupValues[1].toLong()
+        // Positive control: far enough behind that the 10 s fall due in the silence.
+        assertTrue("far behind at the start of catching up: $behindLine", behindMs >= SILENCE_BEHIND_MS)
+        SystemClock.sleep(LagControl.FAR_BEHIND_FOR_MS - SILENCE_BEFORE_DUE_MS)
+        val withheld = relay().withheldFrames.get()
+        val bytes = relay().bytesToApp.get()
+        relay().audio = false
+        val silentAt = SystemClock.elapsedRealtime()
+        // Past the 10 s and the detection time that a renewal would have had for its sound.
+        val until = silentAt + SILENCE_BEFORE_DUE_MS + SETTINGS.detectionTimeSeconds * 1_000L + TICKS_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            val log = DiagnosticLog.text()
+            assertFalse("no reconnect into the silence: $log", "reconnecting to the live stream" in log)
+            assertEquals("F19a: data keeps the connection: $log", WatchdogState.CONNECTED, MonitorMode.state)
+            SystemClock.sleep(POLL_MS)
+        }
+        assertTrue("the relay dropped the sound", relay().withheldFrames.get() > withheld)
+        assertTrue("the picture went on", relay().bytesToApp.get() > bytes)
+        relay().audio = true
+        val log = DiagnosticLog.text()
+        assertEquals("no new connection: $log", connections, relay().openedConnections.get())
+        assertFalse("no alarm: $log", "-> ALARM" in log)
+    }
+
+    /**
+     * Review of #309: a reconnect for lag into a camera that dies at that moment. The alarm comes
+     * on time, no later than the detection time and the grace period after the camera went, as for
+     * any outage; the renewal grants no time of its own. Proposed counter-proof: the reconnect for
+     * lag fed to the watchdog as a new start instead of a renewal (a start that never brings sound
+     * ends without an alarm, F22a); this test should then turn red.
+     */
+    @Test
+    fun aLagReconnectIntoACameraThatDiesAlarmsOnTime() {
+        SettingsStore(context).save(DYING_SETTINGS)
+        startConnected()
+        DiagnosticLog.clear()
+        hold(LONG_HOLD_MS)
+        waitUntil("a new connection for the lag", FAR_BEHIND_MS) { "reconnecting to the live stream" in DiagnosticLog.text() }
+        relay().cut()
+        val cutAt = SystemClock.elapsedRealtime()
+        val dueMs = (DYING_SETTINGS.detectionTimeSeconds + DYING_SETTINGS.gracePeriodSeconds) * 1_000L
+        waitUntil("the alarm", dueMs + ALARM_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+        val alarmMs = SystemClock.elapsedRealtime() - cutAt
+        val log = DiagnosticLog.text()
+        Log.i(TAG, "alarm $alarmMs ms after the camera died at a reconnect for lag (due within $dueMs ms)")
+        assertTrue("the outage was seen: $log", "-> INTERRUPTED" in log)
+        waitUntil("the alarm sounds", ALARM_MARGIN_MS) { MonitorMode.alarmSounding }
+    }
+
     private fun relay(): TcpRelay = checkNotNull(relay)
 
     private fun reconnectsForLag(): Int = DiagnosticLog.text().lines().count { "reconnecting to the live stream" in it }
 
-    private fun startConnected() {
-        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+    private fun startConnected(url: String = cameraUrl) {
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(url), ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         // The session's normal buffer, before the test makes it fall behind.
         SystemClock.sleep(SETTLE_MS)
@@ -340,6 +449,35 @@ class SoundLagE2eTest {
         const val NO_FOURTH_MS = 30_000L
         const val SOUND_POLL_MS = 50L
         const val POLL_MS = 100L
+        const val TAG = "SoundLagE2eTest"
+
+        /** Review of #309: the default detection time and the shortest the settings allow. */
+        const val DEFAULT_DETECTION_S = 5
+        const val SHORTEST_DETECTION_S = 3
+
+        /** After the last renewal, so that an outage that follows it is seen too. */
+        const val AFTER_RENEWAL_MS = 8_000L
+
+        /** A camera whose sound is not sent continuously (F19a), on the test camera. */
+        const val SILENT_FORMAT_PATH = "format-l16"
+
+        /** 10 s held: far behind, under the detection time (15 s), so that the hold is no outage. */
+        const val SILENCE_HOLD_MS = 10_000L
+
+        /**
+         * At least this far behind when catching up starts: 8.5 s at 1.1x lower it by some 0.85 s,
+         * and 1.5 s of silence by some 1.65 s, so it is still over 5 s when the 10 s are up.
+         */
+        const val SILENCE_BEHIND_MS = 8_000L
+
+
+        /** The silence begins this long before the reconnect would fall due: more than a tick. */
+        const val SILENCE_BEFORE_DUE_MS = 1_500L
+        val BEHIND = Regex("""the sound is behind \((\d+) ms""")
+
+        /** A hold of 8 s is no outage (15 s), and the shortest grace period, so that the alarm comes soon. */
+        val DYING_SETTINGS = AppSettings(detectionTimeSeconds = 15, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
+        const val ALARM_MARGIN_MS = 3_000L
         const val LOG_LINES = 60
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

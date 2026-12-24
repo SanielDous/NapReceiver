@@ -82,7 +82,8 @@ class SoundLagTest {
     @Test
     fun `a stream that flows has no lag, also across the wrap of the RTP timestamps`() {
         val s = Stream()
-        repeat(120) {
+        // From 120.9 s below 2^32: across the wrap and 59 s beyond it.
+        repeat(180) {
             s.run(1_000)
             val m = s.measure()
             assertEquals(0, m.heldMs)
@@ -646,6 +647,146 @@ class SoundLagTest {
         assertFalse(p.lag.playerRanDry(p.nowMs))
     }
 
+    /** Review of #309 (mutation run): the smaller figure counts also where it is the position's. */
+    @Test
+    fun `held is the position's figure where the tap counts more`() {
+        val s = Stream()
+        repeat(15) {
+            s.run(1_000)
+            s.measure()
+        }
+        // The tap 3 s behind the newest media (sound lost under 1 s inflates it so), the position on time.
+        val media = 15_000L - Stream.PACKET_MS
+        val m = checkNotNull(s.lag.measure(s.nowMs, s.positionMs, null, media - 3_000))
+        assertTrue(m.byTapMs!! in 2_900..3_100, "by the tap: $m")
+        assertTrue(m.heldMs <= 20, "held is the smaller, the position's: $m")
+    }
+
+    /**
+     * Review of #309 (mutation run): a step back of the media clock of 1 s or more is a jump, not a
+     * reordered packet, and it moves the network window with it, so that it adds neither network
+     * lag nor held sound. Media3 moves the position back with it.
+     */
+    @Test
+    fun `a jump back of the media clock of 2 s or 10 s adds no lag`() {
+        for (jumpMs in listOf(2_000L, 10_000L)) {
+            val s = Stream()
+            repeat(10) {
+                s.run(1_000)
+                s.measure()
+            }
+            s.timestamp = (s.timestamp - jumpMs * Stream.CLOCK_HZ / 1_000) and 0xFFFF_FFFFL
+            s.positionMs -= jumpMs
+            // Past the jump: a step back taken for a reordered packet would hold the newest packet
+            // until the media time passed it again, and count the difference as network lag then.
+            repeat(3) { second ->
+                s.run(1_000)
+                val m = s.measure()
+                assertTrue(m.networkMs <= 20, "a jump back of $jumpMs ms is no network lag, ${second + 1} s after: $m")
+                assertTrue(m.heldMs <= 20, "a jump back of $jumpMs ms is no held sound, ${second + 1} s after: $m")
+            }
+        }
+    }
+
+    /** Review of #309 (mutation run): the backstop fires only with all its conditions, and then counts the error. */
+    @Test
+    fun `the backstop needs packets without a gap and little before the tap, and then takes the position's error out`() {
+        fun lateSession(): Stream = Stream().apply {
+            repeat(5) {
+                run(1_000)
+                measure()
+            }
+            // The output now reports its position 2 s late.
+            positionMs -= 2_000
+            run(Stream.PACKET_MS)
+            assertTrue(measure().heldMs in 1_950..2_050, "by the position: ${measure()}")
+        }
+        val dry = lateSession()
+        assertTrue(dry.lag.playerRanDry(dry.nowMs), "all conditions met")
+        dry.run(1_000)
+        assertTrue(dry.measure().heldMs <= 40, "the error is out: ${dry.measure()}")
+
+        val gap = lateSession()
+        gap.stall(400)
+        gap.run(Stream.PACKET_MS)
+        gap.measure()
+        assertFalse(gap.lag.playerRanDry(gap.nowMs), "a gap of 400 ms explains the wait")
+
+        val tap = lateSession()
+        val media = 5_000L
+        checkNotNull(tap.lag.measure(tap.nowMs, tap.positionMs, null, media - 1_000))
+        assertFalse(tap.lag.playerRanDry(tap.nowMs), "1 s waits before the tap")
+    }
+
+    /**
+     * Review of #309: ordinary jitter (up to 150 ms) and a sender that holds 400 ms every 3 s, for
+     * 10 min, with a player that plays on 600 ms behind: never catching up, never a reconnect.
+     */
+    @Test
+    fun `jitter and bursts of the sender neither catch up nor reconnect`() {
+        val lag = SoundLag()
+        val control = LagControl()
+        val random = kotlin.random.Random(7)
+        var nowMs = 0L
+        var timestamp = 1_000L
+        var lastArrivalMs = 0L
+        val pending = ArrayDeque<Pair<Long, Long>>()
+        var catchUps = 0
+        var reconnects = 0
+        var mostTotal = 0L
+        var mostHeld = 0L
+        for (i in 1..10 * 60 * 50) {
+            nowMs += 20
+            timestamp += 160
+            val burst = if (i % 150 < 20) (20 - i % 150) * 20L else 0
+            // In order, as over TCP.
+            lastArrivalMs = maxOf(lastArrivalMs, nowMs + random.nextLong(0, 150) + burst)
+            pending.addLast(lastArrivalMs to timestamp)
+            while (pending.isNotEmpty() && pending.first().first <= nowMs) {
+                val (arrival, stamp) = pending.removeFirst()
+                lag.audioPacket(arrival, stamp, 8_000)
+            }
+            if (i % 50 == 0) {
+                val m = lag.measure(nowMs, 500_000L + nowMs - 600, null, null) ?: continue
+                val step = control.update(nowMs, m, standing = true, mayReconnect = true)
+                if (step.speed > 1f) catchUps++
+                if (step.reconnect) reconnects++
+                if (i > 50 * 30) {
+                    mostTotal = maxOf(mostTotal, m.totalMs)
+                    mostHeld = maxOf(mostHeld, m.heldMs)
+                }
+            }
+        }
+        assertEquals(0, catchUps, "no catching up: held at most $mostHeld ms")
+        assertEquals(0, reconnects, "no reconnect: total at most $mostTotal ms")
+        assertTrue(mostTotal < LagControl.BEHIND_MS, "total at most $mostTotal ms")
+    }
+
+    /**
+     * Review of #309: a real lag of 3 s before the output on an output that also reports its
+     * position 1.3 s late. The real lag is caught up once, the late position is not, and the
+     * player does not run dry for it; without the tap the backstop ends it at the first wait.
+     */
+    @Test
+    fun `a real lag on an output that reports its position late is caught up, and only it`() {
+        val stall = { second: Int -> if (second in 6..8) 0.0 else if (second in 9..11) 2.0 else 1.0 }
+        val p = Packets(lateMs = 1_300)
+        val (catchUps, reconnects, speed) = control(p, 120, stall)
+        assertEquals(1, catchUps.size, "one catching up: $catchUps")
+        assertEquals(emptyList(), reconnects)
+        assertEquals(1f, speed)
+        assertTrue(p.waitingMs <= 600, "the real lag is won back: ${p.waitingMs} ms")
+        assertTrue(p.underruns <= 1, "only the stall ran the player dry: ${p.underruns}")
+
+        val blind = Packets(lateMs = 1_300, tapCounts = false)
+        val (blindCatchUps, blindReconnects, blindSpeed) = control(blind, 120, stall)
+        assertTrue(blindCatchUps.size in 1..2, "no tap: $blindCatchUps")
+        assertEquals(emptyList(), blindReconnects)
+        assertEquals(1f, blindSpeed)
+        assertTrue(blind.waitingMs <= 600, "no tap, the real lag is won back: ${blind.waitingMs} ms")
+        assertTrue(blind.underruns <= 2, "no tap: the stall and at most one dry run: ${blind.underruns}")
+    }
+
     @Test
     fun `a new session starts from scratch`() {
         val s = Stream()
@@ -675,6 +816,53 @@ class LagControlTest {
     fun `sound held by the network is not caught up by playing faster`() {
         val c = LagControl()
         assertEquals(1f, c.update(0, m(200, 4_000), true, true).speed)
+        // Held under the start, total over it: only held sound starts catching up.
+        assertEquals(1f, c.update(1_000, m(800, 4_000), true, true).speed)
+        assertEquals(1f, c.update(2_000, m(1_499, 4_000), true, true).speed)
+    }
+
+    @Test
+    fun `catching up ends at 0,5 s held and not at 0,501 s`() {
+        val c = LagControl()
+        assertEquals(1.1f, c.update(0, m(1_600), true, true).speed)
+        assertEquals(1.1f, c.update(1_000, m(501), true, true).speed)
+        assertEquals(1f, c.update(2_000, m(500), true, true).speed)
+    }
+
+    @Test
+    fun `behind means 2 s or more, for 60 s`() {
+        val under = LagControl()
+        for (t in 0..120) assertFalse(under.update(t * 1_000L, m(0, 1_999), true, true).reconnect, "1999 ms at $t s")
+        val at = LagControl()
+        for (t in 0..59) assertFalse(at.update(t * 1_000L, m(0, 2_000), true, true).reconnect, "2000 ms at $t s")
+        assertTrue(at.update(60_000, m(0, 2_000), true, true).reconnect)
+    }
+
+    @Test
+    fun `far behind means 5 s or more, for 10 s`() {
+        // Under 60 s, so that the rule of 2 s does not come in.
+        val under = LagControl()
+        for (t in 0..58) assertFalse(under.update(t * 1_000L, m(0, 4_999), true, true).reconnect, "4999 ms at $t s")
+        val at = LagControl()
+        for (t in 0..9) assertFalse(at.update(t * 1_000L, m(0, 5_000), true, true).reconnect, "5000 ms at $t s")
+        assertTrue(at.update(10_000, m(0, 5_000), true, true).reconnect)
+    }
+
+    /**
+     * Review of #309: a reconnect that is due waits for a tick at which data and sound arrived,
+     * with its times kept: no session that stalls for a moment, and none of a camera that sends no
+     * sound in silence (F19a), is replaced by one that would have to bring its sound in time.
+     */
+    @Test
+    fun `a due reconnect waits for a tick at which data and sound arrive`() {
+        val c = LagControl()
+        for (t in 0..9) assertFalse(c.update(t * 1_000L, m(6_000), true, true, flowing = true).reconnect)
+        for (t in 10..14) assertFalse(c.update(t * 1_000L, m(6_000), true, true, flowing = false).reconnect, "not flowing at $t s")
+        assertTrue(c.update(15_000, m(6_000), true, true, flowing = true).reconnect)
+        // The time behind went on while nothing flowed: the reconnect does not start a new 10 s.
+        val again = LagControl()
+        for (t in 0..9) again.update(t * 1_000L, m(6_000), true, true, flowing = t < 3)
+        assertTrue(again.update(10_000, m(6_000), true, true, flowing = true).reconnect)
     }
 
     @Test
@@ -762,6 +950,24 @@ class LagControlTest {
             t += 1_000
         }
         assertTrue(reconnected)
+    }
+
+    @Test
+    fun `the notice ends under 1,5 s and not at 1,5 s, and goes when the connection does not stand`() {
+        fun delayedControl(): Pair<LagControl, Long> {
+            val c = LagControl()
+            var t = 0L
+            while (!c.update(t, m(0, 6_000), true, true).delayed) t += 1_000
+            return c to t
+        }
+        val (at, atStart) = delayedControl()
+        for (i in 1..30) assertTrue(at.update(atStart + i * 1_000L, m(0, 1_500), true, true).delayed, "1500 ms at $i s")
+        val (under, underStart) = delayedControl()
+        for (i in 1..10) under.update(underStart + i * 1_000L, m(0, 1_499), true, true)
+        assertFalse(under.update(underStart + 11_000, m(0, 1_499), true, true).delayed)
+        val (gone, goneStart) = delayedControl()
+        assertFalse(gone.update(goneStart + 1_000, null, false, true).delayed)
+        assertFalse(gone.update(goneStart + 2_000, m(0, 6_000), true, false).delayed, "and not back at once")
     }
 
     /**
