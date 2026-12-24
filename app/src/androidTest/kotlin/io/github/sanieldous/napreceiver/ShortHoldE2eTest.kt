@@ -75,12 +75,11 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         // controller's buffered duration reads 0 in this session) and [CONTROL_DRY_MS] more. What
         // one hears of it is its dry part, 400 ms, under the second of N8; what the watchdog sees
         // is its whole length, which [CONTROL_MOST_MS] keeps a second below the detection time
-        // (F19). The hold is not bounded by what the player held at the start: on the API 33 image
-        // the lag grew with the player ready, up to about 90 ms a second (big run 51523643807), so
-        // after the settling the player may hold more than 0.5 s; a cap of 0.95 s would then turn
-        // red on the image, not on the app (review of PR #304, round 3). Should the player hold so
-        // much that even a hold under [CONTROL_MOST_MS] cannot run it dry, that is the lag of N3
-        // (#309's), and the message says so.
+        // (F19). The hold is not bounded by what the player held at the start (review of PR #304,
+        // round 3): a cap of 0.95 s would turn red on an image that reports the position late,
+        // where the measure reads more than the player holds. Should the player hold so much that
+        // even a hold under [CONTROL_MOST_MS] cannot run it dry, that is the lag of N3, and the
+        // message says so.
         // Asserted is the app's own line that the sound output ran dry during that hold (Media3's
         // underrun, in the detailed log the settings switch on). A wait of the player is not proof:
         // on the API 33 image the output ran dry in that hold and the player stayed ready, no wait
@@ -90,27 +89,29 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         Log.i(TAG, "held before the controlling hold: $heldMs ms")
         // N3 (review of PR #304, round 4): after the settling, a session that started 250 ms ahead
         // holds about that; more than [HELD_MOST_MS], the bound of the lag right after a start,
-        // is a lag finding. Not on an image whose sound output is known to fall behind real time
-        // (the argument soundOutputFallsBehind, which the big run sets for the images listed in
-        // e2e/README.md, "The emulator's audio path"): there the lag grows with the player ready,
-        // and it is logged only.
-        if (InstrumentationRegistry.getArguments().getString("soundOutputFallsBehind") == "true") {
-            Log.i(TAG, "held before the controlling hold not checked against $HELD_MOST_MS ms: the image's sound output falls behind")
+        // is a lag finding. The measure reads the player's position. On an image that reports the
+        // position late (the argument positionReportedLate, set for the images listed in
+        // e2e/README.md, "The emulator's audio path", issue #348) it reads more than the player
+        // holds, so there it is logged only, and the hold is cut at [CONTROL_MOST_MS]; that it
+        // still ran the sound dry is asserted below all the same.
+        val positionReportedLate = InstrumentationRegistry.getArguments().getString("positionReportedLate") == "true"
+        if (positionReportedLate) {
+            Log.i(TAG, "held before the controlling hold not checked: the image reports the position late")
         } else {
             assertTrue(
                 "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, more than " +
                     "$HELD_MOST_MS ms: a finding on the lag of N3, not on the holds",
                 heldMs <= HELD_MOST_MS,
             )
+            assertTrue(
+                "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, " +
+                    "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms: a finding on the lag of N3, " +
+                    "not on the holds",
+                heldMs + CONTROL_DRY_MS <= CONTROL_MOST_MS,
+            )
         }
-        assertTrue(
-            "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, " +
-                "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms: a finding on the lag of N3 (#309), " +
-                "not on the holds",
-            heldMs + CONTROL_DRY_MS <= CONTROL_MOST_MS,
-        )
         val dryBefore = lastDryLine()
-        val control = hold(0, maxOf(heldMs, 0L) + CONTROL_DRY_MS, "in a session without a picture, the controlling hold")
+        val control = hold(0, minOf(maxOf(heldMs, 0L) + CONTROL_DRY_MS, CONTROL_MOST_MS), "in a session without a picture, the controlling hold")
         val dry = lastDryLine()
         Log.i(TAG, "the controlling hold: ${dry.takeIf { it != dryBefore } ?: "the sound output did not run dry"}")
         assertNoOutage(listOf(control))

@@ -79,22 +79,16 @@ action's default options without `-noaudio` and `-no-window`.
 - The errors sit below Android, in the emulator's sound device (virtio-snd). The app's AudioTrack
   never ran dry; it reports a stall ("device stall time corrected"), and Media3's audio renderer
   is "not ready" for a moment (see "Waits of the player").
-- On the image of API 33 the sound falls behind the camera while the player stays ready, with
-  no wait of the player and no underrun, and nothing catches up: the lag starts at 127 to 323 ms
-  in every session and is larger in later repeats on the same emulator (big run 51523643807,
-  `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`: 238, 1881 and 2737 ms in three
-  repeats; trial 407 on two emulators alike: about 0.2-0.4, 1.4-1.9 and 2.4-2.6 s, then the wait
-  for the returning picture ran out, since the picture is shown in step with the lagging sound).
-  Whether the image's audio path causes it is not shown. That test cannot pass reliably on this
-  image while the app does not catch up. It logs the lag at each of its stations ("live lag at
-  …"), before the picture's return and after it ("live lag: … after the picture came back"), and
-  asserts only the lag right after the first connection (at most 1 s). A green run does not say
-  that the lag is bounded later in a session.
-- Images whose sound output is known to fall behind real time, for which a run passes the
-  instrumentation argument `soundOutputFallsBehind=true`: **API 33** (the bullet above). With it,
-  `ShortHoldE2eTest` logs what the player holds before its controlling hold instead of asserting
-  it against 1 s. This list is the one place for such images; a run that sets the argument for
-  another image adds it here with its reason.
+- Images that report the player's position late, for which a run passes the instrumentation
+  argument `positionReportedLate=true`: **API 33**. By ear the sound reached the speaker flat
+  0.74 to 0.92 s after the camera, while the reported position fell 0.41 ms further behind per
+  second of the emulator's uptime (run 51579623294, issue #348). A lag read from the position is
+  therefore larger in later repeats on the same emulator (big run 51523643807: 238, 1881 and
+  2737 ms in three repeats of `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`;
+  trial 407 alike on two emulators), and the returning picture, shown by that position, comes
+  late by as much; that test cannot pass reliably there. With the argument, `ShortHoldE2eTest`
+  logs what the player holds before its controlling hold instead of asserting it. This list is
+  the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
