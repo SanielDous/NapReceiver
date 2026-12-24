@@ -51,14 +51,17 @@ import org.junit.runner.RunWith
  *   frame. Repeated, so that most tries are with a warm process.
  * - [Way.LATE]: the acknowledge of the notification's button, 500 ms after the resume, on a screen
  *   that is shown (the control).
- * - [Way.CAMERA]: the camera comes back as the screen resumes; F25 silences the alarm.
+ * - [Way.CAMERA]: the way to the camera opens as the screen resumes; the camera comes back some
+ *   seconds later, and F25 silences the alarm.
  *
  * For each try the test records when the alarm was silent, the screen's first draw (and whether it
  * was silent and already finishing then), when the screen was seen finishing (read every few ms on
  * the main thread, so a little late), paused and destroyed. Each try must show: the screen drawn
  * before it was finished; for [Way.EARLY], the alarm silent before that first draw (else the try did
  * not test the case and fails); the screen destroyed within [CLOSE_MS] of the silence, without
- * unlocking; the lock screen still there, the alarm silent, its notification gone. All tries run,
+ * unlocking; the lock screen still there, the alarm silent, its notification gone, and for an
+ * acknowledge the service's own log line of it. "First draw" is the start of the window's first
+ * draw pass on the main thread, not the frame the system counts as shown. All tries run,
  * and a failure lists them all. No compose rule: the screen's loop runs on the real clock.
  *
  * A finish before the first draw fails the try even when the screen then closes: that is the moment
@@ -186,6 +189,8 @@ class AlarmScreenCloseE2eTest {
         Phone.screenOff()
         Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
         watch(moment)
+        // Only this try's lines, so that its acknowledge can be read from the service's log.
+        DiagnosticLog.clear()
 
         relay().cut()
         // The callback may end the alarm as soon as the screen comes: the screen counts as well.
@@ -209,6 +214,12 @@ class AlarmScreenCloseE2eTest {
         }
         if (!Phone.keyguardLocked()) moment.problems += "the lock screen went away"
         if (MonitorMode.alarmSounding) moment.problems += "the alarm still sounds"
+        if (moment.way != Way.CAMERA) {
+            // EARLY cleared the flag itself: that the service took the acknowledge shows in its log.
+            val logUntil = SystemClock.elapsedRealtime() + UI_MS
+            while (ACKNOWLEDGED !in DiagnosticLog.text() && SystemClock.elapsedRealtime() < logUntil) SystemClock.sleep(POLL_MS)
+            if (ACKNOWLEDGED !in DiagnosticLog.text()) moment.problems += "the service never logged \"$ACKNOWLEDGED\""
+        }
         // The service's acknowledge or the camera's return takes the notification away a moment later.
         val notificationUntil = SystemClock.elapsedRealtime() + UI_MS
         while (alarmNotificationShown() && SystemClock.elapsedRealtime() < notificationUntil) SystemClock.sleep(POLL_MS)
@@ -260,7 +271,7 @@ class AlarmScreenCloseE2eTest {
 
     /** The first draw of the screen's window, with what held at that moment. */
     private fun watchFirstDraw(moment: Moment, activity: Activity) {
-        val observer = activity.window.decorView.viewTreeObserver
+        val decor = activity.window.decorView
         val listener = object : ViewTreeObserver.OnDrawListener {
             override fun onDraw() {
                 if (moment.firstDrawAt != 0L) return
@@ -268,11 +279,12 @@ class AlarmScreenCloseE2eTest {
                 moment.silentAtFirstDraw = !MonitorMode.alarmSounding
                 moment.finishingAtFirstDraw = activity.isFinishing
                 val self = this
-                // A draw listener must not be removed while it is called.
-                main.post { if (observer.isAlive) observer.removeOnDrawListener(self) }
+                // A draw listener must not be removed while it is called. Ask the view again: the
+                // observer it had before it was attached was merged into the window's.
+                main.post { decor.viewTreeObserver.takeIf { it.isAlive }?.removeOnDrawListener(self) }
             }
         }
-        observer.addOnDrawListener(listener)
+        decor.viewTreeObserver.addOnDrawListener(listener)
     }
 
     /** Every few ms on the main thread: when the alarm is silent and when the screen is finishing. */
@@ -341,6 +353,9 @@ class AlarmScreenCloseE2eTest {
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
         const val TAG = "AlarmScreenCloseE2eTest"
+
+        /** The service's line for an acknowledge of a real alarm (`MonitorService.acknowledgeAlarm`). */
+        const val ACKNOWLEDGED = "alarm acknowledged"
 
         /** The tries in order: the first is the first alarm screen of this test, the others are warm. */
         val WAYS = listOf(Way.EARLY, Way.EARLY, Way.LATE, Way.EARLY, Way.CAMERA, Way.EARLY)
