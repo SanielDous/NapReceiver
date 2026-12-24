@@ -393,6 +393,106 @@ class WatchdogTest {
         }
     }
 
+    /**
+     * Round 4 of the review of PR #302: from 4 s detection, a packet every 6 ticks with 60 s of held
+     * sound made the stream "Verbunden" for 2 s every 12 s and started the grace period anew each
+     * time, so no alarm came while the held sound lasted. A return that breaks again by "no data"
+     * within the detection time was none: the outage goes on with its clock, and the alarm comes
+     * the grace period after it was seen, held at most by a return under way (F22b).
+     */
+    @Test
+    fun `F22b held sound with a packet every 6 ticks does not put the alarm off`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            val run = runPattern(5, 30, tickMs, 90, dataAt = { it % 6 == 0 }, soundAt = { it <= 60 })
+            val case = "tick $tickMs ms: $run"
+            val (interruptedAt, interrupted) = run.states.first()
+            assertEquals(WatchdogState.INTERRUPTED, interrupted, case)
+            assertTrue(interruptedAt in 5_000L..5_000L + tickMs, case)
+            assertEquals(WatchdogState.ALARM, run.states.last().second, case)
+            val dueAt = interruptedAt + 30_000
+            val firstAlarm = run.states.first { it.second == WatchdogState.ALARM }
+            assertTrue(firstAlarm.first in dueAt..dueAt + 5_000 + 2 * tickMs, case)
+            // While the held sound lasts, a packet can still end the alarm for a moment (F25), but
+            // the alarm comes back at the next tick after the return breaks, not a grace period later.
+            val afterAlarm = run.states.dropWhile { it != firstAlarm }
+            afterAlarm.zipWithNext().filter { it.first.second == WatchdogState.INTERRUPTED }.forEach { (interrupted, next) ->
+                assertEquals(WatchdogState.ALARM, next.second, case)
+                assertTrue(next.first - interrupted.first <= tickMs, case)
+            }
+            assertEquals(interruptedAt, run.interruptedSinceMs, case)
+            assertTrue(run.effects.filterIsInstance<StartAlarm>().all { it == StartAlarm(OutageCause.NO_DATA, run.lastPacketAtMs) }, case)
+        }
+    }
+
+    /**
+     * Round 4: two stray packets right after the break bring a short "Verbunden"; the outage goes
+     * on with its clock, so the alarm comes the grace period after the outage was first seen (the
+     * detection time after the last packet before the break), not after the last stray packet.
+     */
+    @Test
+    fun `F22b two stray packets and a short return keep the clock of the outage`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+                val first = detection + 1
+                val run = runPattern(detection, grace, tickMs, detection + grace + 30, dataAt = { it == first || it == first + 1 }, soundAt = { it <= 30 })
+                val case = "tick $tickMs ms, $detection s / $grace s: $run"
+                assertEquals(
+                    listOf(WatchdogState.INTERRUPTED, WatchdogState.CONNECTED, WatchdogState.INTERRUPTED, WatchdogState.ALARM),
+                    run.states.map { it.second },
+                    case,
+                )
+                val interruptedAt = run.states.first().first
+                assertEquals(interruptedAt, run.interruptedSinceMs, case)
+                assertTrue(run.states.last().first in interruptedAt + grace * 1000L..interruptedAt + grace * 1000L + tickMs, case)
+                assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, run.lastPacketAtMs)), run.effects, case)
+            }
+        }
+    }
+
+    /**
+     * Known residual (round 5 of the review of PR #302, spec F22b): packets in three ticks of a
+     * cycle (t, t+1, t+3) every 10 ticks with 60 s of held sound. The third packet comes with the
+     * completion of the return, so by its data it is a real one, and the break comes the full
+     * detection time later as a new outage: "Verbunden" every cycle, the grace period anew each
+     * time, the alarm only once the held sound has ended. Pinned as today's behaviour, not as what
+     * is wanted; never later than before issue #301, when the held sound kept the stream connected
+     * until it ended and the alarm came the detection time and the grace period after that.
+     */
+    @Test
+    fun `known residual - bursts of three packets with held sound restart the grace period`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            val run = runPattern(5, 30, tickMs, 130, dataAt = { it >= 10 && it % 10 in setOf(0, 1, 3) }, soundAt = { it <= 60 })
+            val case = "tick $tickMs ms: $run"
+            assertTrue(run.states.count { it.second == WatchdogState.CONNECTED } >= 3, case)
+            val alarms = run.states.filter { it.second == WatchdogState.ALARM }
+            assertEquals(1, alarms.size, case)
+            // After the held sound (60 ticks), before the alarm of the time before issue #301
+            // (held sound end + detection + grace).
+            assertTrue(alarms.single().first in 60 * tickMs..(60 + 5 + 30) * tickMs + tickMs, case)
+            // Today: "Verbunden" at 13, 23 … 53, the last break at 58, the alarm its grace period later.
+            assertEquals(88L, alarms.single().first / tickMs, case)
+        }
+    }
+
+    /** Round 4: a return that lasts is one; an outage minutes later starts a clock of its own. */
+    @Test
+    fun `F22b an outage minutes after a real return starts a new clock`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            val run = runPattern(3, 10, tickMs, 200, dataAt = { it in 6..150 }, soundAt = { it in 6..150 })
+            val case = "tick $tickMs ms: $run"
+            assertEquals(
+                listOf(WatchdogState.INTERRUPTED, WatchdogState.CONNECTED, WatchdogState.INTERRUPTED, WatchdogState.ALARM),
+                run.states.map { it.second },
+                case,
+            )
+            val secondAt = run.states[2].first
+            assertTrue(secondAt in 153 * tickMs..154 * tickMs, case)
+            assertEquals(secondAt, run.interruptedSinceMs, case)
+            assertTrue(run.states[3].first in secondAt + 10_000..secondAt + 10_000 + tickMs, case)
+            assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, run.lastPacketAtMs + 150 * tickMs)), run.effects, case)
+        }
+    }
+
     /** Review of PR #302: a connection whose data arrives again still comes back, after the stabilisation time. */
     @Test
     fun `F22b the same connection comes back once its data arrives again`() {

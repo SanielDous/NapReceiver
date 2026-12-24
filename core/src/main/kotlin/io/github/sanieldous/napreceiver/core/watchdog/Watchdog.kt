@@ -89,6 +89,15 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private var lastRecoverySignalMs = 0L
 
     /**
+     * Round 4 of the review of PR #302: when the last return after an outage completed, and the
+     * clock of that outage (when it was seen, when it began). A return that breaks again by "no
+     * data" within the detection time was none: the outage goes on with its clock ([broken]).
+     */
+    private var returnedAtMs: Long? = null
+    private var returnedFromInterruptedSinceMs = 0L
+    private var returnedFromOutageSinceMs: Long? = null
+
+    /**
      * Issue #179: the player began to play in the current attempt (since [WatchdogEvent.AttemptStarted],
      * a change of mode or a renewal). Not forgotten with a failure: a session that goes on playing
      * reports no new beginning, and the next attempt forgets it anyway.
@@ -502,6 +511,13 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         recoverySinceMs = null
         causeBeforeNotPlaying = null
         everConnected = true
+        if (previous.state == WatchdogState.INTERRUPTED || previous.state == WatchdogState.ALARM) {
+            returnedAtMs = nowMs
+            returnedFromInterruptedSinceMs = interruptedSinceMs
+            returnedFromOutageSinceMs = previous.outageSinceMs
+        } else {
+            returnedAtMs = null
+        }
         if (previous.state == WatchdogState.ALARM) {
             // F41: a stream that is back does not undo the time nobody listened. The alarm of the
             // interruption sounds until it is acknowledged, also through later outages, and the
@@ -551,7 +567,14 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 )
             }
             WatchdogState.CONNECTED -> {
-                interruptedSinceMs = nowMs
+                // Round 4 of the review of PR #302: a return whose data stops again within the
+                // detection time of its completion was none (held sound and a few packets). The
+                // outage goes on with the clock it had: its grace period does not start anew, and
+                // it began where it began. A return that lasted longer starts a new clock.
+                val returned = returnedAtMs
+                val goesOn = cause == OutageCause.NO_DATA && returned != null && nowMs - returned < detectionMs
+                returnedAtMs = null
+                interruptedSinceMs = if (goesOn) returnedFromInterruptedSinceMs else nowMs
                 recoverySinceMs = null
                 dataTicksSinceBreak = 0
                 // Data while connected was no answer to anything; what counts begins now.
@@ -562,8 +585,8 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 snapshot = snapshot.copy(
                     state = WatchdogState.INTERRUPTED,
                     cause = cause,
-                    outageSinceMs = lastHealthy,
-                    interruptedSinceMs = nowMs,
+                    outageSinceMs = if (goesOn) returnedFromOutageSinceMs ?: lastHealthy else lastHealthy,
+                    interruptedSinceMs = interruptedSinceMs,
                     lastTransitionAtMs = nowMs,
                 )
             }

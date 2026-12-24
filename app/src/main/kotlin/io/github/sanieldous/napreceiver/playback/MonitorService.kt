@@ -2622,11 +2622,16 @@ class MonitorService : MediaSessionService() {
         if (after.state == WatchdogState.INTERRUPTED && before.state != WatchdogState.INTERRUPTED && outage == null) {
             outage = OutageRecord(after.outageSinceMs ?: now, now)
             outageLines = OutageLines()
-            DiagnosticLog.add(
-                LOG_WATCHDOG,
-                "outage began ${(now - (after.outageSinceMs ?: now)) / 1000} s after the last data, " +
-                    outageSignals.wifi(cameraRoutes.homeOfWay).words(),
-            )
+            val sinceS = (now - (after.outageSinceMs ?: now)) / 1000
+            // F22b, round 4 of the review of PR #302: a return whose data stopped again within the
+            // detection time keeps the outage's clock; then this is no late detection.
+            val kept = before.state == WatchdogState.CONNECTED && (after.interruptedSinceMs ?: now) < after.lastTransitionAtMs
+            val began = if (kept) {
+                "outage goes on, the return did not hold, it began $sinceS s ago with the last data, "
+            } else {
+                "outage began $sinceS s after the last data, "
+            }
+            DiagnosticLog.add(LOG_WATCHDOG, began + outageSignals.wifi(cameraRoutes.homeOfWay).words())
             checkGateway(0)
         }
         if (after.state == WatchdogState.ALARM) outage?.alarmCame()
