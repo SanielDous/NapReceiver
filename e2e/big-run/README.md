@@ -218,10 +218,15 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 |---|---|
 | `alarm-silent` | the alarm sound never plays: not at the alarm's start, and not when the tone check starts it again; the alarm itself runs and vibrates |
 | `no-reconnect` | no reconnect attempt after an outage |
-| `no-audio-watchdog` | the watchdog is told every second that sound arrived |
+| `no-audio-watchdog` | the watchdog is told every second that sound arrived: a camera whose sound dies while its picture goes on stays connected |
 | `no-wake-lock` | monitoring runs without its partial wake lock (N6) |
 | `no-grace-period` | every outage that is seen is an alarm at once |
 | `not-sticky` | the service does not ask Android to restart it after a process death (F41) |
+
+The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
+#302 a hang without data is caught by the network clock alone, whatever the sound does, so
+`no-audio-watchdog` proves the other clock, the only one that sees a camera whose sound stops while
+its picture keeps coming (G.711 and AAC). The soak has no such round, so this fault runs no soak.
 
 A fault is **caught** only when each test that `faults.txt` expects for it ran in a job of the fault
 and failed there, with the expected text in its failure message where `faults.txt` names one (after
