@@ -71,6 +71,11 @@ for k in $(seq 1 "$runs"); do
   {
     echo "mobile_data=$(adb shell settings get global mobile_data | tr -d '\r') mobile_data_always_on=$(adb shell settings get global mobile_data_always_on | tr -d '\r')"
     adb shell dumpsys connectivity
+    # The kernel's view beside Android's: a socket bound to wlan0 got ENETUNREACH while Android
+    # listed a route of wlan0 to 10.0.2.0/24 (big run 51644298315).
+    echo "== ip addr"; adb shell ip addr
+    echo "== ip rule"; adb shell ip rule
+    echo "== ip route show table all"; adb shell ip route show table all
   } > "$run/connectivity.txt" 2>&1 || true
   # Whether a socket bound to the Wi-Fi reaches the host in this run (emulator.sh, wifi_path):
   # verdict.py names a failure with ENETUNREACH in a run without that path after the environment.
