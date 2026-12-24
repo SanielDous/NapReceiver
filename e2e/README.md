@@ -265,6 +265,9 @@ issue 336: `SIGSEGV in ExoPlayer:Playb at memmove <- GetByteArrayRegion <- Direc
 SampleDataQueue.readData`, about 1 ms after `Codec reported err … actionCode 0` of a video decoder
 that fails (a race in Android's MediaCodec, androidx/media#3650). Seen once in two full runs, on API
 36 with H.265. If it shows up, add the run to issue 336 rather than opening a new one.
+The signal line and the tombstone are matched by the crashed process's pid, so two crashes at once
+stay apart; a fatal signal whose tombstone is missing is red as "fatal signal in pid N, process
+unknown".
 
 ## Camera variety (block 5 of the big run)
 

@@ -134,19 +134,36 @@ with tempfile.TemporaryDirectory() as folder:
     with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
         log.write(
             "12-24 01:50:37.522  4441 20989 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x7e in tid 20989 (ExoPlayer:Playb), pid 4441 (preceiver.debug)\n"
+            # A crash of another process whose signal and tombstone interleave with the app's.
+            "12-24 01:50:37.600   111   111 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 111 (other), pid 111 (other)\n"
             "12-24 01:50:38.248 21043 21043 F DEBUG   : Cmdline: io.github.sanieldous.napreceiver.debug\n"
-            "12-24 01:50:38.248 21043 21043 F DEBUG   :       #00 pc 000000000008fdeb  /apex/com.android.runtime/lib64/bionic/libc.so (memmove+1019) (BuildId: fc)\n"
-            "12-24 01:50:38.248 21043 21043 F DEBUG   :       #01 pc 000000000074c799  /apex/com.android.art/lib64/libart.so (art::JNI<true>::GetByteArrayRegion(_JNIEnv*, int)+889) (BuildId: 10)\n"
-            "12-24 01:50:38.248 21043 21043 F DEBUG   :       #05 pc 0000000000626d06  [anon_shmem:dalvik-jit-code-cache] (offset 0x2000000) (java.nio.DirectByteBuffer.put+358)\n"
-            "12-24 01:50:38.248 21043 21043 F DEBUG   :       #06 pc 0000000000c6fa63  [anon_shmem:dalvik-jit-code-cache] (offset 0x2000000) (androidx.media3.exoplayer.source.SampleDataQueue.readData+275)\n"
-            "12-24 01:50:39.000   111   111 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 111 (other), pid 111 (other)\n"
-            "12-24 01:50:39.100   112   112 F DEBUG   : Cmdline: /system/bin/other\n")
+            "12-24 01:50:38.249   112   112 F DEBUG   : Cmdline: /system/bin/other\n"
+            "12-24 01:50:38.249 21043 21043 F DEBUG   : pid: 4441, tid: 20989, name: ExoPlayer:Playb  >>> io.github.sanieldous.napreceiver.debug <<<\n"
+            "12-24 01:50:38.250   112   112 F DEBUG   : pid: 111, tid: 111, name: other  >>> /system/bin/other <<<\n"
+            "12-24 01:50:38.250   112   112 F DEBUG   :       #00 pc 0000000000001111  /system/lib64/libother.so (abort+10) (BuildId: aa)\n"
+            "12-24 01:50:38.251 21043 21043 F DEBUG   :       #00 pc 000000000008fdeb  /apex/com.android.runtime/lib64/bionic/libc.so (memmove+1019) (BuildId: fc)\n"
+            "12-24 01:50:38.251 21043 21043 F DEBUG   :       #01 pc 000000000074c799  /apex/com.android.art/lib64/libart.so (art::JNI<true>::GetByteArrayRegion(_JNIEnv*, int)+889) (BuildId: 10)\n"
+            "12-24 01:50:38.252   112   112 F DEBUG   :       #01 pc 0000000000002222  /system/lib64/libother.so (otherFrame+20) (BuildId: aa)\n"
+            "12-24 01:50:38.252 21043 21043 F DEBUG   :       #05 pc 0000000000626d06  [anon_shmem:dalvik-jit-code-cache] (offset 0x2000000) (java.nio.DirectByteBuffer.put+358)\n"
+            "12-24 01:50:38.252 21043 21043 F DEBUG   :       #06 pc 0000000000c6fa63  [anon_shmem:dalvik-jit-code-cache] (offset 0x2000000) (androidx.media3.exoplayer.source.SampleDataQueue.readData+275)\n")
     report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
     check("a native crash of the app is named with its signature",
           report["verdict"] == "red" and any("native crash of the app" in p and
-              "SIGSEGV in ExoPlayer:Playb at memmove <- GetByteArrayRegion <- DirectByteBuffer.put <- SampleDataQueue.readData" in p
+              p.endswith("SIGSEGV in ExoPlayer:Playb at memmove <- GetByteArrayRegion <- DirectByteBuffer.put <- SampleDataQueue.readData")
               for p in report["problems"]))
-    check("a native crash of another process is not the app's", sum("native crash" in p for p in report["problems"]) == 1)
+    check("an interleaved crash of another process is not the app's and lends it no frames",
+          sum("native crash" in p for p in report["problems"]) == 1 and not any("abort" in p or "otherFrame" in p for p in report["problems"]))
+
+# A fatal signal without its tombstone (the dump was cut off): red, process unknown.
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write("12-24 01:50:37.522  4441 20989 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x7e in tid 20989 (ExoPlayer:Playb), pid 4441 (preceiver.debug)\n")
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
+    check("a fatal signal without a tombstone is red as process unknown",
+          report["verdict"] == "red" and any(p.startswith("run 1: fatal signal in pid 4441, process unknown") for p in report["problems"]))
 
 report = judge([[A, ("B", "b", "failed")]], fault="alarm-silent")
 check("a counter-proof job lists its failures as failed", report["failed"] == ["B.b"])

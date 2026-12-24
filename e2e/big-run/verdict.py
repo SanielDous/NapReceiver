@@ -128,10 +128,18 @@ def tap_repeats(run):
 # the process, "#NN pc …" the frames). Issue 336: a fatal codec error frees the codec's input buffer
 # under the playback thread (SIGSEGV in ExoPlayer:Playb, memmove <- DirectByteBuffer.put <-
 # SampleDataQueue.readData). Always red: the app died.
-FATAL_SIGNAL = re.compile(r"F libc\s*: Fatal signal \d+ \((SIG\w+)\).*? in tid \d+ \(([^)]*)\)")
+#
+# Lines are matched by pid, not by their order: the signal line carries the pid of the crashed process,
+# the tombstone's "pid: N, tid: …" line the same pid, and every line of one tombstone comes from the
+# same crash_dump process (the writer's pid in logcat's third column). Two crashes whose lines
+# interleave stay apart; a signal without a tombstone is red as "process unknown".
+FATAL_SIGNAL = re.compile(r"F libc\s*: Fatal signal \d+ \((SIG\w+)\).*? in tid \d+ \(([^)]*)\), pid (\d+) \(([^)]*)\)")
+WRITER = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+F DEBUG\s*:")
 CMDLINE = re.compile(r"F DEBUG\s*: Cmdline: (\S+)")
+TOMBSTONE_PID = re.compile(r"F DEBUG\s*: pid: (\d+), tid: \d+, name: .*?>>> (\S+) <<<")
 FRAME = re.compile(r"F DEBUG\s*:\s+#\d+ pc \S+\s+\S+(?: \(offset [^)]*\))? \((.+?)(?:\+\d+)?\)")
 APP_PROCESS = "io.github.sanieldous.napreceiver"
+UNKNOWN_PROCESS = "fatal signal in pid"
 
 
 SKIPPED_FRAMES = ("art_", "Execute", "DoCall", "artQuick", "Invoke", "GetPrimitiveArrayRegion")
@@ -147,31 +155,43 @@ def frame_name(text):
 
 
 def native_crashes(run):
-    """["SIGSEGV in ExoPlayer:Playb at memmove <- … <- SampleDataQueue.readData", …] for the app's process."""
-    crashes, signal, process, frames = [], None, None, []
-
-    def close():
-        if signal and process and process.startswith(APP_PROCESS):
-            crashes.append(f"{signal[0]} in {signal[1]}" + (" at " + " <- ".join(frames[:6]) if frames else ""))
-
+    """["SIGSEGV in ExoPlayer:Playb at memmove <- … <- SampleDataQueue.readData", …] for the app's process,
+    and "fatal signal in pid N, process unknown …" for a signal whose tombstone is missing."""
+    signals = {}  # crashed pid -> (signal, thread, short name from the signal line), in order
+    tombstones = {}  # crash_dump's pid -> {"pid", "process", "frames"}
     for line in logcat_lines(run):
         match = FATAL_SIGNAL.search(line)
         if match:
-            close()
-            signal, process, frames = (match.group(1), match.group(2)), None, []
+            signals.setdefault(match.group(3), (match.group(1), match.group(2), match.group(4)))
             continue
-        if signal is None:
+        writer = WRITER.search(line)
+        if not writer:
             continue
+        tombstone = tombstones.setdefault(writer.group(1), {"pid": None, "process": None, "frames": []})
         match = CMDLINE.search(line)
         if match:
-            process = match.group(1)
+            tombstone["process"] = match.group(1)
+            continue
+        match = TOMBSTONE_PID.search(line)
+        if match:
+            tombstone["pid"] = match.group(1)
+            tombstone["process"] = tombstone["process"] or match.group(2)
             continue
         match = FRAME.search(line)
         if match:
             name = frame_name(match.group(1))
-            if name and name not in frames and not name.startswith(SKIPPED_FRAMES):
-                frames.append(name)
-    close()
+            if name and name not in tombstone["frames"] and not name.startswith(SKIPPED_FRAMES):
+                tombstone["frames"].append(name)
+    by_pid = {tombstone["pid"]: tombstone for tombstone in tombstones.values() if tombstone["pid"]}
+    crashes = []
+    for pid, (signal, thread, short) in signals.items():
+        tombstone = by_pid.get(pid)
+        if tombstone is None:
+            crashes.append(f"{UNKNOWN_PROCESS} {pid}, process unknown (no tombstone; {signal} in {thread}, "
+                           f"the signal line names \"{short}\")")
+        elif (tombstone["process"] or "").startswith(APP_PROCESS):
+            frames = tombstone["frames"]
+            crashes.append(f"{signal} in {thread}" + (" at " + " <- ".join(frames[:6]) if frames else ""))
     return crashes
 
 
@@ -231,7 +251,10 @@ def judge_job(runs, scope, known, allowed, fault=""):
         # crash did not run. A problem, not a catch of the counter-proof (run 51456837247: a native
         # crash of Media3 in a shard of alarm-silent counted as "caught by").
         for crash in run.get("native_crashes", []):
-            report["problems"].append(f"run {k}: native crash of the app (issue 336 if it is the codec one): {crash}")
+            if crash.startswith(UNKNOWN_PROCESS):
+                report["problems"].append(f"run {k}: {crash}")
+            else:
+                report["problems"].append(f"run {k}: native crash of the app (issue 336 if it is the codec one): {crash}")
         for name in failures:
             if name.startswith(CRASH_PREFIX):
                 lines = run["cases"][name][1]
