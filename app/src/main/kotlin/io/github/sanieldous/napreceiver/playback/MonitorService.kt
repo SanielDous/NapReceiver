@@ -947,7 +947,10 @@ class MonitorService : MediaSessionService() {
      * Once per second: tells the watchdog whether data and decoded audio of the current session
      * arrived since the last tick and lets it evaluate its timeouts. Data flow is what the
      * connection of the player received ([SessionTraffic]), audio progress what the level meter in
-     * front of the speaker counted for this session (F19).
+     * front of the speaker counted for this session (F19). The outage "no data" counts from the
+     * data alone, the last packet from the network; the sound the player still holds after it does
+     * not put it off (decision of 23.12.2026, issue #301). The audio progress is the clock of "no
+     * sound" for a format sent continuously.
      */
     private val ticker = object : Runnable {
         override fun run() {
@@ -1157,7 +1160,7 @@ class MonitorService : MediaSessionService() {
             return
         }
         // It came back at its old address while the question was out, or is just coming back.
-        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < ScheduledAttempt.RECOVERING_MS) return
+        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastSignOfLifeMs() < ScheduledAttempt.RECOVERING_MS) return
         if (PickedAddress.hostOf(mainUrl) != oldHost) return
         DiagnosticLog.add(LOG_TAG, "camera answers at a new address, trying it")
         pendingMove = PendingMove(mainUrl, backgroundUrl, oldHost, result.host, attempt, clock())
@@ -1268,7 +1271,7 @@ class MonitorService : MediaSessionService() {
             sinceAttemptMs = clock() - lastAttemptAtMs,
             gracePeriodSeconds = settings.gracePeriodSeconds,
         )
-        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastAudioAtMs, waitsToPlay)) return@Runnable
+        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastSignOfLifeMs(), waitsToPlay)) return@Runnable
         lookForMovedCamera()
         reconnectsTotal++
         followMode()
@@ -2620,11 +2623,16 @@ class MonitorService : MediaSessionService() {
         if (after.state == WatchdogState.INTERRUPTED && before.state != WatchdogState.INTERRUPTED && outage == null) {
             outage = OutageRecord(after.outageSinceMs ?: now, now)
             outageLines = OutageLines()
-            DiagnosticLog.add(
-                LOG_WATCHDOG,
-                "outage began ${(now - (after.outageSinceMs ?: now)) / 1000} s after the last data, " +
-                    outageSignals.wifi(cameraRoutes.homeOfWay).words(),
-            )
+            val sinceS = (now - (after.outageSinceMs ?: now)) / 1000
+            // F22b, round 4 of the review of PR #302: a return whose data stopped again within the
+            // detection time keeps the outage's clock; then this is no late detection.
+            val kept = before.state == WatchdogState.CONNECTED && (after.interruptedSinceMs ?: now) < after.lastTransitionAtMs
+            val began = if (kept) {
+                "outage goes on, the return did not hold, it began $sinceS s ago with the last data, "
+            } else {
+                "outage began $sinceS s after the last data, "
+            }
+            DiagnosticLog.add(LOG_WATCHDOG, began + outageSignals.wifi(cameraRoutes.homeOfWay).words())
             checkGateway(0)
         }
         if (after.state == WatchdogState.ALARM) outage?.alarmCame()
@@ -2720,13 +2728,14 @@ class MonitorService : MediaSessionService() {
      * camera may need several seconds from PLAY to its first sound: at the start, after a change
      * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
      * Only until the first sound of the session: one that played and went silent counts from its
-     * last sound, however young it is ([AttemptTime.boundMs]). Issue #179: sound the player only
+     * last sound, however young it is ([AttemptTime.boundMs]), or from its last packet once its data
+     * stopped for the detection time ([lastSignOfLifeMs], issue #301). Issue #179: sound the player only
      * buffers, while it waits for the first key frame, does not end that wait.
      */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending || sessionId == fellBackFromSession) return
         val now = clock()
-        if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
+        if (now - maxOf(lastAttemptAtMs, lastSignOfLifeMs()) < AttemptTime.USUAL_MS) return
         val soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
         val bound = AttemptTime.boundMs(sessionReady, soundArrived, sessionPlayed, sessionDataFlowing(), settings.gracePeriodSeconds)
         if (now - lastAttemptAtMs < bound) return
@@ -2735,6 +2744,14 @@ class MonitorService : MediaSessionService() {
         if (backgroundStreamFailed(if (sessionReady) AttemptFailure.NO_SOUND else AttemptFailure.NO_ANSWER)) return
         scheduleReconnect()
     }
+
+    /**
+     * Review of PR #302 (issue #301): the last sound, unless the data of the session stopped for
+     * the detection time; then the last packet. The sound the player still holds of a connection
+     * that is gone does not put the next attempt off ([AttemptTime.lastSignOfLifeMs]).
+     */
+    private fun lastSignOfLifeMs(): Long =
+        AttemptTime.lastSignOfLifeMs(lastAudioAtMs, lastSessionDataAtMs, clock(), settings.detectionTimeSeconds * 1000L)
 
     /** Issue #179: data of the current session arrived within the usual time of an attempt; it is not dead. */
     private fun sessionDataFlowing(): Boolean = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < AttemptTime.USUAL_MS

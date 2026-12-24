@@ -79,7 +79,11 @@ public enum class RejectReason(internal val cause: OutageCause) {
 }
 
 public data class WatchdogConfig(
-    /** F19: time without data (or decoded audio) until the stream counts as interrupted. */
+    /**
+     * F19: time without data from the network (counted from the last packet that arrived, not from
+     * the sound the player still holds; decision of 23.12.2026, issue #301), or, for a format sent
+     * continuously, without decoded audio, until the stream counts as interrupted.
+     */
     val detectionTime: Duration = 5.seconds,
     /** F22: time in [WatchdogState.INTERRUPTED] until the alarm starts. */
     val gracePeriod: Duration = 30.seconds,
@@ -121,6 +125,10 @@ public sealed interface WatchdogEvent {
      * "Datenfluss"). The RTSP exchange counts too, so without sound this only says that the
      * camera answers (F22a). For a format that is not sent continuously it keeps a standing
      * connection alive (F19a); it never connects one, nor brings one back.
+     *
+     * The outage "no data" counts from the last of these, for every format (decision of 23.12.2026,
+     * issue #301): from the last packet that arrived from the network, not from the sound the
+     * player still holds and plays after it ([AudioDecoded] does not reset that clock).
      */
     public data object DataReceived : WatchdogEvent
 
@@ -130,6 +138,10 @@ public sealed interface WatchdogEvent {
      * run stands (F22a), that a change of mode is complete (F22c), and the beginning of every
      * return after an outage (F22b). Counted whether the player plays it yet or not; a stream
      * only becomes connected once the player played in the attempt ([PlaybackStarted]).
+     *
+     * For a format sent continuously, its absence for the detection time is the outage "no sound"
+     * while data still arrives. It is no data from the network: since issue #301 it no longer
+     * postpones the outage "no data" ([DataReceived]).
      */
     public data object AudioDecoded : WatchdogEvent
 

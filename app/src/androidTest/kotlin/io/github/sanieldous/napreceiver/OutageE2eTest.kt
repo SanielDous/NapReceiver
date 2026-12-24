@@ -5,15 +5,15 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
 import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -127,6 +127,11 @@ class OutageE2eTest {
             )
             // The service publishes the state first and starts the sound right after it.
             waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
+            // F23: the alarm is heard, and at once: a player of the alarm has started, not only
+            // been created. The tone check asks a silent tone to play again by itself some seconds
+            // later, which hid a first start that never played (counter-proof alarm-silent, big run
+            // 51456837247: this test passed); the bound is shorter than that.
+            waitUntil("the alarm sound plays, at once with the alarm", FIRST_TONE_MS) { Phone.alarmSoundPlays() }
             // F24: the cause is named.
             assertTrue(MonitorMode.causeText.isNotEmpty())
             assertTrue(MonitorMode.watchdogText, MonitorMode.causeText in MonitorMode.watchdogText)
@@ -139,10 +144,6 @@ class OutageE2eTest {
             // The service sets the flag before it writes the line.
             waitUntil("the service says whether it found an alarm sound", UI_MS) { "sound available=" in DiagnosticLog.text() }
             assertTrue("the service found an alarm sound", "sound available=true" in DiagnosticLog.text())
-            val audio = context.getSystemService(AudioManager::class.java)
-            waitUntil("the alarm sound plays as an alarm", UI_MS) {
-                audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
-            }
             // N3, F23: on the alarm stream, at a volume above zero and not muted.
             waitUntil("the alarm sound is audible", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
 
@@ -174,7 +175,7 @@ class OutageE2eTest {
             card.tap(acknowledge)
             waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
             // The tone itself, not only the flag of the app.
-            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.anyAlarmPlayer() }
             waitUntil("the card shows no button", UI_MS) { card.buttons.isEmpty() }
             // Nor does the plain notification during the lock, and its "stop" sent anyway asks nothing.
             assertEquals(emptyList<String>(), ongoingActions())
@@ -217,13 +218,13 @@ class OutageE2eTest {
             relay().cut()
             waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
             waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
-            waitUntil("the alarm tone plays", UI_MS) { Phone.alarmPlays() }
+            waitUntil("the alarm sound plays", UI_MS) { Phone.alarmSoundPlays() }
 
             val backAt = SystemClock.elapsedRealtime()
             relay().pass()
             waitUntil("the camera is back without a tap", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
             waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
-            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.anyAlarmPlayer() }
             assertFalse(MonitorMode.alarm)
             // The service stops the sound first and writes the notice right after it.
             waitUntil("the notice says how long it was", UI_MS) { isBackNotice(MonitorMode.notice) }
@@ -297,6 +298,86 @@ class OutageE2eTest {
         }
     }
 
+    /**
+     * F19, F22b, decision of 23.12.2026 (issue #301), review of PR #302: the link stops while the
+     * player still holds seconds of sound. The outage counts from the last packet that arrived, not
+     * from that sound: "Unterbrochen" comes the detection time after the link stopped, plus at most
+     * a tick, while the held sound still plays. That held sound brings nothing back: no "Verbunden"
+     * until the camera is back, and the alarm comes the grace period after the outage was seen.
+     *
+     * The delay is made as a bandwidth shortage makes it (PR #298): the relay passes half of what
+     * the camera sends for a while, then all of it; the backlog arrives at once, and the player holds
+     * it. Then the relay stops passing anything.
+     *
+     * On main the outage came the detection time after the last sound the player played, so never
+     * before `lastSoundAt + DETECTION_MS`; this test asserts it comes at least
+     * [BEFORE_LAST_SOUND_MS] before that. The positive control: the player still played at least
+     * [HELD_SOUND_MS] after the link stopped.
+     */
+    @Test
+    fun theOutageCountsFromTheLastPacketNotFromTheSoundThePlayerStillHolds() {
+        SettingsStore(context).save(SHORT)
+        useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
+        startConnected()
+        // The camera's rate as it reaches the app; then half of it, then all of it again.
+        val bytesBefore = relay().bytesToApp.get()
+        SystemClock.sleep(RATE_SAMPLE_MS)
+        val rate = (relay().bytesToApp.get() - bytesBefore) * 1_000 / RATE_SAMPLE_MS
+        assertTrue("the camera sends: $rate bytes/s", rate > 0)
+        relay().cameraBytesPerSecond = rate / 2
+        SystemClock.sleep(SHORTAGE_MS)
+        relay().cameraBytesPerSecond = 0
+        SystemClock.sleep(AFTER_SHORTAGE_MS)
+        assertFalse("no outage while the delay was built: ${DiagnosticLog.text()}", "-> INTERRUPTED" in DiagnosticLog.text())
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        val meter = checkNotNull(MonitorMode.levelMeter)
+        DiagnosticLog.clear()
+
+        val hangAt = SystemClock.elapsedRealtime()
+        relay().hang()
+        var buffers = meter.totalBuffers
+        var lastSoundAt = hangAt
+        var outageAt = 0L
+        var alarmAt = 0L
+        val deadline = hangAt + DETECTION_MS + GRACE_MS + TICKS_MS
+        // Until the alarm: the held sound plays meanwhile, until the first attempt replaces the session.
+        while (SystemClock.elapsedRealtime() < deadline && alarmAt == 0L) {
+            val now = SystemClock.elapsedRealtime()
+            val count = meter.totalBuffers
+            if (count != buffers) {
+                buffers = count
+                lastSoundAt = now
+            }
+            val state = MonitorMode.state
+            if (outageAt == 0L && state == WatchdogState.INTERRUPTED) outageAt = now
+            if (state == WatchdogState.ALARM) alarmAt = now
+            SystemClock.sleep(SOUND_POLL_MS)
+        }
+        val log = DiagnosticLog.text()
+        val outageMs = outageAt - hangAt
+        val heldSoundMs = lastSoundAt - hangAt
+        val numbers = "link stopped at 0, outage at $outageMs ms, last sound at $heldSoundMs ms, alarm at ${alarmAt - hangAt} ms"
+        Log.i(LOG_TAG, "issue #301: $numbers")
+        assertTrue("the outage is seen ($numbers): $log", outageAt > 0)
+        assertTrue("the player still played what it held, $numbers (positive control): $log", heldSoundMs >= HELD_SOUND_MS)
+        assertTrue("not before the detection time, $numbers: $log", outageMs >= DETECTION_MS - CLOCK_TOLERANCE_MS)
+        assertTrue("within the detection time and a tick of the link, $numbers: $log", outageMs <= DETECTION_MS + LAST_PACKET_MARGIN_MS)
+        assertTrue(
+            "while the held sound still played, not the detection time after it as before, $numbers: $log",
+            outageAt < lastSoundAt + DETECTION_MS - BEFORE_LAST_SOUND_MS,
+        )
+        assertTrue("an outage of no data, not of no sound: $log", "CONNECTED -> INTERRUPTED, cause NO_DATA" in log)
+        // F22b: the held sound brought nothing back, and the grace period ran once, from the outage.
+        assertFalse("the held sound is no return, $numbers: $log", "INTERRUPTED -> CONNECTED" in log)
+        assertTrue("the alarm comes, $numbers: $log", alarmAt > 0)
+        assertTrue(
+            "the alarm the grace period after the outage, not later, $numbers: $log",
+            alarmAt - outageAt in GRACE_MS - CLOCK_TOLERANCE_MS..GRACE_MS + LAST_PACKET_MARGIN_MS,
+        )
+
+        relay().pass()
+        waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
     /**
      * F16: the camera ends a stream that plays, once, and serves it again at once. The session
      * that ended cannot come back by itself, so the first attempt follows after its wait of one
@@ -571,6 +652,8 @@ class OutageE2eTest {
             "the alarm waited for the grace period",
             SystemClock.elapsedRealtime() - cutAt >= TRICKLE_GRACE_S * 1_000L - CLOCK_TOLERANCE_MS,
         )
+        // The alarm that comes is heard: its tone has started on the alarm stream (F23, N3).
+        waitUntil("the alarm sound plays on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
         relay().rtcpOnly = false
         waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
@@ -769,6 +852,14 @@ class OutageE2eTest {
 
         /** Section 8.1: the card has no buttons for eight seconds after the alarm sound. */
         const val CARD_LOCK_MS = 8_000L
+
+        /**
+         * F23: how long after the alarm its tone may take to play. A tone that starts plays at once.
+         * One that does not is helped by the tone check: a new tone at its first check
+         * ([AlarmToneCheck.CONFIRM_MS]), and the first tone asked to play again at the next check,
+         * two checks after the alarm. The bound lies between: a first tone that never plays fails.
+         */
+        const val FIRST_TONE_MS = AlarmToneCheck.CONFIRM_MS + 1_000L
         const val RECONNECT_MS = 60_000L
         const val SLOW_MARGIN_MS = 15_000L
 
@@ -817,6 +908,37 @@ class OutageE2eTest {
          */
         const val SLOW_RETURN_GRACE_S = 16
         const val CLOCK_TOLERANCE_MS = 100L
+
+        /**
+         * Issue #301: the camera's rate is measured this long; then the relay passes half of it for
+         * [SHORTAGE_MS] (PR #298 measured 10.9 s behind after 20 s at 50 %), then all of it, and
+         * the backlog reaches the player within [AFTER_SHORTAGE_MS].
+         */
+        const val RATE_SAMPLE_MS = 5_000L
+        const val SHORTAGE_MS = 20_000L
+        const val AFTER_SHORTAGE_MS = 3_000L
+
+        /**
+         * Issue #301: at least this much held sound after the link stopped, or the test shows
+         * nothing. The first attempt (6 s after the link) ends the session and its sound.
+         */
+        const val HELD_SOUND_MS = 2_500L
+
+        /**
+         * Review of PR #302: the outage comes at least this long before the detection time after the
+         * last sound played, which is the earliest it came before.
+         */
+        const val BEFORE_LAST_SOUND_MS = 1_000L
+
+        /**
+         * Issue #301: the data clock is set at the first tick after the last packet (once a second),
+         * and the test polls every 50 ms; with room for a slow runner. The old count missed this by
+         * the sound the player held: some seconds here.
+         */
+        const val LAST_PACKET_MARGIN_MS = 1_500L
+
+        const val SOUND_POLL_MS = 50L
+        const val LOG_TAG = "OutageE2eTest"
 
         /** What the service and the card need to follow a change; generous for slow runners. */
         const val UI_MS = 15_000L

@@ -167,7 +167,7 @@ class IdlePhoneE2eTest {
         }
         waitUntil("the alarm sounds on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
         context.startService(MonitorService.acknowledgeIntent(context))
-        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() }
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() }
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)

@@ -73,7 +73,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
@@ -595,9 +595,15 @@ private fun SectionsHeader(page: CameraPage) {
             .testTag("camera_sections")
             .clearAndSetSemantics { contentDescription = description },
     ) {
-        // With a large font on a narrow phone three names do not fit side by side: then only the
-        // name of the part one is in stands below the bars.
-        val fontScale = LocalDensity.current.fontScale
+        // Where the three names do not fit side by side, each whole in its third (measured, in
+        // bold, the weight of the current one), only the name of the part one is in stands below
+        // the bars. A fixed width per name cut Polish "Wyszukiwanie" at font 1.3 (review of #320).
+        val measurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+        val widest = remember(names, labelStyle, measurer) {
+            names.maxOf { measurer.measure(it, labelStyle, softWrap = false, maxLines = 1).size.width }
+        }
+        val gap = with(LocalDensity.current) { SECTION_GAP_DP.dp.roundToPx() }
         // In a low window (landscape) the header takes one line: the bars, and the name of the part.
         if (LocalConfiguration.current.screenHeightDp < LOW_WINDOW_DP) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -608,9 +614,9 @@ private fun SectionsHeader(page: CameraPage) {
             }
             return@BoxWithConstraints
         }
-        val compact = maxWidth / names.size < (SECTION_LABEL_DP * fontScale).dp
+        val compact = widest > (constraints.maxWidth - gap * (names.size - 1)) / names.size
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(SECTION_GAP_DP.dp)) {
                 names.forEachIndexed { index, label ->
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SectionBar(index <= page.ordinal, Modifier.fillMaxWidth())
@@ -640,13 +646,11 @@ private fun SectionLabel(label: String, current: Boolean) {
         style = MaterialTheme.typography.labelLarge,
         fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
         color = if (current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
-/** Width a name of a part needs at the usual font size, in dp. */
-private const val SECTION_LABEL_DP = 72
+/** The gap between the three parts of the header of the assistant. */
+private const val SECTION_GAP_DP = 8
 
 /** Below this height of the window the header of the assistant takes one line. */
 private const val LOW_WINDOW_DP = 480

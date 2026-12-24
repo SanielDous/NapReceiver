@@ -381,12 +381,12 @@ class ScreenMatrixTest(private val run: Run) {
             Case.CAMERA_FIND -> waitFor("camera_find_again")
             Case.CAMERA_SEARCH_DIALOG -> waitFor("camera_search_result_${TAPO.host}")
             Case.CAMERA_SIGN_IN -> {
-                waitFor("camera_find_next")
+                pickTapo()
                 click("camera_find_next")
                 waitFor("camera_signin_found")
             }
             Case.CAMERA_CHECK -> {
-                waitFor("camera_find_next")
+                pickTapo()
                 click("camera_find_next")
                 waitFor("camera_signin_found")
                 type("camera_user", "tester")
@@ -603,6 +603,16 @@ class ScreenMatrixTest(private val run: Run) {
         compose.waitForIdle()
     }
 
+    /**
+     * The search finds several cameras, so none is chosen and "Next" does nothing until one is
+     * (run 51454118584: the sign-in page never came). The first one, the Tapo, is chosen.
+     */
+    private fun pickTapo() {
+        waitFor("camera_search_result_${TAPO.host}")
+        click("camera_search_result_${TAPO.host}")
+        waitFor("camera_find_next")
+    }
+
     /** By its action, not by a tap: at a large font the button may stand below the fold. */
     private fun click(tag: String) {
         compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
@@ -677,13 +687,19 @@ class ScreenMatrixTest(private val run: Run) {
             Run("fr", SMALL_PHONE, 2f, listOf(Case.ALARM_SCREEN, Case.SETUP_SAFETY_NOTE), subset = true),
             Run("pl", PHONE, 1.3f, listOf(Case.SETTINGS_ALARM), subset = true),
             // #320: the names under "Advanced" whole, long words divided at a syllable.
-            Run("de", SMALL_PHONE, 2f, listOf(Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
+            // With the list: the values of the categories at twice the font, which may end with "…"
+            // after three lines (S3) and in no other line; the log says "allowed" where one does.
+            Run("de", SMALL_PHONE, 2f, listOf(Case.SETTINGS_LIST, Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
             Run("nl", SMALL_PHONE, 2f, listOf(Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
             Run("it", TABLET_LANDSCAPE, 1f, listOf(Case.HOME_ALARM), subset = true),
             // #284: the warning lines about the phone, at twice the font on the small phone, and
             // the check before the start with every problem, among them "Do not disturb".
             Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_DEVICE_NOTES, Case.HOME_DND_VOLUME, Case.START_CHECK), subset = true),
             Run("pl", SMALL_PHONE, 1.3f, listOf(Case.HOME_DEVICE_NOTES, Case.HOME_DND_VOLUME), subset = true),
+            // The names of the assistant's parts, measured: in Polish they did not fit side by side
+            // at font 1.3 on either phone and ended with "…" (review of #320, S2).
+            Run("pl", SMALL_PHONE, 1.3f, listOf(Case.CAMERA_FIND, Case.CAMERA_SIGN_IN, Case.CAMERA_CHECK), subset = true),
+            Run("pl", PHONE, 1.3f, listOf(Case.CAMERA_FIND), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.

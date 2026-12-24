@@ -117,7 +117,7 @@ class CameraSoundE2eTest {
         waitUntil("back with the sound", RECONNECT_MS) {
             MonitorMode.state == WatchdogState.CONNECTED && meter.probeDbfs > TONE_HEARD_DBFS
         }
-        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() && !MonitorMode.alarmSounding }
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() && !MonitorMode.alarmSounding }
     }
 
     /**
@@ -145,7 +145,7 @@ class CameraSoundE2eTest {
         assertTrue("the room is quiet: ${meter.probeDbfs} dBFS", meter.probeDbfs < QUIET_DBFS)
         assertTrue("sound arrives all the same", meter.totalBuffers > 0)
         assertFalse(MonitorMode.alarm)
-        assertFalse(Phone.alarmPlays())
+        assertFalse(Phone.anyAlarmPlayer())
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
