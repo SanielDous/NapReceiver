@@ -165,6 +165,10 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         newestOffsetMs = arrivalMs - unwrappedTicks * MS_PER_S / clockHz
     }
 
+    /** When the newest packet of the sound arrived (any packet, also a reordered one), null before any. */
+    @Synchronized
+    public fun lastSoundPacketAtMs(): Long? = lastArrivalMs
+
     /**
      * Once a tick, while the player plays the session: [positionMs] is its position, [bufferedMs]
      * what it has loaded and not played (null if unknown), [tapSoundMs] how much sound of the
@@ -342,8 +346,13 @@ public class LagControl {
      * waits for data for a moment (as it does again and again on a link too slow for the stream);
      * everything stays as it is, so that such waits neither end the time behind nor the catching
      * up. [mayReconnect]: the service could reconnect now (no alarm, nothing else under way).
+     * [flowing]: data and packets of the sound arrived in this tick. A reconnect that is due waits
+     * for such a tick, with its times kept (review of #309, as F5b does for its renewal): the new
+     * session must bring its sound within the detection time, so it does not replace one that is
+     * stalled for a moment, nor one of a camera that sends no sound in silence (F19a), whose
+     * renewal would end as an outage.
      */
-    public fun update(nowMs: Long, measure: SoundLag.Measure?, standing: Boolean, mayReconnect: Boolean): LagStep {
+    public fun update(nowMs: Long, measure: SoundLag.Measure?, standing: Boolean, mayReconnect: Boolean, flowing: Boolean = true): LagStep {
         while (reconnects.isNotEmpty() && nowMs - reconnects.first() >= RECONNECT_WINDOW_MS) reconnects.removeFirst()
         if (!standing) {
             catchingUp = false
@@ -360,7 +369,7 @@ public class LagControl {
         farBehindSinceMs = if (total >= FAR_BEHIND_MS) farBehindSinceMs ?: nowMs else null
         val due = farBehindSinceMs?.let { nowMs - it >= FAR_BEHIND_FOR_MS } == true ||
             behindSinceMs?.let { nowMs - it >= BEHIND_FOR_MS } == true
-        if (due && mayReconnect && reconnects.size < MAX_RECONNECTS) {
+        if (due && mayReconnect && flowing && reconnects.size < MAX_RECONNECTS) {
             reconnects.addLast(nowMs)
             catchingUp = false
             behindSinceMs = null

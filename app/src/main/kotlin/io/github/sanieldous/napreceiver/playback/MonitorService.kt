@@ -929,8 +929,15 @@ class MonitorService : MediaSessionService() {
         }
         val mayReconnect = standing && !snapshot.alarmSounding && !MonitorMode.alarm && !MonitorMode.alarmSounding &&
             !testAlarm && !reconnectPending && pendingMove == null
+        // Review of #309: as F5b's renewal, a reconnect for lag waits for a tick at which data and
+        // packets of the sound arrived. Packets, not decoded sound: the player plays what it holds
+        // while nothing arrives. The new session must bring its sound within the detection time, so
+        // it does not replace one that stalls for a moment, nor one of a camera that sends no sound
+        // in silence (F19a), where it would end as an outage and alarm.
+        val soundPacketAt = soundLag.lastSoundPacketAtMs()
+        val flowing = now - lastSessionDataAtMs < TICK_MS && soundPacketAt != null && now - soundPacketAt < TICK_MS
         if (measure != null) logSessionLag(measure)
-        val step = lagControl.update(now, measure, standing, mayReconnect)
+        val step = lagControl.update(now, measure, standing, mayReconnect, flowing)
         // A new connection starts at normal speed by itself (connect).
         if (step.speed != playbackSpeed && !step.reconnect) {
             playbackSpeed = step.speed
