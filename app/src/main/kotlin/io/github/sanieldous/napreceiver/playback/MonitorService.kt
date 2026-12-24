@@ -903,6 +903,9 @@ class MonitorService : MediaSessionService() {
     /** N3: the speed the player was last set to. */
     private var playbackSpeed = LagControl.NORMAL_SPEED
 
+    /** N3: the session whose measure was written to the log once ([logSessionLag]). */
+    private var lagLoggedSession = -1
+
     /**
      * N3, decision of 23.12.2026 (issue #301): once a tick, after the watchdog. While the stream is
      * connected and the player plays, the lag is measured ([SoundLag]); sound the player holds is
@@ -926,6 +929,7 @@ class MonitorService : MediaSessionService() {
         }
         val mayReconnect = standing && !snapshot.alarmSounding && !MonitorMode.alarm && !MonitorMode.alarmSounding &&
             !testAlarm && !reconnectPending && pendingMove == null
+        if (measure != null) logSessionLag(measure)
         val step = lagControl.update(now, measure, standing, mayReconnect)
         // A new connection starts at normal speed by itself (connect).
         if (step.speed != playbackSpeed && !step.reconnect) {
@@ -964,6 +968,36 @@ class MonitorService : MediaSessionService() {
 
     private fun lagText(measure: SoundLag.Measure?): String =
         measure?.let { "${it.totalMs} ms: ${it.heldMs} ms held by the player, ${it.networkMs} ms by the network" } ?: "not measured"
+
+    /**
+     * N3, review of #309: once a session, [SoundLag.ANCHOR_MS] after its first measure, the lag by
+     * the player's position beside the sound that waits before the output (the level tap). Where
+     * the first is much larger, the output holds or reports sound after the decoder, which playing
+     * faster cannot win back (an output whose timestamp lags, or a queue in it).
+     */
+    private fun logSessionLag(measure: SoundLag.Measure) {
+        if (lagLoggedSession == sessionId || measure.ageMs < SoundLag.ANCHOR_MS) return
+        lagLoggedSession = sessionId
+        val tap = measure.byTapMs
+        DiagnosticLog.add(
+            LOG_TAG,
+            "sound lag of the session: ${measure.byPositionMs} ms by the player's position, " +
+                (if (tap != null) "$tap ms waiting before the output (level tap), so ${measure.byPositionMs - tap} ms after it, " else "not counted at the level tap, ") +
+                "${measure.networkMs} ms in the network",
+        )
+    }
+
+    /**
+     * N3, review of #309: the player began to wait while it caught up. If the data kept coming,
+     * its queue ran dry and what the position counted as held was not ([SoundLag.playerRanDry]);
+     * the measure then counts only what comes on top, and catching up ends at the next tick.
+     */
+    private fun waitedWhileCatchingUp() {
+        if (!monitoring || playbackSpeed <= LagControl.NORMAL_SPEED) return
+        if (soundLag.playerRanDry(SystemClock.elapsedRealtime())) {
+            DiagnosticLog.add(LOG_TAG, "catching up ran the player dry while the data kept coming: the lag by its position was not real, it is not counted for this session")
+        }
+    }
 
     /**
      * F5b: the camera's answer to PLAY announced an `rtptime` for [channel] other than the
@@ -3098,7 +3132,7 @@ class MonitorService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, false)
             .build()
         // Debug builds only: the probe of the player's own position (does nothing in release).
-        PlayerProbe.attach(player)
+        PlayerProbe.attach(player) { levelMeter.sessionSoundMs() }
         // F11a, detailed log: where the first frame of each new decoder or output went.
         player.addAnalyticsListener(
             object : AnalyticsListener {
@@ -3230,6 +3264,7 @@ class MonitorService : MediaSessionService() {
                     if (rebuffer) {
                         rebuffers++
                         rebuffersTotal++
+                        waitedWhileCatchingUp()
                     }
                     val routine = rebuffer || (playbackState == Player.STATE_READY && everReady)
                     if (playbackState == Player.STATE_READY) {

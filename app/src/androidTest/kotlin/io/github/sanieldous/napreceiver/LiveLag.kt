@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.PlayerProbe
 import java.util.concurrent.Future
@@ -66,8 +67,23 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         return buffered.get()
     }
 
-    /** Both measures, for a log line: "player X ms, controller Y ms". */
-    fun bothMs(): String = "player ${measureMs()} ms, controller ${measureControllerMs()} ms"
+    /**
+     * Review of #309: the same lag from the level tap instead of the position, logged only: the
+     * time since the session's first sound packet less the sound of the session that passed the
+     * tap, that is what waits before the output. It leaves out the audio track's buffer after the
+     * tap. Where it is much smaller than [measureMs], the output reports its position late or holds
+     * sound after the decoder; which of the two oracles is right on the API 33 image is decided
+     * with a measurement by ear. Null where the tap does not count.
+     */
+    fun measureTapMs(): Long? {
+        check(relay.firstSoundAtMs > 0) { "the relay passed no sound" }
+        val tap = AtomicReference<Long?>()
+        instrumentation.runOnMainSync { tap.set(MonitorMode.levelMeter?.sessionSoundMs()) }
+        return tap.get()?.let { SystemClock.elapsedRealtime() - relay.firstSoundAtMs - it }
+    }
+
+    /** All measures, for a log line: "player X ms, controller Y ms, level tap Z ms". */
+    fun bothMs(): String = "player ${measureMs()} ms, controller ${measureControllerMs()} ms, level tap ${measureTapMs() ?: "not counted"} ms"
     override fun close() {
         instrumentation.runOnMainSync { controller.release() }
     }

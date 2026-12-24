@@ -9,7 +9,7 @@ import androidx.media3.common.Player
  */
 internal object PlayerProbe {
     @Suppress("UNUSED_PARAMETER")
-    fun attach(player: Player?) = Unit
+    fun attach(player: Player?, tapSoundMs: () -> Long? = { null }) = Unit
 
     fun positionMs(): Long? = null
 }

@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import kotlin.math.abs
+
 /**
  * N3, decision of 23.12.2026 (issue #301): how far the sound the player plays has fallen behind
  * the camera in this session, measured without trusting the camera's clock against the phone's.
@@ -49,18 +51,48 @@ package io.github.sanieldous.napreceiver.core.stream
  * difference passes 200 ms. Together a few hundred ms; the thresholds of [LagControl] are seconds apart.
  * The sound in the audio track's own buffer after the position is outside; it is constant.
  *
+ * **Only sound that waits before the output is caught up (review of #309, 24.12.2026).** The
+ * position can be wrong in the one direction that matters: an output whose timestamp says it has
+ * played less than it has (the API 33 image starts every session about 0.2 to 2.5 s behind by its
+ * timestamp, more the longer it has run; phones with a bad `AudioTrack.getTimestamp` exist).
+ * Then `raw` and the buffered duration grow alike, and the measure by the position counts sound
+ * that is not there; playing faster would empty the player's real queue and make sound that is on
+ * time stutter for good. So where the level tap counts the session's sound (16-bit PCM), [heldMs]
+ * is the smaller of the measure by the position and the sound that waits before the tap: the
+ * media time of the newest packet less the sound that passed the tap. Both are never too small for
+ * sound that waits in the player: the first is too large for a position that lags, the second
+ * for sound that was lost, a later start point or the first moments before the tap counts. A
+ * jump of the camera's media clock ([JUMP_MS] or more, either way) counts as no media in the
+ * second, and as the jump the player's position makes with it in the first. Sound held after the
+ * tap, in the output (a real queue there, or a timestamp that lags), is never caught up: playing
+ * faster cannot drain it. [networkMs] is not touched by this.
+ *
+ * Backstop where the tap does not count ([playerRanDry]): the player waits for data while it
+ * catches up, though packets kept arriving without a gap of [DRY_GAP_MS]. Then its queue was
+ * empty and what was counted as held was not; the measure by the position is set to zero from
+ * that moment, for the rest of the session, so that it counts only what comes on top. A wait
+ * that a gap in the data explains (a short hold of the network while it catches up) changes
+ * nothing.
+ *
  * Thread-safe: [audioPacket] comes from the thread that reads the connection.
  */
 public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
 
     /** The difference `arrival - media` of a packet, and the tick it was looked at. */
-    private class Sample(val atMs: Long, val offsetMs: Long)
+    private class Sample(val atMs: Long, var offsetMs: Long)
+
+    /** A gap between two packets of [gapMs] that ended at [endMs]. */
+    private class Gap(val endMs: Long, val gapMs: Long)
 
     private var firstTimestamp = NO_TIMESTAMP
     private var lastTimestamp = NO_TIMESTAMP
     private var unwrappedTicks = 0L
     private var newestTicks = Long.MIN_VALUE
     private var clockHz = 0
+
+    /** The media of the session without the jumps of the camera's clock, and its newest; see the class. */
+    private var mediaTicks = 0L
+    private var newestMediaTicks = 0L
 
     /** `arrival - media` of the newest packet; null before the first. */
     private var newestOffsetMs: Long? = null
@@ -73,6 +105,16 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
     private var firstMeasureAtMs: Long? = null
     private val window = ArrayDeque<Sample>()
 
+    private var lastArrivalMs: Long? = null
+    private val gaps = ArrayDeque<Gap>()
+
+    /** Held by the position and before the tap at the last measure, for [playerRanDry]. */
+    private var lastByPositionMs: Long? = null
+    private var lastHeldByTapMs: Long? = null
+
+    /** What the position counted as held that was not, learned at a dry run ([playerRanDry]). */
+    private var positionErrorMs = 0L
+
     /** A packet of the sound arrived at [arrivalMs], with RTP [timestamp] and the track's [clockHz]. */
     @Synchronized
     public fun audioPacket(arrivalMs: Long, timestamp: Long, clockHz: Int) {
@@ -83,15 +125,34 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
             lastTimestamp = stamp
             unwrappedTicks = 0
             newestTicks = Long.MIN_VALUE
+            mediaTicks = 0
+            newestMediaTicks = 0
             this.clockHz = clockHz
         }
+        lastArrivalMs?.let { last ->
+            if (arrivalMs - last >= DRY_GAP_MS) gaps.addLast(Gap(arrivalMs, arrivalMs - last))
+        }
+        lastArrivalMs = arrivalMs
+        while (gaps.isNotEmpty() && arrivalMs - gaps.first().endMs > GAP_MEMORY_MS) gaps.removeFirst()
         // Modulo 2^32, as a signed step: an older packet steps back, the wrap steps on.
         val step = ((stamp - lastTimestamp) and TIMESTAMP_MASK).let { if (it >= HALF) it - FULL else it }
         unwrappedTicks += step
         lastTimestamp = stamp
+        if (abs(step) >= JUMP_MS * clockHz / MS_PER_S) {
+            // A jump of the camera's media clock (or a loss of that much): the player's position
+            // jumps with it (Media3 resyncs past 200 ms), so the newest media time and the offsets
+            // of the window move by the jump, and the media of the session counts none of it.
+            val jumpMs = step * MS_PER_S / clockHz
+            newestTicks = unwrappedTicks
+            newestOffsetMs = arrivalMs - unwrappedTicks * MS_PER_S / clockHz
+            window.forEach { it.offsetMs -= jumpMs }
+            return
+        }
+        mediaTicks += step
         // Only the newest media time counts; a packet reordered behind it adds nothing.
         if (unwrappedTicks <= newestTicks) return
         newestTicks = unwrappedTicks
+        newestMediaTicks = maxOf(newestMediaTicks, mediaTicks)
         newestOffsetMs = arrivalMs - unwrappedTicks * MS_PER_S / clockHz
     }
 
@@ -107,15 +168,40 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         if (raw < smallestRawMs) smallestRawMs = raw
         if (bufferedMs != null && bufferedMs >= 0) baseMs = minOf(baseMs, raw - bufferedMs)
         val first = firstMeasureAtMs ?: nowMs.also { firstMeasureAtMs = it }
-        if (tapSoundMs != null && nowMs - first <= ANCHOR_MS) {
-            val heldBySound = (newestTicks * MS_PER_S / clockHz - tapSoundMs).coerceAtLeast(0)
-            baseMs = minOf(baseMs, raw - heldBySound)
-        }
+        val heldByTap = tapSoundMs?.let { (newestMediaTicks * MS_PER_S / clockHz - it).coerceAtLeast(0) }
+        if (heldByTap != null && nowMs - first <= ANCHOR_MS) baseMs = minOf(baseMs, raw - heldByTap)
         window.addLast(Sample(nowMs, offset))
         while (window.isNotEmpty() && nowMs - window.first().atMs > networkWindowMs) window.removeFirst()
         val earliest = window.minOf { it.offsetMs }
-        val held = if (baseMs != Long.MAX_VALUE) (raw - baseMs).coerceAtLeast(0) else raw - smallestRawMs
-        return Measure(heldMs = held, networkMs = offset - earliest)
+        val counted = if (baseMs != Long.MAX_VALUE) raw - baseMs else raw - smallestRawMs
+        val byPosition = (counted - positionErrorMs).coerceAtLeast(0)
+        lastByPositionMs = byPosition
+        lastHeldByTapMs = heldByTap
+        return Measure(
+            heldMs = heldByTap?.let { minOf(byPosition, it) } ?: byPosition,
+            networkMs = offset - earliest,
+            byPositionMs = byPosition,
+            byTapMs = heldByTap,
+            ageMs = nowMs - first,
+        )
+    }
+
+    /**
+     * Backstop where the level tap does not count (see the class): the player began to wait for
+     * data at [atMs] while it caught up. If packets kept arriving without a gap of [DRY_GAP_MS] in
+     * the [DRY_LOOKBACK_MS] before, and the sound before the tap (where counted) was under
+     * [DRY_TAP_MS] at the last measure, its queue ran dry: what the position counted as held was
+     * not, and from now on it counts only what comes on top. True if so.
+     */
+    @Synchronized
+    public fun playerRanDry(atMs: Long): Boolean {
+        val counted = lastByPositionMs ?: return false
+        val last = lastArrivalMs ?: return false
+        if (atMs - last >= DRY_GAP_MS) return false
+        if (gaps.any { it.endMs > atMs - DRY_LOOKBACK_MS }) return false
+        if ((lastHeldByTapMs ?: 0) >= DRY_TAP_MS) return false
+        positionErrorMs += counted
+        return true
     }
 
     /** A new session: its packets, position and base are its own. */
@@ -125,20 +211,36 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         lastTimestamp = NO_TIMESTAMP
         unwrappedTicks = 0
         newestTicks = Long.MIN_VALUE
+        mediaTicks = 0
+        newestMediaTicks = 0
         clockHz = 0
         newestOffsetMs = null
         smallestRawMs = Long.MAX_VALUE
         baseMs = Long.MAX_VALUE
         firstMeasureAtMs = null
         window.clear()
+        lastArrivalMs = null
+        gaps.clear()
+        lastByPositionMs = null
+        lastHeldByTapMs = null
+        positionErrorMs = 0
     }
 
     /**
-     * [heldMs]: sound the player received beyond its normal buffer, which playing faster wins
-     * back. [networkMs]: how much later than lately the sound arrives, held in the camera's or the
-     * network's queue, which only a new connection leaves behind. [totalMs]: both.
+     * [heldMs]: sound that waits before the output beyond its normal buffer, which playing faster
+     * wins back: the smaller of [byPositionMs] and [byTapMs]. [networkMs]: how much later than
+     * lately the sound arrives, held in the camera's or the network's queue, which only a new
+     * connection leaves behind. [totalMs]: both. [byPositionMs]: held by the player's position;
+     * [byTapMs]: what waits before the level tap (null where it does not count). [ageMs]: since the
+     * session's first measure.
      */
-    public data class Measure(val heldMs: Long, val networkMs: Long) {
+    public data class Measure(
+        val heldMs: Long,
+        val networkMs: Long,
+        val byPositionMs: Long = heldMs,
+        val byTapMs: Long? = null,
+        val ageMs: Long = 0,
+    ) {
         val totalMs: Long get() = heldMs + networkMs
     }
 
@@ -149,6 +251,26 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         /** How long from the first measure of a session the sound at the level tap anchors the measure. */
         public const val ANCHOR_MS: Long = 10_000
 
+        /** A step of the media clock of this much or more is a jump, not media (packets are 20 to 130 ms). */
+        public const val JUMP_MS: Long = 1_000
+
+        /**
+         * A gap between packets that explains a wait of the player. Packets of sound come every
+         * 20 to 130 ms; a catch-up runs with at least 0.5 s held and drains 0.1 s a second, so a
+         * hold of the network that empties it is longer than 0.45 s.
+         */
+        public const val DRY_GAP_MS: Long = 300
+
+        /** How far before the wait a gap still explains it. */
+        public const val DRY_LOOKBACK_MS: Long = 2_000
+
+        /**
+         * Sound before the tap under which a wait means the queue ran dry. At 1.1x the queue falls
+         * by 0.1 s a tick, so a queue that runs dry held less than this at the tick before.
+         */
+        public const val DRY_TAP_MS: Long = 300
+
+        private const val GAP_MEMORY_MS = 30_000L
         private const val NO_TIMESTAMP = -1L
         private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
         private const val FULL = 1L shl 32

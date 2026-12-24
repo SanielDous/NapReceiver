@@ -17,7 +17,8 @@ import androidx.media3.common.Player
  * - [positionMs]: the player's position now, for the tests ([LiveLag] and the short holds); main
  *   thread only, as the player wants.
  * - While a player is attached, one logcat line a second (tag [TAG]): elapsed realtime, position,
- *   state, playing, and the player's own buffered duration. Logcat only, not the diagnostic log,
+ *   state, playing, the player's own buffered duration and the sound of the session that passed the
+ *   level tap (review of #309: where the two differ, the output reports late). Logcat only, not the diagnostic log,
  *   whose ring of details the tests read.
  *
  * The release build has its own [PlayerProbe] with [attach] alone, which does nothing; it holds no
@@ -30,6 +31,7 @@ internal object PlayerProbe {
 
     private val main = Handler(Looper.getMainLooper())
     private var player: Player? = null
+    private var tapSoundMs: () -> Long? = { null }
 
     private val line = object : Runnable {
         override fun run() {
@@ -37,16 +39,18 @@ internal object PlayerProbe {
             Log.i(
                 TAG,
                 "player probe: elapsed ${SystemClock.elapsedRealtime()} ms, position ${held.currentPosition} ms, " +
-                    "state ${held.playbackState}, playing ${held.isPlaying}, buffered ${held.totalBufferedDuration} ms ahead",
+                    "state ${held.playbackState}, playing ${held.isPlaying}, buffered ${held.totalBufferedDuration} ms ahead, " +
+                    "level tap ${tapSoundMs() ?: "not counted"} ms of the session",
             )
             main.postDelayed(this, EVERY_MS)
         }
     }
 
-    /** Main thread: the service's player from now on, or none. */
-    fun attach(player: Player?) {
+    /** Main thread: the service's player from now on, or none, and the sound of the session at the level tap. */
+    fun attach(player: Player?, tapSoundMs: () -> Long? = { null }) {
         main.removeCallbacks(line)
         this.player = player
+        this.tapSoundMs = tapSoundMs
         if (player != null) main.post(line)
     }
 

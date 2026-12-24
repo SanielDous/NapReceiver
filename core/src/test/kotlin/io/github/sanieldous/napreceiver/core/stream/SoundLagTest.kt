@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -301,14 +302,19 @@ class SoundLagTest {
         assertTrue(s.measure().heldMs in 1_750..1_850, "${s.measure()}")
     }
 
-    /** A stream with sound alone: Media3's buffered duration is the sound's own, and the tap agrees. */
+    /**
+     * A stream with sound alone: Media3's buffered duration is the sound's own, and the tap agrees,
+     * less the audio track's buffer after the tap (200 ms here), which playing faster cannot drain.
+     */
     @Test
     fun `a slow start of a stream without picture counts by either measure`() {
-        for (tap in listOf(false, true)) {
-            val s = SlowStart(startMs = 1_500, tap = tap)
-            s.packets(5_000)
-            assertTrue(s.measure().heldMs in 1_450..1_550, "tap $tap: ${s.measure()}")
-        }
+        val byPosition = SlowStart(startMs = 1_500)
+        byPosition.packets(5_000)
+        assertTrue(byPosition.measure().heldMs in 1_450..1_550, "${byPosition.measure()}")
+        val withTap = SlowStart(startMs = 1_500, tap = true)
+        withTap.packets(5_000)
+        assertTrue(withTap.measure().heldMs in 1_250..1_350, "${withTap.measure()}")
+        assertTrue(withTap.measure().byPositionMs in 1_450..1_550, "${withTap.measure()}")
         // The tap alone, as for a player that tells no buffered duration.
         val s = SlowStart(startMs = 1_500, pictureLate = true, tap = true)
         s.packets(5_000)
@@ -338,6 +344,256 @@ class SoundLagTest {
             s.packets(1_000)
             assertEquals(0, s.measure().heldMs)
         }
+    }
+
+    /**
+     * Review of #309 (24.12.2026): a session at the level of packets, to check that the measure
+     * of held sound is never too small for sound that waits before the output, and too large in
+     * none of the ways that make on-time sound stutter. G.711 packets of 20 ms from the camera go
+     * through a link that passes [linkShare] of them (the rest wait in the network) and may lose
+     * some; arrived packets wait in the player's queue, from which the output takes them into its
+     * track buffer of 200 ms (the level tap counts what goes there) and plays them at the speed set.
+     * The player waits once its queue runs dry, until 250 ms are there again. Its position is the
+     * media time of what it plays (Media3 follows a jump of the media time); [lateMs] makes the
+     * output report it that much late (the API 33 image, phones with a bad timestamp).
+     */
+    internal class Packets(
+        private val lateMs: Long = 0,
+        firstTimestamp: Long = 1_000_000L,
+        private val tapCounts: Boolean = true,
+    ) {
+        val lag = SoundLag()
+        var nowMs = 200_000L
+        private var timestamp = firstTimestamp
+        private var mediaMs = 0L
+        private val network = ArrayDeque<Long>()
+        private val queue = ArrayDeque<Long>()
+        private var trackMs = 0.0
+        private var playingMediaMs = 0.0
+        private var tapMs = 0L
+        private var linkCredit = 0.0
+        private var skipFirstMs = 0L
+        private var sentMs = 0L
+        private var trackEndMediaMs: Long? = null
+        var waiting = true
+        var underruns = 0
+        var dryCalls = mutableListOf<Boolean>()
+
+        /** Sound that waits before the output: what a faster speed can win back. */
+        val waitingMs get() = queue.size * 20L
+
+        /** The player starts playing only from this much media after the first packet. */
+        fun startAt(ms: Long) {
+            skipFirstMs = ms
+        }
+
+        /** The camera's media clock jumps by [ms] (a changed description), the player follows. */
+        fun jump(ms: Long) {
+            timestamp = (timestamp + ms * 8) and 0xFFFF_FFFFL
+            mediaMs += ms
+        }
+
+        /**
+         * [ms] pass. [linkShare] of the packets get through, [lose] loses every packet that gets
+         * through, [speed] is the speed set; [onDry] is called when the player begins to wait while
+         * it catches up, as the service does.
+         */
+        fun run(ms: Long, speed: Float = 1f, linkShare: Double = 1.0, lose: Boolean = false, onDry: (() -> Unit)? = null) =
+            repeat((ms / 20).toInt()) {
+                nowMs += 20
+                timestamp = (timestamp + 160) and 0xFFFF_FFFFL
+                mediaMs += 20
+                sentMs += 20
+                network.addLast(timestamp)
+                val media = mediaMs
+                val sent = sentMs
+                linkCredit += linkShare
+                while (linkCredit >= 1 && network.isNotEmpty()) {
+                    linkCredit -= 1
+                    val stamp = network.removeFirst()
+                    if (lose) continue
+                    lag.audioPacket(nowMs, stamp, 8_000)
+                    val packetMedia = media - network.size * 20L
+                    if (sent - network.size * 20L > skipFirstMs) queue.addLast(packetMedia)
+                }
+                if (network.isEmpty()) linkCredit = minOf(linkCredit, 1.0)
+                if (waiting) {
+                    if (queue.size * 20 >= 250) waiting = false
+                    return@repeat
+                }
+                // The output takes from the queue into its track and plays 20 ms of output.
+                while (trackMs < 200 && queue.isNotEmpty()) {
+                    val packet = queue.removeFirst()
+                    val end = trackEndMediaMs
+                    if (end == null || trackMs <= 0) {
+                        playingMediaMs = packet - 20.0
+                    } else if (abs(packet - 20 - end) > 200) {
+                        // Media3 resyncs its position past 200 ms: a jump of the media time.
+                        playingMediaMs += packet - 20 - end
+                    }
+                    trackEndMediaMs = packet
+                    trackMs += 20
+                    tapMs += 20
+                }
+                val played = minOf(trackMs, 20.0 * speed)
+                trackMs -= played
+                playingMediaMs += played
+                if (trackMs <= 0 && queue.isEmpty()) {
+                    waiting = true
+                    underruns++
+                    if (speed > 1f && onDry != null) onDry()
+                }
+            }
+
+        fun measure(): SoundLag.Measure? {
+            if (waiting) return null
+            val position = 900_000L + playingMediaMs.toLong() - lateMs
+            val buffered = waitingMs + trackMs.toLong() + lateMs
+            return lag.measure(nowMs, position, buffered, if (tapCounts) tapMs else null)
+        }
+    }
+
+    /** Run [p] with the lag control for [seconds], as the service does once a second. */
+    private fun control(p: Packets, seconds: Int, linkShare: (Int) -> Double = { 1.0 }): Triple<List<Int>, List<Int>, Float> {
+        val control = LagControl()
+        var speed = 1f
+        val catchUps = mutableListOf<Int>()
+        val reconnects = mutableListOf<Int>()
+        for (second in 1..seconds) {
+            p.run(1_000, speed, linkShare(second)) { p.dryCalls += p.lag.playerRanDry(p.nowMs) }
+            val step = control.update(p.nowMs, p.measure(), standing = true, mayReconnect = true)
+            if (step.speed > speed) catchUps += second
+            if (step.reconnect) reconnects += second
+            speed = step.speed
+        }
+        return Triple(catchUps, reconnects, speed)
+    }
+
+    /** The measure where it can be read, and the truth: sound that waits before the output. */
+    private fun assertNeverTooSmall(p: Packets, case: String) {
+        val m = checkNotNull(p.measure()) { "$case: the player waits" }
+        assertTrue(m.heldMs >= p.waitingMs - 60, "$case: held ${m.heldMs} ms, waiting ${p.waitingMs} ms: $m")
+    }
+
+    @Test
+    fun `held by the tap is never too small, also across lost packets, a later start, a jump and the wrap`() {
+        // A real lag of 2 s before the output, in each case.
+        val lost = Packets()
+        lost.run(2_000)
+        lost.run(500, lose = true)
+        lost.run(5_000)
+        lost.run(2_000, linkShare = 0.0)
+        lost.run(2_000, linkShare = 2.0)
+        assertNeverTooSmall(lost, "lost packets")
+
+        val later = Packets()
+        later.startAt(1_000)
+        later.run(3_000)
+        later.run(2_000, linkShare = 0.0)
+        later.run(2_000, linkShare = 2.0)
+        assertNeverTooSmall(later, "a later start point")
+
+        for (jumpMs in listOf(10_000L, -10_000L)) {
+            val jumped = Packets()
+            jumped.run(3_000)
+            jumped.run(2_000, linkShare = 0.0)
+            jumped.run(2_000, linkShare = 2.0)
+            jumped.jump(jumpMs)
+            jumped.run(5_000)
+            assertNeverTooSmall(jumped, "a jump of $jumpMs ms")
+            val m = checkNotNull(jumped.measure())
+            assertTrue(m.networkMs < 200, "a jump of $jumpMs ms is no network lag: $m")
+            assertTrue(m.heldMs <= jumped.waitingMs + 300, "a jump of $jumpMs ms adds no held sound: $m, waiting ${jumped.waitingMs}")
+        }
+
+        val wrap = Packets(firstTimestamp = 0xFFFF_FFFFL - 8_000 * 2)
+        wrap.run(3_000)
+        wrap.run(2_000, linkShare = 0.0)
+        wrap.run(2_000, linkShare = 2.0)
+        assertNeverTooSmall(wrap, "the wrap of the timestamps")
+
+        val beforeTap = Packets(tapCounts = false)
+        beforeTap.run(3_000)
+        beforeTap.run(2_000, linkShare = 0.0)
+        beforeTap.run(2_000, linkShare = 2.0)
+        assertNeverTooSmall(beforeTap, "no count at the tap yet")
+    }
+
+    /**
+     * A link too slow for the stream: packets arrive late and wait in the network. Neither measure
+     * counts that as held (the player's queue is not longer for it), the network part does, and
+     * the total = held + network still reconnects the session.
+     */
+    @Test
+    fun `a link too slow for the stream is network lag, and the session still reconnects`() {
+        val p = Packets()
+        p.run(5_000)
+        val (catchUps, reconnects, _) = control(p, 60) { second -> if (second <= 40) 0.5 else 1.0 }
+        assertEquals(emptyList(), catchUps, "nothing held to catch up")
+        assertTrue(reconnects.isNotEmpty(), "the session reconnects: $reconnects")
+    }
+
+    /**
+     * The output reports its position late while the sound is on time (review of #309): before,
+     * from 1.3 s the app caught up for good and the player ran dry every few seconds, and from
+     * 2.5 s it also reconnected three times and said the sound was delayed. With the tap it does
+     * nothing. Where the tap does not count, the backstop ends it at the first wait.
+     */
+    @Test
+    fun `an output that reports its position late makes no catching up`() {
+        for (late in listOf(1_100L, 1_300L, 2_500L)) {
+            val p = Packets(lateMs = late)
+            val (catchUps, reconnects, _) = control(p, 600)
+            assertEquals(emptyList(), catchUps, "$late ms late, tap")
+            assertEquals(emptyList(), reconnects, "$late ms late, tap")
+            assertEquals(0, p.underruns, "$late ms late, tap: the player never waits")
+
+            val blind = Packets(lateMs = late, tapCounts = false)
+            val (blindCatchUps, blindReconnects, speed) = control(blind, 600)
+            assertTrue(blindCatchUps.size <= 1, "$late ms late, no tap: $blindCatchUps")
+            assertEquals(emptyList(), blindReconnects, "$late ms late, no tap")
+            assertTrue(blind.underruns <= 1, "$late ms late, no tap: ${blind.underruns} waits")
+            assertEquals(1f, speed)
+        }
+    }
+
+    /**
+     * The backstop must not take away a real lag: a short hold of the network while the player
+     * catches up 3 s, long enough to run its queue dry, is explained by the gap in the data, so
+     * the measure is kept, and the backlog that arrives after the hold is caught up.
+     */
+    @Test
+    fun `a hold of the network while catching up does not count as running dry`() {
+        val p = Packets(tapCounts = false)
+        p.run(3_000)
+        p.run(3_000, linkShare = 0.0)
+        p.run(3_000, linkShare = 2.0)
+        val control = LagControl()
+        var speed = 1f
+        var caughtUpAt: Int? = null
+        for (second in 1..120) {
+            // At 10 s into catching up the link holds 2.5 s, longer than what is left in the queue.
+            val share = if (second in 11..13) 0.0 else if (second in 14..16) 1.9 else 1.0
+            p.run(1_000, speed, share) { p.dryCalls += p.lag.playerRanDry(p.nowMs) }
+            val step = control.update(p.nowMs, p.measure(), standing = true, mayReconnect = true)
+            if (speed > 1f && step.speed == 1f && caughtUpAt == null) caughtUpAt = second
+            speed = step.speed
+        }
+        assertTrue(p.dryCalls.isNotEmpty(), "the hold ran the queue dry while catching up")
+        assertTrue(p.dryCalls.none { it }, "a wait the gap explains is not a dry run: ${p.dryCalls}")
+        assertTrue(checkNotNull(caughtUpAt) { "caught up" } > 16, "caught up at $caughtUpAt s, after the backlog")
+        assertTrue(p.waitingMs <= 600, "the real lag is won back: ${p.waitingMs} ms")
+    }
+
+    /** Where the tap counts and still held sound, a wait is not the queue running dry (the picture, say). */
+    @Test
+    fun `a wait with sound before the tap is not a dry run`() {
+        val p = Packets()
+        p.run(3_000)
+        p.run(2_000, linkShare = 0.0)
+        p.run(2_000, linkShare = 2.0)
+        checkNotNull(p.measure())
+        assertFalse(p.lag.playerRanDry(p.nowMs))
     }
 
     @Test
