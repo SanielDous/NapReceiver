@@ -249,7 +249,7 @@ instrumentation argument `cameraVariety=all` the full set, in block 5 of the big
 - `CameraCredentialsE2eTest`: a long camera name with odd characters, and credentials with a space,
   `+ & @ : / ? # %41` and letters outside ASCII; `TrackRelay.account` plays a camera that asks for
   them (MediaMTX takes only a few characters in a password and its Basic sign-in refuses a colon).
-  Sample: Digest, typed into the fields. Full set: also the whole address pasted with Basic, and a
+  Sample: Digest, typed into the fields, and the whole address pasted with Basic. Full set: also a
   password of 64 characters (Media3 breaks its Basic header into two lines). The check passes, the
   camera is saved as typed, monitoring connects again by itself, and neither name nor credentials
   are in the detailed log.
