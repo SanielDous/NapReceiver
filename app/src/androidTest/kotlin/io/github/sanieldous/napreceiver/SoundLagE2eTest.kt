@@ -126,10 +126,13 @@ class SoundLagE2eTest {
     @Test
     fun aSlowStartThatLeftTheSoundBehindIsCaughtUp() {
         relay().mediaDelayMs = SLOW_START_LINK_MS
+        // Cleared before the start: since the sound starts without waiting for the picture (#304),
+        // catching up can begin on the tick that connects, before the test saw "Verbunden" (CI run
+        // 51568341982: the player ran at 1.1x from its first second, and the line was cleared).
+        DiagnosticLog.clear()
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         val connections = relay().openedConnections.get()
-        DiagnosticLog.clear()
         val connectedAt = SystemClock.elapsedRealtime()
         waitUntil("the player catches up the slow start", TICKS_MS) { "catching up at 1.1x" in DiagnosticLog.text() }
         waitUntil("the sound caught up", SLOW_START_CAUGHT_UP_MS) { "sound caught up" in DiagnosticLog.text() }

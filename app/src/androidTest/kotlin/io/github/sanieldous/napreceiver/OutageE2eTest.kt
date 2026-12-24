@@ -510,9 +510,20 @@ class OutageE2eTest {
         waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Past the end of the longest wait of the settings, with room for a slow runner.
         SystemClock.sleep(SHORT.maxReconnectDelaySeconds * 1_000L + TICKS_MS)
+        // N3 (#309): the relay passes on the 8 to 9 s of sound it held, and the app may reconnect to
+        // the live stream for that lag, as a renewal; that is no attempt (CI run 51568341982: one
+        // at 10 s after "Verbunden"). Every connection beyond those is an attempt that tore down
+        // the session.
+        val lagReconnects = { Regex("reconnecting to the live stream").findAll(DiagnosticLog.text()).count() }
+        // A reconnect for lag that is just under way opens its connection right after its log line.
+        runCatching { waitUntil("the connections settle", UI_MS) { relay().openedConnections.get() == connections + lagReconnects() } }
         val log = DiagnosticLog.text()
         assertEquals("no further attempt: $log", attemptsBefore + 1, attemptLines())
-        assertEquals("the session that brought its sound was left alone: $log", connections, relay().openedConnections.get())
+        assertEquals(
+            "the session that brought its sound was left alone by the attempts (reconnects for lag: ${lagReconnects()}): $log",
+            connections + lagReconnects(),
+            relay().openedConnections.get(),
+        )
         assertEquals(log, WatchdogState.CONNECTED, MonitorMode.state)
     }
 
@@ -959,11 +970,15 @@ class OutageE2eTest {
 
         /**
          * Issue #301: the camera's rate is measured this long; then the relay passes half of it for
-         * [SHORTAGE_MS] (PR #298 measured 10.9 s behind after 20 s at 50 %), then all of it, and
-         * the backlog reaches the player within [AFTER_SHORTAGE_MS].
+         * [SHORTAGE_MS] (PR #298 measured 10.9 s behind after 20 s at 50 %, so about 3.8 s after
+         * 7 s), then all of it, and the backlog reaches the player within [AFTER_SHORTAGE_MS]. Under
+         * the 5 s from which the app reconnects to the live stream (N3, #309): a shortage of 20 s
+         * did, and left no held sound (CI run 51568341982). The player then holds about 3.8 s, of
+         * which catching up at 1.1x takes some 0.3 s before the link stops: about 1 s over
+         * [HELD_SOUND_MS].
          */
         const val RATE_SAMPLE_MS = 5_000L
-        const val SHORTAGE_MS = 20_000L
+        const val SHORTAGE_MS = 7_000L
         const val AFTER_SHORTAGE_MS = 3_000L
 
         /**
