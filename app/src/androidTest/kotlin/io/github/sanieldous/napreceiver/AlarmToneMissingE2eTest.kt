@@ -156,11 +156,22 @@ class AlarmToneMissingE2eTest {
             alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
         }
 
-        // Night again: no alarm screen, the screen dark and locked.
+        // Night again: no alarm screen, the screen dark and locked. Android decides on the full
+        // screen intent of the first post a moment after the post, and a screen going dark in that
+        // moment gets the alarm screen (first run of this test: opened 0.2 s after the screen went
+        // off). So the first post is given time to settle, the alarm screen closed if it opened,
+        // and the dark phone watched once before the tone may play: what follows must not differ.
+        SystemClock.sleep(SETTLE_MS)
         Phone.finishAll(AlarmActivity::class.java)
+        Phone.waitFor("the alarm screen is closed", UI_MS) { Phone.resumed<AlarmActivity>() == null }
         Phone.screenOff()
         Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
-        assertTrue("no alarm screen while dark", Phone.resumed<AlarmActivity>() == null)
+        val darkUntil = SystemClock.elapsedRealtime() + QUIET_MS
+        while (SystemClock.elapsedRealtime() < darkUntil) {
+            assertFalse("the screen stays dark before the tone plays", Phone.interactive())
+            assertTrue("no alarm screen while dark", Phone.resumed<AlarmActivity>() == null)
+            SystemClock.sleep(POLL_MS)
+        }
 
         // The tone may play from now on: the next start plays it, at the latest after the minute.
         AlarmPlayer.failingTonesForTests = 0
@@ -355,6 +366,9 @@ class AlarmToneMissingE2eTest {
 
         /** How long after the rewrite the phone must stay dark and without the alarm screen. */
         const val QUIET_MS = 3_000L
+
+        /** Time for Android to show the first post of the alarm, as heads-up or alarm screen. */
+        const val SETTLE_MS = 3_000L
 
         /** The slow new start comes at the first check after the minute: up to one interval later. */
         const val RESTART_MARGIN_MS = AlarmToneCheck.INTERVAL_MS + 10_000L
