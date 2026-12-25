@@ -31,7 +31,8 @@ package io.github.sanieldous.napreceiver.core.watchdog
  * - A stuck player is an outage for every format (issue #312, decision of 23.12.2026): while
  *   connected, a player that holds sound and gives none to the speaker for the detection time
  *   ([WatchdogEvent.PlayerHeld]) is "no sound", also where data alone keeps the connection (F19a).
- *   A camera that sends no sound in a quiet room leaves the player with none to hold.
+ *   The hold is judged by the camera's sound packets that keep arriving ([HeldSound]), not by the
+ *   player's renderer: a camera that sends no sound in a quiet room gives the player none to hold.
  *
  * Not thread-safe. Call from a single thread.
  */

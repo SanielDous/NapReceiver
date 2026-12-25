@@ -18,6 +18,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.PlayerProbe
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,8 +37,14 @@ import org.junit.runner.RunWith
  * Both sides: (1) the player waits with its sound in hand while the camera's packets keep flowing
  * (the video renderer holds it, a test hook of the debug build) and (2) its playback thread stands
  * still (a test hook) lead to the outage "no sound" and, for (1), to the alarm; (3) the camera
- * sends no sound while the player is healthy, as one with suppression of pauses in a quiet room:
+ * sends no sound while the player is healthy, as one with suppression of pauses in a quiet room,
+ * and Media3's audio renderer stays ready all the while (a test hook keeps the sink "pending", as
+ * Media3's own sink is while its output runs dry): connected, no alarm; (4) the camera sends one
+ * sound packet every 400 ms, as Opus with DTX does in silence, and the player plays them:
  * connected, no alarm.
+ *
+ * The hold is judged by the sound packets that keep arriving, never by the renderer (review of PR
+ * #364): (3) shows the renderer's word is not taken, (4) that sparse packets a player plays are no hold.
  */
 @RunWith(AndroidJUnit4::class)
 class StuckPlayerE2eTest {
@@ -75,6 +82,7 @@ class StuckPlayerE2eTest {
     fun tearDown() {
         MonitorService.videoHoldsPlayerForTests = false
         MonitorService.playbackThreadHangsForTests = false
+        MonitorService.soundSinkPendingForTests = false
         try {
             Cleanup.stopMonitoring(context)
         } finally {
@@ -164,7 +172,10 @@ class StuckPlayerE2eTest {
     /**
      * (3) The other side (F19a): the camera sends its picture and no sound, a camera that suppresses
      * pauses in a quiet room, and the player is healthy. Longer than detection time and grace
-     * period together: connected all the time, no alarm.
+     * period together: connected all the time, no alarm. Its audio renderer stays ready all the
+     * while, as on a phone whose output does not run dry in Media3's eyes: the sink says it has
+     * sound to play (a test hook), so that the test does not rest on the emulator, whose output is
+     * taken away every ~570 ms of silence and lets the player flap (run 51815009218).
      */
     @Test
     fun aQuietCameraWithAHealthyPlayerDoesNotAlarm() {
@@ -173,14 +184,28 @@ class StuckPlayerE2eTest {
         DiagnosticLog.clear()
         val dropped = checkNotNull(relay).droppedAudioPackets.get()
         val pictures = checkNotNull(relay).videoPackets.get()
+        MonitorService.soundSinkPendingForTests = true
         val cutAt = SystemClock.elapsedRealtime()
         checkNotNull(relay).audio = false
+        var readySinceMs: Long? = null
+        var longestReadyMs = 0L
         while (SystemClock.elapsedRealtime() < cutAt + DETECTION_MS + GRACE_MS + TICKS_MS) {
             val log = DiagnosticLog.text()
             assertEquals("F19a: no outage for a quiet camera: $log", WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse("no alarm: $log", MonitorMode.alarm)
+            val now = SystemClock.elapsedRealtime()
+            if (playbackState() == PLAYER_READY) {
+                val since = readySinceMs ?: now.also { readySinceMs = it }
+                longestReadyMs = maxOf(longestReadyMs, now - since)
+            } else {
+                readySinceMs = null
+            }
             SystemClock.sleep(POLL_MS)
         }
+        MonitorService.soundSinkPendingForTests = false
+        // The positive control of the hook: the player stood ready, its audio renderer with it,
+        // longer than the detection time, while no sound reached it.
+        assertTrue("the player stood ready through the silence: longest $longestReadyMs ms", longestReadyMs > DETECTION_MS + GRACE_MS)
         // The positive controls: no sound reached the phone or its speaker, the picture went on.
         val buffers = meter.totalBuffers
         SystemClock.sleep(CHECK_MS)
@@ -193,6 +218,54 @@ class StuckPlayerE2eTest {
             MonitorMode.state == WatchdogState.CONNECTED && meter.probeDbfs > TONE_HEARD_DBFS
         }
         assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * (4) The camera sends one sound packet every 400 ms and drops the rest, as one with Opus DTX
+     * in silence; the player decodes and plays each. Longer than detection time and grace period:
+     * connected all the time, no alarm. What is asserted besides: the sparse packets kept arriving
+     * (so the hold's first sign held all the time) and decoded sound kept reaching the level tap
+     * (so it is the decoded sound that keeps the stream, as it would for a real DTX camera).
+     */
+    @Test
+    fun aCameraWithSparseSoundPacketsThatThePlayerPlaysDoesNotAlarm() {
+        start()
+        val meter = checkNotNull(MonitorMode.levelMeter)
+        DiagnosticLog.clear()
+        val passed = checkNotNull(relay).audioPackets.get()
+        val sparseAt = SystemClock.elapsedRealtime()
+        checkNotNull(relay).audioEveryMs = SPARSE_MS
+        var buffers = meter.totalBuffers
+        var lastDecodedAt = sparseAt
+        var longestWithoutSoundMs = 0L
+        while (SystemClock.elapsedRealtime() < sparseAt + DETECTION_MS + GRACE_MS + TICKS_MS) {
+            val log = DiagnosticLog.text()
+            assertEquals("sparse packets that are played are no outage: $log", WatchdogState.CONNECTED, MonitorMode.state)
+            assertFalse("no alarm: $log", MonitorMode.alarm)
+            val now = SystemClock.elapsedRealtime()
+            if (meter.totalBuffers > buffers) {
+                buffers = meter.totalBuffers
+                lastDecodedAt = now
+            }
+            longestWithoutSoundMs = maxOf(longestWithoutSoundMs, now - lastDecodedAt)
+            SystemClock.sleep(POLL_MS)
+        }
+        val sent = checkNotNull(relay).audioPackets.get() - passed
+        val window = SystemClock.elapsedRealtime() - sparseAt
+        checkNotNull(relay).audioEveryMs = 0
+        assertTrue("the sparse packets kept arriving: $sent in $window ms", sent >= window / SPARSE_MS / 2)
+        assertTrue("decoded sound kept coming: longest pause $longestWithoutSoundMs ms", longestWithoutSoundMs < DETECTION_MS)
+        waitUntil("the tone is heard again", RECONNECT_MS) {
+            MonitorMode.state == WatchdogState.CONNECTED && meter.probeDbfs > TONE_HEARD_DBFS
+        }
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /** The state of the service's player, read on the main thread ([PlayerProbe], debug builds). */
+    private fun playbackState(): Int? {
+        var state: Int? = null
+        instrumentation.runOnMainSync { state = PlayerProbe.playbackState() }
+        return state
     }
 
     /** Connected to the L16 camera, its tone heard. */
@@ -233,6 +306,12 @@ class StuckPlayerE2eTest {
 
         /** Player.STATE_BUFFERING as the service's log writes it. */
         const val PLAYER_BUFFERING = 2
+
+        /** Player.STATE_READY. */
+        const val PLAYER_READY = 3
+
+        /** One sound packet in this many ms, as Opus with DTX sends in silence. */
+        const val SPARSE_MS = 400L
 
         /** T3: the shortest detection time and grace period the settings allow. */
         val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)

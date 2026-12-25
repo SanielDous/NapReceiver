@@ -70,6 +70,9 @@ internal object PlayerProbe {
     /** Main thread: the attached player's position, or null without one. */
     fun positionMs(): Long? = player?.currentPosition
 
+    /** Main thread: the attached player's state (Player.STATE_*), or null without one. */
+    fun playbackState(): Int? = player?.playbackState
+
     /**
      * Not on the main thread: the size of the audio track's buffer in ms, read on the player's
      * playback thread, where the sink lives; null without a player, a sink or a track.

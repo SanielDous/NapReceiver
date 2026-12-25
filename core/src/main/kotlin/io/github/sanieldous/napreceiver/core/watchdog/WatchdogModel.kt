@@ -162,10 +162,10 @@ public sealed interface WatchdogEvent {
 
     /**
      * Issue #312 (decision of 23.12.2026): whether the player holds sound it does not play, and
-     * since when ([sinceMs], null while it does not). It does while its sound renderer is ready
-     * (it has sound in hand, from the camera's packets) or while its playback thread does not
+     * since when ([sinceMs], null while it does not). Judged by what arrives ([HeldSound]): while
+     * the camera's sound packets keep arriving, or while the player's playback thread does not
      * answer; the service tells it before every [Tick]. A camera that sends no sound packets in a
-     * quiet room (F19a) leaves the renderer without sound, so it holds none. While the stream is
+     * quiet room (F19a) gives the player nothing to hold. While the stream is
      * connected, a player that holds sound and gives none to the speaker for the detection time is
      * an outage "no sound" for every format, counted from the later of [sinceMs] and the last
      * decoded sound ([AudioDecoded]). For a format sent continuously the rule "no sound" alone

@@ -46,6 +46,7 @@ import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -132,6 +133,7 @@ import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
+import io.github.sanieldous.napreceiver.core.watchdog.HeldSound
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
 import io.github.sanieldous.napreceiver.core.watchdog.SoundFormats
@@ -1136,14 +1138,8 @@ class MonitorService : MediaSessionService() {
      */
     private var sessionReady = false
 
-    /**
-     * Issue #312: since when the player's sound renderer is ready, 0 while it is not. Ready means it
-     * has sound in hand: decoded sound waiting for the output, or samples of the camera's sound
-     * packets at its input. A camera that sends no sound packets in a quiet room (F19a) leaves it
-     * not ready once the output has played what it had, within a fraction of a second. Media3 tells
-     * every change on the playback thread, a disabled renderer (a stop) as not ready.
-     */
-    private var audioRendererReadySinceMs = 0L
+    /** Issue #312: since when the player has sound of the camera it does not play ([HeldSound]). */
+    private val heldSound = HeldSound()
 
     /** Issue #312: when the probe of the playback thread that is under way was sent; 0 while none is. */
     private var probeSentAtMs = 0L
@@ -1153,12 +1149,14 @@ class MonitorService : MediaSessionService() {
     private var probeAnsweredMs = 0L
 
     /**
-     * Issue #312 (decision of 23.12.2026): since when the player holds sound it does not play, for
-     * [WatchdogEvent.PlayerHeld]; null while it does not, or should not play. It holds sound while
-     * its sound renderer is ready, and while its playback thread has not carried out a message for
-     * [PROBE_LATE_MS] (the thread that decodes and plays stands still, whatever the camera sends).
-     * The watchdog counts it only while the stream is connected, and from the later of this and
-     * the last decoded sound: a player that plays its sound holds nothing.
+     * Issue #312 (decision of 23.12.2026): since when the player has sound of the camera it does not
+     * play, for [WatchdogEvent.PlayerHeld]; null while it has none, or should not play. Judged by
+     * what arrives ([HeldSound]): the camera's sound packets of the session keep arriving
+     * ([SoundLag.lastSoundPacketAtMs]; RTCP and the picture's packets do not count), or the playback
+     * thread has not carried out a probe for [PROBE_LATE_MS]. Not by the readiness of the audio
+     * renderer: Media3 reports it ready while the output runs dry in a quiet room (review of PR #364).
+     * The watchdog counts a hold only while the stream is connected, and from the later of its start
+     * and the last decoded sound: a player that plays the sound it gets holds nothing.
      */
     private fun playerHeldSinceMs(): Long? {
         val now = clock()
@@ -1169,8 +1167,9 @@ class MonitorService : MediaSessionService() {
             probeSentAtMs = sent
             player.createMessage { _, _ -> probeAnsweredMs = sent }.send()
         }
+        val since = heldSound.tick(now, soundLag.lastSoundPacketAtMs(), late)
         if (!player.playWhenReady) return null
-        return listOfNotNull(audioRendererReadySinceMs.takeIf { it > 0 }, late).minOrNull()
+        return since
     }
 
     /** Debug builds: a message that holds the playback thread is under way ([playbackThreadHangsForTests]). */
@@ -3106,7 +3105,17 @@ class MonitorService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                     .build(),
-            ).also { audioSink = it }
+            ).let { sink ->
+                if (!debuggable()) {
+                    sink
+                } else {
+                    // Issue #312, review of PR #364: a sink that says it still has sound to play,
+                    // as Media3's own does while its output runs dry; the audio renderer stays ready.
+                    object : ForwardingAudioSink(sink) {
+                        override fun hasPendingData(): Boolean = soundSinkPendingForTests || super.hasPendingData()
+                    }
+                }
+            }.also { audioSink = it }
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.
             override fun buildVideoRenderers(
@@ -3228,11 +3237,6 @@ class MonitorService : MediaSessionService() {
                     rendererTrackType: Int,
                     isRendererReady: Boolean,
                 ) {
-                    // Issue #312: since when the sound renderer has sound in hand; also while
-                    // monitoring is off, so that a run never starts with the word of an earlier one.
-                    if (rendererTrackType == C.TRACK_TYPE_AUDIO) {
-                        audioRendererReadySinceMs = if (isRendererReady) audioRendererReadySinceMs.takeIf { it > 0 } ?: clock() else 0L
-                    }
                     if (!monitoring) return
                     val renderer = when (rendererTrackType) {
                         C.TRACK_TYPE_AUDIO -> "audio"
@@ -5066,6 +5070,16 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var playbackThreadHangsForTests = false
+
+        /**
+         * Issue #312, review of PR #364: while true, the audio sink says it has sound to play,
+         * whatever it has, so that Media3's audio renderer stays ready during a silence of the
+         * camera, as on phones whose output does not run dry in its own eyes. The rule of the stuck
+         * player must not take that for a hold. Debug builds only: a release build has no such sink.
+         */
+        @Volatile
+        @VisibleForTesting
+        var soundSinkPendingForTests = false
 
         /**
          * F5a, issue #180: tests make every new video decoder fail at its setup, as a real one can
