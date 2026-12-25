@@ -107,45 +107,45 @@ wait_boot() {
 }
 
 # The emulator's Wi-Fi must reach the host, where the test camera runs (10.0.2.2:8554). In some
-# boots it has no path there at all: never validated, DNS to 10.0.2.3 over wlan0 refused, and every
-# socket bound to wlan0 gets ENETUNREACH, while sockets that are not bound still reach the host
-# over eth0 (big run 51600394062; PR #355 showed that the app itself is right there). The check is
-# the same kind of socket the app uses for its camera, one bound to the Wi-Fi: ping bound to wlan0.
-# It is a precondition of the device, taken before any test: a boot without that path is booted
+# boots it does not for the app: Android never validates the Wi-Fi (DNS to 10.0.2.3 refused), and
+# the Wi-Fi network's own routing table holds no IPv4 route, only IPv6 ones (big run 51656579230:
+# table 1016 of wlan0 with fec0::/64 and a default via fe80::2, nothing for 10.0.2.0/24). The app
+# binds its camera socket to the Wi-Fi network (a fwmark with its netId), whose rule looks in that
+# table and falls through to "unreachable": ENETUNREACH. A ping bound to wlan0 still gets replies
+# there (it finds 10.0.2.0/24 on wlan0 in the main table), so the check asks the kernel the app's
+# own question: `ip route get 10.0.2.2 mark <explicit bit + netId of the Wi-Fi>`.
+# It is a precondition of the device, taken before any test: a boot without that route is booted
 # again, which reruns no test (e2e/big-run/README.md, "A boot without a Wi-Fi path to the host").
 # Prints "ok …", "failed …", or "unknown …" when the check itself could not run (then nothing is
-# booted again: an unproven check must not cost boots).
+# booted again: an unproven check must not cost boots). The ping goes along as information.
 wifi_path() {
-  local deadline=$((SECONDS + 60)) address="" out
-  # Wi-Fi connects some seconds after the boot; give it a minute to get its address.
+  local deadline=$((SECONDS + 60)) address="" netid="" mark route ping
+  # Wi-Fi connects some seconds after the boot; give it a minute to get its address and network.
   while ((SECONDS < deadline)); do
     address=$(adb -s "emulator-$port" shell ip -4 -o addr show wlan0 2> /dev/null | tr -d '\r' | awk '{print $4}' | head -1)
-    [[ -n "$address" ]] && break
+    netid=$(adb -s "emulator-$port" shell dumpsys connectivity 2> /dev/null | tr -d '\r' |
+      grep -oE 'NetworkAgentInfo\{network\{[0-9]+\} +handle\{[0-9]+\} +ni\{WIFI' | head -1 | sed -E 's/.*network\{([0-9]+)\}.*/\1/')
+    [[ -n "$address" && -n "$netid" ]] && break
     sleep 2
   done
   [[ -n "$address" ]] || { echo "failed: wlan0 got no IPv4 address within 60 s"; return; }
-  # A settle of up to 30 s for a link that has just come up; a path is there or not.
+  [[ -n "$netid" ]] || { echo "unknown: no Wi-Fi network in dumpsys connectivity (wlan0 $address)"; return; }
+  mark=$(printf '0x%x' $((0x10000 + netid)))
+  # A settle of up to 30 s for a network that has just come up; a route is there or not.
   deadline=$((SECONDS + 30))
   while :; do
-    out=$(adb -s "emulator-$port" shell "ping -I wlan0 -c 2 -W 2 10.0.2.2 2>&1; echo exit=\$?" 2>&1 | tr -d '\r')
-    if [[ "$out" == *exit=0* ]]; then
-      echo "ok: wlan0 $address reaches 10.0.2.2 ($(grep -o '[0-9]* received' <<< "$out" | head -1))"
-      return
-    fi
-    if grep -qiE "not permitted|permission denied|unknown iface|no such device|not found|usage:|invalid option" <<< "$out"; then
-      echo "unknown: the check could not run: $(tr '\n' ' ' <<< "$out" | cut -c1-200)"
-      return
-    fi
+    route=$(adb -s "emulator-$port" shell ip route get 10.0.2.2 mark "$mark" 2>&1 | tr -d '\r' | head -2 | tr '\n' ' ')
+    [[ "$route" == *"dev wlan0"* ]] && break
     ((SECONDS < deadline)) || break
     sleep 3
   done
-  # Only "unreachable" is the sign of a boot without the path (sockets bound to wlan0 get
-  # ENETUNREACH). Echo requests that just go unanswered prove nothing: the host may not answer
-  # ICMP, so they count as unknown and boot nothing again.
-  if grep -qi "unreachable" <<< "$out"; then
-    echo "failed: wlan0 $address does not reach 10.0.2.2: $(grep -iE 'unreachable|loss|exit=' <<< "$out" | tr '\n' ' ' | cut -c1-200)"
+  ping=$(adb -s "emulator-$port" shell "ping -I wlan0 -c 2 -W 2 10.0.2.2 2>&1" 2>&1 | tr -d '\r' | grep -oE '[0-9]+ received|unreachable' | head -1)
+  if [[ "$route" == *"dev wlan0"* ]]; then
+    echo "ok: the Wi-Fi network $netid (mark $mark) routes 10.0.2.2 over wlan0 $address: ${route:0:120}(ping: ${ping:-no answer})"
+  elif grep -qiE "unreachable|prohibit" <<< "$route"; then
+    echo "failed: the Wi-Fi network $netid (mark $mark) has no route to 10.0.2.2: ${route:0:120}(ping: ${ping:-no answer})"
   else
-    echo "unknown: no answer from 10.0.2.2 over wlan0 $address, but no ENETUNREACH: $(grep -iE 'loss|exit=' <<< "$out" | tr '\n' ' ' | cut -c1-200)"
+    echo "unknown: the route lookup gave no answer to judge (network $netid, mark $mark): ${route:0:120}(ping: ${ping:-no answer})"
   fi
 }
 

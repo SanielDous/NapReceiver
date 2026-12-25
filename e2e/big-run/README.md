@@ -162,14 +162,17 @@ direct connection to the camera fails). That is the environment, not the app: an
 Wi-Fi beside mobile data is a case the app handles (`WifiWithoutInternetE2eTest`, PR #355). It was
 first taken for an app defect (#353, withdrawn).
 
-`emulator.sh start` therefore checks after every boot that a socket bound to the Wi-Fi reaches the
-host (`ping -I wlan0 10.0.2.2`, after up to a minute for the Wi-Fi's address and 30 s for the
-link). If it does not, the emulator is booted again, cold, at most twice more. Every boot and its
+`emulator.sh start` therefore checks after every boot that the Wi-Fi network routes the host for
+a socket bound to it, as the app's is: `ip route get 10.0.2.2 mark <explicit bit + netId of the
+Wi-Fi>`, after up to a minute for the Wi-Fi's address and network and 30 s to settle. In the bad
+boots the Wi-Fi network's own table holds IPv6 routes only, and the lookup ends in "unreachable"
+(big run 51656579230). A ping bound to wlan0 is not the same question: it got replies in that very
+boot, so it is logged beside the result only. If it does not, the emulator is booted again, cold, at most twice more. Every boot and its
 check goes to `boots.txt`, the job's summary and the run's report (re-boots per Android version).
 If the third boot has no path either, no test runs and the job ends as **environment failure**, a
-red of its own, never green and never skipped quietly. Only "network unreachable" counts as no
-path; a check that cannot run (a ping without `-I`) or echo requests that go unanswered without
-that error are written down as "unknown" and boot nothing again.
+red of its own, never green and never skipped quietly. Only a lookup that ends in
+"unreachable" counts as no path; a lookup that cannot run or gives nothing to judge is written
+down as "unknown" and boots nothing again.
 
 This is a precondition of the device, not a retry of a test: it is taken before the first test,
 on a fresh emulator, and no test has run or is run again. A boot without the path cannot show
@@ -178,7 +181,7 @@ test is a finding, never retried away) is untouched.
 
 `suite.sh` checks the path again before each run (`rep-<k>/wifi-path.txt`). A failure with
 ENETUNREACH ("no route") in its message or in the run's logcat, in a run whose check failed, is
-named "environment: the emulator's Wi-Fi had no path to the host in this boot". It stays red.
+named "environment: the Wi-Fi network's routing table has no IPv4 route in this boot (emulator)". It stays red.
 Whether Android validated the Wi-Fi (`connectivity.txt`) is reported beside it only; it is not the
 signature (in run 51618625443 every boot validated).
 

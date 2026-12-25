@@ -221,7 +221,7 @@ def picture_branches(run):
 NETWORK_AGENT = re.compile(r"NetworkAgentInfo\{network\{(\d+)\}.*?ni\{([A-Z_]+)[^ ]* (\w+).*?Score\(Policies : ([^ ;]*)")
 DEFAULT_NETWORK = re.compile(r"Active default network: (\d+)")
 UNREACHABLE = re.compile(r"ENETUNREACH|no route")
-NO_PATH = "environment: the emulator's Wi-Fi had no path to the host in this boot"
+NO_PATH = "environment: the Wi-Fi network's routing table has no IPv4 route in this boot (emulator)"
 ENVIRONMENT_FAILURE = "environment failure"
 
 
