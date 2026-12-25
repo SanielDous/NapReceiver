@@ -117,6 +117,6 @@ object RestartNotice {
 
     /** Monitoring runs again, or the user has the app in front of them: the hint has done its job. */
     fun cancel(context: Context) {
-        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        NotificationChannels.cancel(context, NOTIFICATION_ID)
     }
 }

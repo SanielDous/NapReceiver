@@ -43,6 +43,7 @@ class NotificationChannelsTest {
     fun tearDown() {
         notifications.cancelAll()
         runCatching { notifications.deleteNotificationChannel(OLD_CHANNEL) }
+        runCatching { notifications.deleteNotificationChannel(BURST_CHANNEL) }
     }
 
     @Test
@@ -71,7 +72,9 @@ class NotificationChannelsTest {
 
     /**
      * An alarm and a notice on the channel of before: each moves to its own channel with its id,
-     * and the channel of before goes.
+     * and the channel of before goes. Right before the move the app posts a burst of updates, so
+     * that Android may drop the moves (issue #275, more than five updates a second): the move must
+     * hold all the same, whatever ran before this test.
      */
     @Test
     fun whatStoodOnTheSharedChannelMovesAndTheOldChannelGoes() {
@@ -102,9 +105,8 @@ class NotificationChannelsTest {
         // its shard leaves the rate above that: CI 51351116915, "Package enqueue rate is 6.85.
         // Shedding ...|1|" at 14:27:45, and both moved notifications dropped a second later
         // ("Cannot find enqueued record ...|2|", "...|3|"). On a phone the notifications of before
-        // stood for hours before the update. After 3 s without a post, four posts in 0.1 s stay
-        // below the limit. That the app's own monitoring notification exceeds it is a finding of
-        // its own (big run, #275).
+        // stood for hours before the update. After 3 s without a post, the test's own two posts
+        // stay below the limit; the burst below then drives it above on purpose, for the moves only.
         SystemClock.sleep(RATE_DECAYS_MS)
         // The wait above also counts a notification Android has only queued: activeNotifications
         // lists those as well. Android can still drop one of them before it is shown, and then the
@@ -118,15 +120,22 @@ class NotificationChannelsTest {
             throw AssertionError("Android dropped the test's own post before the app ran: on the old channel ${before.sorted()}\n${diagnosis()}")
         }
 
+        notifications.createNotificationChannel(NotificationChannel(BURST_CHANNEL, "Burst", NotificationManager.IMPORTANCE_LOW))
+        repeat(BURST) { n ->
+            notifications.notify(
+                BURST_ID,
+                Notification.Builder(context, BURST_CHANNEL).setSmallIcon(R.drawable.ic_stat_monitor).setContentTitle("Update $n").build(),
+            )
+        }
         NotificationChannels.ensure(context)
 
-        // Posting is asynchronous, deleting the channel is not: for a moment neither the old
-        // notifications (gone with their channel) nor the moved ones (still queued) are active
-        // (CI 51327251748, 13 ms after the start). Wait for the moved ones, not for the old to go.
+        // Posting is asynchronous, and the old channel goes only once nothing stands on it, after
+        // a second at the earliest (a move Android dropped is made again). Wait for all of it.
         waitUntil {
             val active = notifications.activeNotifications
             active.none { it.notification.channelId == OLD_CHANNEL } &&
-                active.any { it.id == ALARM_ID } && active.any { it.id == NOTICE_ID }
+                active.any { it.id == ALARM_ID } && active.any { it.id == NOTICE_ID } &&
+                notifications.getNotificationChannel(OLD_CHANNEL) == null
         }
         val alarm = notifications.activeNotifications.single { it.id == ALARM_ID }.notification
         val notice = notifications.activeNotifications.single { it.id == NOTICE_ID }.notification
@@ -189,6 +198,11 @@ class NotificationChannelsTest {
         const val OLD_CHANNEL = "alarm"
         const val ALARM_ID = 2
         const val NOTICE_ID = 3
+        const val BURST_CHANNEL = "test_burst"
+        const val BURST_ID = 40
+
+        /** Enough accepted updates to bring Android's estimate below its limit from any start. */
+        const val BURST = 40
         const val WAIT_MS = 10_000L
         const val POLL_MS = 100L
         const val RATE_DECAYS_MS = 3_000L

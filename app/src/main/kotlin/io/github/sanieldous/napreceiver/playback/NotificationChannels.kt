@@ -4,10 +4,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Handler
 import android.os.LocaleList
+import android.os.Looper
+import android.service.notification.StatusBarNotification
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.view.ChannelMove
 
 /**
  * The notification channels of the app, in one place, each with a name and a sentence in Android's
@@ -57,6 +61,12 @@ object NotificationChannels {
     private const val ALARM_AND_NOTICES_BEFORE = "alarm"
     private const val ENDED_BEFORE = "ended"
     private const val LOG_TAG = "Channels"
+
+    /** Longer than the half second between the app's own updates of a notification (issue #275). */
+    private const val MOVE_CHECK_MS = 1_000L
+
+    /** The checks after a move of the old channel, by tag and id. */
+    private val movement = ChannelMove<Pair<String?, Int>>()
 
     /** The languages the names and descriptions were last given in, by [ensure]. */
     @Volatile
@@ -140,21 +150,84 @@ object NotificationChannels {
      * with the same id, on the channel it belongs to now, without alerting again: deleting a channel
      * takes its notifications away. A channel that still carries the notification of a running
      * service cannot be deleted; that is tried again next time.
+     *
+     * A move is an update, and Android drops an app's updates without a word while the app posts
+     * more than five a second (issue #275). A dropped move would leave the notification on the old
+     * channel, and deleting the channel would take it away. So the channel goes only once nothing
+     * stands on it any more: what is still there after [MOVE_CHECK_MS] is moved once more, and
+     * checked once more after that; what then still stands keeps the channel until the next start.
      */
     private fun migrate(context: Context, notifications: NotificationManager) {
         if (notifications.getNotificationChannel(ALARM_AND_NOTICES_BEFORE) == null) return
-        notifications.activeNotifications
-            .filter { it.notification.channelId == ALARM_AND_NOTICES_BEFORE }
-            .forEach { shown ->
-                val alarm = shown.notification.category == Notification.CATEGORY_ALARM
-                runCatching {
-                    val moved = Notification.Builder.recoverBuilder(context, shown.notification)
-                        .setChannelId(if (alarm) ALARM else NOTICES)
-                        .setOnlyAlertOnce(true)
-                        .build()
-                    notifications.notify(shown.tag, shown.id, moved)
-                }.onFailure { DiagnosticLog.add(LOG_TAG, "notification not moved: ${it.javaClass.simpleName}") }
+        // A chain of checks runs already (the screen and the service both start within a second):
+        // it moves and deletes; a second one would move again.
+        if (movement.pending) return
+        val left = onOldChannel(notifications)
+        if (left.isEmpty()) {
+            deleteOldChannel(notifications)
+            return
+        }
+        if (!movement.begin()) return
+        move(context, notifications, left)
+        checkMove(context, last = false)
+    }
+
+    /**
+     * The app took the notification [id] away (and with [tag]). Every removal of a notification
+     * of the app goes through here: one taken away while a move is checked is never moved again.
+     */
+    fun cancel(context: Context, id: Int, tag: String? = null) {
+        movement.cancelled(tag to id)
+        context.getSystemService(NotificationManager::class.java).cancel(tag, id)
+    }
+
+    /** Posts [left], which stands on the old channel, on its new one. */
+    private fun move(context: Context, notifications: NotificationManager, left: List<StatusBarNotification>) {
+        left.forEach { shown ->
+            val alarm = shown.notification.category == Notification.CATEGORY_ALARM
+            runCatching {
+                val moved = Notification.Builder.recoverBuilder(context, shown.notification)
+                    .setChannelId(if (alarm) ALARM else NOTICES)
+                    .setOnlyAlertOnce(true)
+                    .build()
+                notifications.notify(shown.tag, shown.id, moved)
+            }.onFailure { DiagnosticLog.add(LOG_TAG, "notification not moved: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    private fun checkMove(context: Context, last: Boolean) {
+        val app = context.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({
+            val notifications = app.getSystemService(NotificationManager::class.java)
+            if (notifications.getNotificationChannel(ALARM_AND_NOTICES_BEFORE) == null) {
+                movement.end()
+                return@postDelayed
             }
+            val left = onOldChannel(notifications)
+            when (val step = movement.check(left.map { it.tag to it.id }, last)) {
+                ChannelMove.Step.Delete -> deleteOldChannel(notifications)
+                is ChannelMove.Step.MoveAgain<*> -> {
+                    DiagnosticLog.add(LOG_TAG, "a notification is still on the old channel, moved again")
+                    move(app, notifications, left.filter { (it.tag to it.id) in step.keys })
+                    checkMove(app, last = true)
+                }
+                ChannelMove.Step.Keep -> DiagnosticLog.add(LOG_TAG, "a notification is still on the old channel, kept until the next start")
+            }
+        }, MOVE_CHECK_MS)
+    }
+
+    /**
+     * What the app shows on the old channel. Not the summaries of groups: the app posts members of
+     * a group (the silent notices, see Interruption) but never a summary itself. The ones there are
+     * Android's own (`AUTOGROUP_SUMMARY`, from Android 16 one per section, on the channel of a
+     * notification of the group); Android keeps them in step by itself, and moving one would post
+     * a copy (CI 51382583839).
+     */
+    private fun onOldChannel(notifications: NotificationManager) = notifications.activeNotifications.filter {
+        it.notification.channelId == ALARM_AND_NOTICES_BEFORE && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+    }
+
+    private fun deleteOldChannel(notifications: NotificationManager) {
         runCatching { notifications.deleteNotificationChannel(ALARM_AND_NOTICES_BEFORE) }
             .onSuccess { DiagnosticLog.add(LOG_TAG, "channel of alarm and notices separated") }
             .onFailure { DiagnosticLog.add(LOG_TAG, "old channel not deleted yet: ${it.javaClass.simpleName}") }
