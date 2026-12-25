@@ -119,6 +119,8 @@ jobs:
         run: bash .github/ci/test.sh
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
+      - name: Check that every test class runs in exactly one shard
+        run: python3 -I e2e/test_shard_args.py
       - name: Check the shell scripts
         run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
@@ -300,10 +302,11 @@ jobs:
             bash e2e/quiet-emulator.sh
             ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS"
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
-      # in the summary of the run.
+      # in the summary of the run. T4b: a shard whose tests take more than 1140 s fails, so that it
+      # is rebalanced (e2e/shard-args.sh) long before the 30 minutes of the job cancel it.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 6" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py --budget 1140 "End-to-end tests, shard ${{ matrix.shard }} of 6" app/build/outputs/androidTest-results/
       # Only reported for now: it fails the job once three full runs in a row have shown none.
       - name: Count the write errors of the emulator's audio driver
         if: always()
