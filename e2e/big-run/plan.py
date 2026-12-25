@@ -87,10 +87,15 @@ BLOCKS = [
     ),
     Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90),
     # Block 4: every network fault on the camera's leg (scenario 11, #298); the pull requests run a
-    # sample of three cases.
+    # sample of three cases. WifiWithoutInternetE2eTest (app/src/androidTestBigRun, #353): the camera
+    # over a Wi-Fi without internet beside mobile data, about 130 s and two Wi-Fi toggles, too long
+    # for every pull request.
     Block(
         "network", "4", "Network faults", "suite",
-        arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.NetworkFaultsE2eTest", f"{RUNNER_ARGUMENT}.networkFaults=all"],
+        arguments=[
+            f"{RUNNER_ARGUMENT}.class={PACKAGE}.NetworkFaultsE2eTest,{PACKAGE}.WifiWithoutInternetE2eTest",
+            f"{RUNNER_ARGUMENT}.networkFaults=all",
+        ],
         timeout=90,
     ),
     # Block 5: the cameras of a household. The formats of sound and picture (StreamFormatsE2eTest,
