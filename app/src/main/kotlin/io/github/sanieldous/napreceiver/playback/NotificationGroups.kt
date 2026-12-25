@@ -39,8 +39,10 @@ import java.util.concurrent.TimeUnit
  *   reaches two. Each half alone would be counted, so the two must stand together:
  *
  * The rules that keep them together:
- * - [post] posts the summary first and then the notice, every time, in the caller's thread and
- *   under [lock]. No notice is ever posted without its summary in front of it in Android's queue.
+ * - [post] posts the summary first, unless it stands, and then the notice, in the caller's thread
+ *   and under [lock]. No notice is ever posted without its summary in front of it in Android's
+ *   queue. The summary is not posted with every notice: Android drops the updates of an app that
+ *   posts more than five times a second.
  * - The summary goes on the channel of the notice it is posted for, so a channel the user switched
  *   off ("Hinweise", say) never takes it while a notice on another channel (the battery warning)
  *   stands. If the channel it stands on is switched off later, Android takes it away; [tidy] posts
@@ -54,7 +56,8 @@ import java.util.concurrent.TimeUnit
  *   brings its own summary. When a decision rested on a post not yet listed, [tidy] looks again
  *   after [FRESH_MS].
  *
- * The alarm never takes [lock]. [post] holds it across two posts; [tidy] reads Android's list and
+ * The alarm never takes [lock]. [post] holds it across two posts and one look at Android's list;
+ * [tidy] reads Android's list and
  * the channels before it takes [lock] and holds it across one post or cancel only. So a [post] on
  * the main thread waits at most for one such call of [tidy].
  *
@@ -93,21 +96,41 @@ internal object NotificationGroups {
     /** [tidy] runs here, in the order of the cancels, apart from the caller. */
     private val worker = Executors.newSingleThreadScheduledExecutor()
 
-    /** Posts the summary on the notice's channel, then the notice [notification] (built with [notice]) as [id]. */
+    /**
+     * Posts the summary on the notice's channel unless it stands, then the notice [notification]
+     * (built with [notice]) as [id].
+     */
     fun post(context: Context, id: Int, notification: Notification) {
         val notifications = context.getSystemService(NotificationManager::class.java)
         val app = context.applicationContext
         val channel = notification.channelId ?: NotificationChannels.NOTICES
         synchronized(lock) {
-            // An update of a standing summary is silent: GROUP_ALERT_CHILDREN, only alert once.
-            runCatching { notifications.notify(SUMMARY_ID, summary(app, channel)) }
-            summaryChannel = channel
             val now = SystemClock.elapsedRealtime()
-            summaryPostedAt = now
+            if (!summaryStands(notifications, now)) {
+                runCatching { notifications.notify(SUMMARY_ID, summary(app, channel)) }
+                summaryChannel = channel
+                summaryPostedAt = now
+            }
             fresh[id] = now
             channelOf[id] = channel
             notifications.notify(id, notification)
         }
+    }
+
+    /**
+     * Under [lock]: whether the summary stands, so that [post] need not post it again. Android drops
+     * the updates of an app that posts more than five times a second (`mMaxPackageEnqueueRate`;
+     * CI 51806440177: the quiet update of "Überwachung beendet" after the acknowledge was lost when
+     * every notice brought its summary), so the summary is posted only when it is missing. By the
+     * app's own word: [tidy] did not cancel it since its last post ([summaryChannel] is set), and
+     * Android lists it, unless it was posted so recently that Android may not list it yet. A summary
+     * that SystemUI took away with the last notice, or Android with its switched-off channel, is
+     * no longer listed and is posted again.
+     */
+    private fun summaryStands(notifications: NotificationManager, now: Long): Boolean {
+        if (summaryChannel == null) return false
+        if (now - summaryPostedAt < FRESH_MS) return true
+        return runCatching { notifications.activeNotifications.any { it.id == SUMMARY_ID } }.getOrDefault(false)
     }
 
     /** Cancels the notices [ids], without waiting; the summary goes after them if no other notice stands. */

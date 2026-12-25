@@ -245,14 +245,14 @@ class AlarmScreenE2eTest {
         Phone.shell("dumpsys battery set level $LOW_BATTERY")
         startConnected()
         waitUntil("the battery warning", BATTERY_MS) { "$LOW_BATTERY %" in MonitorMode.batteryText }
-        waitUntil("the battery warning is posted", UI_MS) { notifications.activeNotifications.any { it.notification.channelId == NotificationChannels.WARNING } }
+        waitUntil("the battery warning is posted", UI_MS) { batteryWarning() != null }
 
         relay().cut()
         waitUntil("the alarm sounds", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.alarmSounding }
         waitUntil("the alarm is posted", UI_MS) { notifications.activeNotifications.any { AppGroups.isTheAlarm(it) } }
         AppGroups.assertTheAlarmIsNoGroupMember(notifications)
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
-        val warning = notifications.activeNotifications.single { it.notification.channelId == NotificationChannels.WARNING }
+        val warning = checkNotNull(batteryWarning())
         assertTrue("the battery warning stands in a group of the app:\n${shown()}", warning.notification.group != null)
         Log.i(TAG, "alarm beside the battery warning, at once:\n${shown()}\n${AppGroups.records(context.packageName)}")
         assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
@@ -337,6 +337,9 @@ class AlarmScreenE2eTest {
     private fun onAlarmChannel() = notifications.activeNotifications.filter { it.notification.channelId == NotificationChannels.ALARM }
 
     private fun autoGrouped() = AppGroups.autoGrouped(notifications)
+
+    /** The battery warning (id 4), not the app's summary, which may stand on the same channel. */
+    private fun batteryWarning() = notifications.activeNotifications.singleOrNull { it.id == BATTERY_NOTICE_ID && it.notification.channelId == NotificationChannels.WARNING }
 
     private fun shown(): String = AppGroups.shown(notifications)
 
@@ -477,6 +480,9 @@ class AlarmScreenE2eTest {
          */
 
         const val BATTERY_WARNING_PERCENT = 30
+
+        /** `MonitorService.NOTIFICATION_BATTERY`. */
+        const val BATTERY_NOTICE_ID = 4
 
         const val LOW_BATTERY = 25
         const val BATTERY_MS = 45_000L

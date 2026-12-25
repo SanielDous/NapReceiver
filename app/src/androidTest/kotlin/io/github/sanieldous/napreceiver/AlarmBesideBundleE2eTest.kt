@@ -23,6 +23,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.NotificationGroups
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -282,7 +283,7 @@ class AlarmBesideBundleE2eTest {
     private fun alarm(): StatusBarNotification? = notifications.activeNotifications.firstOrNull { AppGroups.isTheAlarm(it) }
 
     private fun warning(): StatusBarNotification? =
-        notifications.activeNotifications.firstOrNull { it.notification.channelId == NotificationChannels.WARNING }
+        notifications.activeNotifications.firstOrNull { it.notification.channelId == NotificationChannels.WARNING && it.id != NotificationGroups.SUMMARY_ID }
 
     private fun androidsSummary(): StatusBarNotification? =
         notifications.activeNotifications.firstOrNull { it.notification.flags and FLAG_AUTOGROUP_SUMMARY != 0 }
