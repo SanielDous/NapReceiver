@@ -365,7 +365,13 @@ class AlarmBesideBundleE2eTest {
         val RECORD_FIELDS = listOf("NotificationRecord(", "key=", "groupKey=", "flags=", "mId=", "channel", "importance=", "mSound")
 
         /** T3: the shortest times the settings allow, and the shortest repeat (F26). */
-        val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5, alarmRepeatMinutes = 1)
+        val SHORT = AppSettings(
+            detectionTimeSeconds = 3,
+            gracePeriodSeconds = 10,
+            maxReconnectDelaySeconds = 5,
+            alarmRepeatMinutes = 1,
+            lowBatteryPercent = BATTERY_WARNING_PERCENT,
+        )
         const val DETECTION_MS = 3_000L
         const val GRACE_MS = 10_000L
         const val CONNECT_MS = 30_000L
@@ -374,8 +380,21 @@ class AlarmBesideBundleE2eTest {
         const val REPEAT_MS = 60_000L
         const val REPEAT_MARGIN_MS = 15_000L
 
-        /** F28: off the charger, below the default threshold of the battery warning. */
-        const val LOW_BATTERY = 12
+        /**
+
+         * F28: off the charger, below the app's highest threshold of the battery warning (30 %) and above
+
+         * Android's own warning (`config_lowBatteryWarningLevel`, 20 %). At or below 20 % the SystemUI of
+
+         * the API 36 image crashes again and again ("Unknown authority com.google.android.flipendo.api"
+
+         * in `LowPowerWarningsController`, CI 51800436613) and starts anew with the lock screen gone.
+
+         */
+
+        const val BATTERY_WARNING_PERCENT = 30
+
+        const val LOW_BATTERY = 25
         const val BATTERY_MS = 45_000L
 
         /** Android 16 bundled 3 s after the post by its source; seen within 5 s. */
