@@ -170,9 +170,9 @@ class AlarmScreenE2eTest {
         // of a group waits there (GroupCoalescer).
         assertTrue("Android grouped the app's notifications itself during the alarm:\n${shown()}", autoGrouped().isEmpty())
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
+        AppGroups.assertTheAlarmIsNoGroupMember(notifications)
         val alarm = notifications.activeNotifications.single { AppGroups.isTheAlarm(it) }.notification
         assertTrue("the alarm notification has its full screen intent", alarm.fullScreenIntent != null)
-        assertEquals("the alarm is in no group:\n${shown()}", null, alarm.group)
         // From the alarm's line in the log, written just before the post, to the alarm screen.
         val toScreenMs = msBetween(alarmLineTime(), checkNotNull(created.get()) { "the alarm screen was created" })
         Log.i(TAG, "alarm to its screen over the lock screen: $toScreenMs ms")
@@ -245,17 +245,22 @@ class AlarmScreenE2eTest {
         relay().cut()
         waitUntil("the alarm sounds", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.alarmSounding }
         waitUntil("the alarm is posted", UI_MS) { notifications.activeNotifications.any { AppGroups.isTheAlarm(it) } }
+        AppGroups.assertTheAlarmIsNoGroupMember(notifications)
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         val warning = notifications.activeNotifications.single { it.notification.channelId == NotificationChannels.WARNING }
         assertTrue("the battery warning stands in a group of the app:\n${shown()}", warning.notification.group != null)
-        Log.i(TAG, "alarm beside the battery warning, at once:\n${shown()}")
+        Log.i(TAG, "alarm beside the battery warning, at once:\n${shown()}\n${AppGroups.records(context.packageName)}")
         if (Build.VERSION.SDK_INT < ANDROID_16) {
             assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
         }
 
         // Past the time after which Android 16 bundles them.
         SystemClock.sleep(REGROUP_MS + SETTLE_MS)
-        Log.i(TAG, "alarm beside the battery warning, after ${REGROUP_MS + SETTLE_MS} ms (API ${Build.VERSION.SDK_INT}):\n${shown()}")
+        Log.i(
+            TAG,
+            "alarm beside the battery warning, after ${REGROUP_MS + SETTLE_MS} ms (API ${Build.VERSION.SDK_INT}):\n${shown()}\n" +
+                AppGroups.records(context.packageName),
+        )
         if (Build.VERSION.SDK_INT < ANDROID_16) {
             assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
         }
@@ -276,7 +281,12 @@ class AlarmScreenE2eTest {
             // Recorded, not checked: what Android 16's own bundle does once the alarm is gone.
             SystemClock.sleep(SETTLE_MS)
         }
-        Log.i(TAG, "battery warning after the alarm was acknowledged (API ${Build.VERSION.SDK_INT}):\n${shown()}")
+        // The channel of Android's summary from its record: the posted notification keeps the old one.
+        Log.i(
+            TAG,
+            "battery warning after the alarm was acknowledged (API ${Build.VERSION.SDK_INT}):\n${shown()}\n" +
+                AppGroups.records(context.packageName),
+        )
     }
 
     /**
@@ -440,8 +450,10 @@ class AlarmScreenE2eTest {
          * From the alarm to its screen over the dark lock screen. Measured before the change of
          * the groups (API 36, runs 51611713801 and 51621972965, from the alarm's sound): 277 to
          * 356 ms; with the alarm in a group of its own 535 ms (run 51780972951), SystemUI's 200 ms
-         * for a member of a group. The bound is about three times the measured, for slow runners;
-         * the test writes the figure into the log in every run.
+         * for a member of a group. The bound is a gross net, about three times the measured, for
+         * slow runners; it cannot tell those 200 ms from noise. The guard for them is structural:
+         * the alarm is no member of a group (AppGroups.assertTheAlarmIsNoGroupMember). The test
+         * writes the figure into the log in every run.
          */
         const val ALARM_TO_SCREEN_MS = 1_000L
 

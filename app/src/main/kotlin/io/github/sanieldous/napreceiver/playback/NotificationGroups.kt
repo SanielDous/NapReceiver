@@ -25,11 +25,16 @@ import android.app.Notification
  * screen intent, its screen comes those 0.2 s later, its ring (played by Android, not SystemUI)
  * does not.
  *
- * Android 16 groups differently: per section (alerting, silent), never the notification of
- * monitoring (a media notification), and it treats a member of a group without a summary as
- * ungrouped 3 s after its post (`DELAY_FORCE_REGROUP_TIME`). So the alarm beside another
- * notification of the app that alerts (the battery warning, "Bitte nicht stören") is still bundled
- * there under Android's summary after 3 s, after it has alerted. The groups here do not prevent that.
+ * Android 16 groups differently, by its source: per section (alerting, silent), never the
+ * notification of monitoring (a media notification), and it treats a member of a group without a
+ * summary as ungrouped 3 s after its post (`DELAY_FORCE_REGROUP_TIME`). So the alarm beside another
+ * notification of the app that alerts (the battery warning, "Bitte nicht stören", "camera moved")
+ * is still bundled there under Android's summary; the groups here do not prevent that. Seen on API
+ * 36 (CI 51789519009): the alarm beside the battery warning was bundled within 5 s of its post, and
+ * Android marked both bundled notifications silent (`Notification.FLAG_SILENT`, 0x20000), the
+ * ringing alarm included. By SystemUI's source such a notification gets no full screen intent and
+ * no heads-up. The first alarm had opened its screen by then; whether a later alarm does while
+ * Android's summary stands is tested in `AlarmBesideBundleE2eTest` (#363).
  *
  * A group without a summary is shown like a single notification. Every group here has exactly one
  * id, so no two notifications of the app ever share one. [Notification.GROUP_ALERT_ALL] is

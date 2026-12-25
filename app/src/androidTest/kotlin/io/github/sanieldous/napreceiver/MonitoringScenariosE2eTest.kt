@@ -268,6 +268,9 @@ class MonitoringScenariosE2eTest {
         waitUntil("the test tone arrives from the new address", UI_MS) {
             newMeter.totalBuffers.toLong() >= buffersAtFound + FRESH_BUFFERS && newMeter.probeDbfs in TONE_LEVEL_DBFS
         }
+        // The notice of the move (id 5, posted with the notice above) stands in a group of the app.
+        waitUntil("the notification of the move is posted", UI_MS) { notifications.activeNotifications.any { it.id == NOTIFICATION_MOVED } }
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
     }
 
     private fun useRelay(relay: TcpRelay): TcpRelay {
@@ -346,6 +349,8 @@ class MonitoringScenariosE2eTest {
     }
 
     private companion object {
+        /** `MonitorService.NOTIFICATION_MOVED`: the camera answers at a new address (F38). */
+        const val NOTIFICATION_MOVED = 5
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
         const val DEVICE_ID = "urn:uuid:test-camera"

@@ -27,8 +27,9 @@ object AppGroups {
     /** Android 16 names its groups after the section: `g:Aggregate_AlertingSection` and the like. */
     private const val AGGREGATE_KEY = "Aggregate_"
 
+    /** Only Android sets this flag; a notification of the app with the tag alone is not excused. */
     private fun isAndroidsSummary(shown: StatusBarNotification): Boolean =
-        shown.notification.flags and FLAG_AUTOGROUP_SUMMARY != 0 || shown.tag == AUTOGROUP_KEY
+        shown.notification.flags and FLAG_AUTOGROUP_SUMMARY != 0
 
     fun isTheAlarm(shown: StatusBarNotification): Boolean =
         shown.id == ALARM_ID && shown.notification.channelId == NotificationChannels.ALARM
@@ -46,6 +47,18 @@ object AppGroups {
     }
 
     /**
+     * The alarm at first sight, before Android 16 may bundle it: not a member of any group in the
+     * sense of SystemUI (`StatusBarNotification.isGroup()`: no group, no sort key, no group key
+     * Android gave it). That one condition is what makes SystemUI hold a post back for 200 ms
+     * (`GroupCoalescer`), so this is the guard for the alarm's screen and heads-up on every image.
+     */
+    fun assertTheAlarmIsNoGroupMember(notifications: NotificationManager) {
+        val alarm = notifications.activeNotifications.firstOrNull { isTheAlarm(it) }
+            ?: throw AssertionError("the alarm notification is posted:\n${shown(notifications)}")
+        assertTrue("the alarm is no member of a group for SystemUI:\n${shown(notifications)}", !alarm.isGroup)
+    }
+
+    /**
      * What Android grouped of the app's notifications by itself: its summary (flag
      * FLAG_AUTOGROUP_SUMMARY, tag "ranker_group") and its members, whose group key ends in
      * "g:ranker_group" (Android 13 to 15) or holds "g:Aggregate_" (Android 16).
@@ -56,9 +69,27 @@ object AppGroups {
                 it.groupKey.endsWith("|g:$AUTOGROUP_KEY") || "|g:$AGGREGATE_KEY" in it.groupKey
         }
 
+    /**
+     * The lines of `dumpsys notification` about the app's notifications. Android's record of its
+     * summary carries the channel Android moved it to when a member went, which the posted
+     * notification (and so [shown]) does not say.
+     */
+    fun records(packageName: String): String {
+        val out = StringBuilder()
+        var inApp = false
+        for (line in Phone.shell("dumpsys notification --noredact").lines()) {
+            if ("NotificationRecord(" in line) inApp = packageName in line
+            if (inApp && RECORD_FIELDS.any { it in line }) out.append(line.trim()).append('\n')
+        }
+        return out.toString().ifEmpty { "(no record of the app)" }
+    }
+
+    /** What `dumpsys notification` says of a record that matters here. */
+    private val RECORD_FIELDS = listOf("NotificationRecord(", "key=", "groupKey=", "flags=", "mId=", "channel", "importance=")
+
     /** Every notification of the app, for messages. */
     fun shown(notifications: NotificationManager): String = notifications.activeNotifications.joinToString("\n") {
         "id ${it.id} tag ${it.tag} channel ${it.notification.channelId} flags 0x${Integer.toHexString(it.notification.flags)} " +
-            "group ${it.notification.group} groupKey ${it.groupKey}"
+            "group ${it.notification.group} groupKey ${it.groupKey} isGroup ${it.isGroup}"
     }
 }
