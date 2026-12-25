@@ -1,0 +1,10 @@
+# Notification ids of the app whose dropped updates ("Package enqueue rate is ... Shedding") do not
+# fail a test run (issue #370). Read by e2e/shed-notifications.py and the big run's verdict.
+#
+# Format: one entry per line, "<kind> <id>", then optionally "# <reason>". Kinds:
+#   ignore  never counted: a test drops it on purpose
+#   report  counted and reported with a warning, but the run does not fail for it
+# Every other id of the app fails the run. Blank lines and lines starting with # are skipped.
+
+ignore 9001  # UpdateBurst in androidTest holds the app's rate at the limit on purpose
+report 1     # the monitoring notification; paced by PR #310, then this line goes
