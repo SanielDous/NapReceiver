@@ -125,7 +125,7 @@ class CameraSetupUiTest {
         compose.enterCamera("Test camera", address, user, password)
 
         // Issue #114, b2, b3: the rows tick, and the camera shows its picture and the level of its sound.
-        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
+        compose.waitForCheckPassed()
         for (row in listOf("reachable", "signed_in", "streams", "picture", "sound")) waitForTag("camera_check_row_$row")
         compose.onNodeWithTag("camera_check_video").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("camera_check_level").performScrollTo().assertIsDisplayed()
@@ -237,7 +237,7 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("home_setup_camera").performClick()
         // It checks what is typed, and nothing is saved by it.
         compose.enterCamera("Test camera", RtspUrl.redacted(cameraUrl), user, password)
-        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
+        compose.waitForCheckPassed()
         waitForText("H.264")
         waitForText("G.711 A-law")
         assertTrue(CameraStore(context).isEmpty())
@@ -436,7 +436,7 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_maker_Other").performScrollTo().performClick()
         compose.onNodeWithTag("camera_path").performScrollTo().performTextReplacement("/cam")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
-        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
+        compose.waitForCheckPassed()
         compose.onNodeWithTag("camera_save").inReach().performClick()
         waitForTag("home_start")
         assertEquals("rtsp://10.0.2.2:8554/cam", checkNotNull(CameraStore(context).selected()).settings.mainUrl)
