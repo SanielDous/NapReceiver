@@ -5054,6 +5054,15 @@ class MonitorService : MediaSessionService() {
         var playbackThreadHangsForTests = false
 
         /**
+         * Issue #316: set by tests, the app does not end its process for a wedged playback, which
+         * would end the tests too; it ends the service as if the process had died and calls this.
+         * Debug builds only: a release build never asks for it.
+         */
+        @Volatile
+        @VisibleForTesting
+        var processEndForTests: (() -> Unit)? = null
+
+        /**
          * F5a, issue #180: tests make every new video decoder fail at its setup, as a real one can
          * (no decoder free, or none for the format), until they lift it. Debug builds only.
          */
