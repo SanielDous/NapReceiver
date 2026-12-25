@@ -934,7 +934,10 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
     val silentTrack = outcome.verdict == CheckVerdict.NO_SOUND && outcome.tracks.any { it.kind == TrackKind.AUDIO }
     when (outcome.verdict) {
         CheckVerdict.PICTURE_AND_SOUND -> PageTitle(R.string.camera_check_passed_title, tag = "camera_check_passed")
-        CheckVerdict.SOUND_ONLY -> PageTitle(R.string.camera_check_no_picture_title, tag = "camera_check_no_picture")
+        CheckVerdict.SOUND_ONLY -> PageTitle(
+            if (outcome.pictureUnplayable) R.string.camera_check_unplayable_picture_title else R.string.camera_check_no_picture_title,
+            tag = "camera_check_no_picture",
+        )
         CheckVerdict.NO_SOUND, CheckVerdict.NOT_REACHED -> PageTitle(
             if (silentTrack) R.string.camera_check_sound_silent_title else R.string.camera_check_no_audio_track_title,
             tag = "camera_check_no_sound",

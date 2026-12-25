@@ -34,7 +34,6 @@ import io.github.sanieldous.napreceiver.core.camera.StreamOffer
 import io.github.sanieldous.napreceiver.core.camera.StreamSelection
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.StreamTrial
-import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.discovery.ManualAddress
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
@@ -459,6 +458,8 @@ internal sealed interface CheckOutcome {
         val tracks: List<StreamTrack>,
         val background: Boolean,
         val backgroundFailed: StreamTrial? = null,
+        /** Issue #356: a picture track is described, but no decoder of this phone takes it. */
+        val pictureUnplayable: Boolean = false,
     ) : CheckOutcome {
         /** The camera can be saved as checked, with its streams as they are. */
         val savable: Boolean get() = CheckVerdict.savedAsChecked(verdict, backgroundFailed)
@@ -576,11 +577,13 @@ private suspend fun runCheck(
                 if (state.rows.none { it.row == CheckRow.STREAMS }) set(CheckRow.STREAMS, RowStatus.DONE)
                 val verdict = CheckVerdict.of(result, live.soundArrived)
                 if (verdict == CheckVerdict.NO_SOUND) state.blockedFor = form.streamsKey()
-                set(CheckRow.PICTURE, if (result.tracks.any { it.kind == TrackKind.VIDEO }) RowStatus.DONE else RowStatus.FAILED)
+                // Issue #323: a picture track no decoder of the phone takes is no picture.
+                set(CheckRow.PICTURE, if (result.hasPicture) RowStatus.DONE else RowStatus.FAILED)
                 set(CheckRow.SOUND, if (verdict == CheckVerdict.NO_SOUND) RowStatus.FAILED else RowStatus.DONE)
                 state.outcome = CheckOutcome.Checked(
                     verdict = verdict,
-                    tracks = result.tracks,
+                    tracks = result.shownTracks,
+                    pictureUnplayable = result.pictureUnplayable,
                     background = background,
                     backgroundFailed = backgroundTrial?.takeIf { !CheckVerdict.backgroundPassed(it) },
                 )

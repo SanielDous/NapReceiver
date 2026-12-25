@@ -525,6 +525,7 @@
     <string name="home_picture_old">Ahora mismo no llega ninguna imagen nueva de la cámara. El sonido sigue.</string>
     <string name="home_picture_stuck">La imagen está congelada. La app sigue intentando recuperarla. El sonido sigue.</string>
     <string name="home_picture_none">Esta cámara no envía imagen. El sonido sí llega.</string>
+    <string name="home_picture_unplayable">Este teléfono no puede mostrar la imagen de esta cámara. El sonido sí llega.</string>
     <string name="home_chip_battery_charging">%1$s, cargando</string>
     <string name="home_chip_battery_not_charging">%1$s, no está cargando</string>
     <string name="start_problem_alarm_volume_fixed_title">El volumen de alarma no se puede subir</string>
@@ -643,6 +644,7 @@
     <string name="camera_check_interrupted">La comprobación se canceló porque la app pasó a segundo plano o se inició la vigilancia. Toca «Comprobar de nuevo».</string>
     <string name="camera_save_check_cancel">Cancelar la comprobación</string>
     <string name="camera_check_no_picture_title">Sonido sí, pero sin imagen</string>
+    <string name="camera_check_unplayable_picture_title">Sonido sí, pero este teléfono no puede mostrar la imagen</string>
     <string name="camera_check_no_picture_box">Sin imagen de este stream</string>
     <string name="camera_check_no_picture">La vigilancia funciona: oyes a tu bebé y la alarma vigila la conexión con la cámara. Este stream no tiene imagen.</string>
     <string name="action_save_anyway">Guardar de todos modos</string>

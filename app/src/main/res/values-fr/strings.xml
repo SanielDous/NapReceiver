@@ -527,6 +527,7 @@
     <string name="home_picture_old">Pas de nouvelle image de la caméra pour le moment. Le son continue.</string>
     <string name="home_picture_stuck">L’image est figée. L’appli continue d’essayer de la rétablir. Le son continue.</string>
     <string name="home_picture_none">Cette caméra n’envoie pas d’image. Le son arrive.</string>
+    <string name="home_picture_unplayable">Ce téléphone ne peut pas afficher l’image de cette caméra. Le son arrive.</string>
     <string name="home_chip_battery_charging">%1$s, en charge</string>
     <string name="home_chip_battery_not_charging">%1$s, pas en charge</string>
     <string name="start_problem_alarm_volume_fixed_title">Le volume des alarmes ne peut pas être augmenté</string>
@@ -645,6 +646,7 @@
     <string name="camera_check_interrupted">La vérification a été annulée parce que l’appli est passée en arrière-plan ou que la surveillance a démarré. Appuie sur « Vérifier à nouveau ».</string>
     <string name="camera_save_check_cancel">Annuler la vérification</string>
     <string name="camera_check_no_picture_title">Du son, mais pas d’image</string>
+    <string name="camera_check_unplayable_picture_title">Du son, mais ce téléphone ne peut pas afficher l’image</string>
     <string name="camera_check_no_picture_box">Pas d’image de ce flux</string>
     <string name="camera_check_no_picture">La surveillance fonctionne : tu entends ton enfant et l’alarme surveille la connexion à la caméra. Ce flux n’a pas d’image.</string>
     <string name="action_save_anyway">Enregistrer quand même</string>

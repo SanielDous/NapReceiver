@@ -530,6 +530,7 @@
     <string name="home_picture_old">Obecnie z kamery nie dociera nowy obraz. Dźwięk gra dalej.</string>
     <string name="home_picture_stuck">Obraz się zawiesił. Aplikacja wciąż próbuje go przywrócić. Dźwięk gra dalej.</string>
     <string name="home_picture_none">Ta kamera nie przesyła obrazu. Dźwięk gra.</string>
+    <string name="home_picture_unplayable">Ten telefon nie może pokazać obrazu z tej kamery. Dźwięk gra.</string>
     <string name="home_chip_battery_charging">%1$s, ładuje się</string>
     <string name="home_chip_battery_not_charging">%1$s, nie ładuje się</string>
     <string name="start_problem_alarm_volume_fixed_title">Nie można zwiększyć głośności alarmu</string>
@@ -650,6 +651,7 @@
     <string name="camera_check_interrupted">Sprawdzanie zostało anulowane, bo aplikacja przeszła w tło lub włączyło się monitorowanie. Dotknij „Sprawdź ponownie”.</string>
     <string name="camera_save_check_cancel">Anuluj sprawdzanie</string>
     <string name="camera_check_no_picture_title">Dźwięk jest, ale bez obrazu</string>
+    <string name="camera_check_unplayable_picture_title">Dźwięk jest, ale ten telefon nie może pokazać obrazu</string>
     <string name="camera_check_no_picture_box">Brak obrazu z tego strumienia</string>
     <string name="camera_check_no_picture">Monitorowanie działa: słyszysz swoje dziecko, a alarm pilnuje połączenia z kamerą. Ten strumień nie ma obrazu.</string>
     <string name="action_save_anyway">Zapisz mimo to</string>

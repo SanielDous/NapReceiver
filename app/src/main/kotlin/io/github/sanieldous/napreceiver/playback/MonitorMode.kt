@@ -187,8 +187,8 @@ object MonitorMode {
     var pictureOld: Boolean = false
 
     /**
-     * F8, issue #323: the stream of the session has no picture track the app can read (sound only,
-     * or a picture in a format Media3's RTSP leaves out; the same verdict as the set-up check, F1),
+     * F8, issue #323: the stream of the session has no picture track this phone can play (sound
+     * only, a picture in a format Media3's RTSP leaves out, or one no decoder of the phone takes),
      * so no picture can come while it is connected; the home screen says so in place of the picture. Not
      * for a picture track that is there but switched off on purpose (sound only in the background,
      * F10b) or whose frames do not come (connecting, F5a). Set by the service from the tracks the
@@ -204,6 +204,14 @@ object MonitorMode {
      */
     @Volatile
     var pictureAwaited: Boolean = false
+
+    /**
+     * Issue #356: with [noPictureTrack], the stream does describe a picture track, but no decoder of
+     * this phone takes it. Today the home screen shows the same words; the owner decides whether it
+     * gets words of its own. Set with [noPictureTrack].
+     */
+    @Volatile
+    var pictureUnplayable: Boolean = false
 
     /**
      * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;

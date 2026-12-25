@@ -528,6 +528,7 @@
     <string name="home_picture_old">Nenhuma imagem nova da câmera no momento. O som continua.</string>
     <string name="home_picture_stuck">A imagem está congelada. O app continua tentando recuperá-la. O som continua.</string>
     <string name="home_picture_none">Esta câmera não envia imagem. O som está tocando.</string>
+    <string name="home_picture_unplayable">Este celular não consegue mostrar a imagem desta câmera. O som está tocando.</string>
     <string name="home_chip_battery_charging">%1$s, carregando</string>
     <string name="home_chip_battery_not_charging">%1$s, não está carregando</string>
     <string name="start_problem_alarm_volume_fixed_title">O volume do alarme não pode ser aumentado</string>
@@ -646,6 +647,7 @@
     <string name="camera_check_interrupted">A verificação foi cancelada porque o app foi para o segundo plano ou o monitoramento começou. Toque em “Verificar de novo”.</string>
     <string name="camera_save_check_cancel">Cancelar a verificação</string>
     <string name="camera_check_no_picture_title">Som sim, mas sem imagem</string>
+    <string name="camera_check_unplayable_picture_title">Som sim, mas este celular não consegue mostrar a imagem</string>
     <string name="camera_check_no_picture_box">Sem imagem deste stream</string>
     <string name="camera_check_no_picture">O monitoramento funciona: você ouve a criança, e o alarme vigia a conexão com a câmera. Este stream não tem imagem.</string>
     <string name="action_save_anyway">Salvar mesmo assim</string>

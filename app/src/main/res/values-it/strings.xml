@@ -526,6 +526,7 @@
     <string name="home_picture_old">Al momento non arriva nessuna immagine nuova dalla telecamera. L\'audio continua.</string>
     <string name="home_picture_stuck">L\'immagine è bloccata. L\'app continua a tentare di recuperarla. L\'audio continua.</string>
     <string name="home_picture_none">Questa telecamera non invia immagini. L\'audio arriva.</string>
+    <string name="home_picture_unplayable">Questo telefono non può mostrare l\'immagine di questa telecamera. L\'audio arriva.</string>
     <string name="home_chip_battery_charging">%1$s, in carica</string>
     <string name="home_chip_battery_not_charging">%1$s, non in carica</string>
     <string name="start_problem_alarm_volume_fixed_title">Il volume della sveglia non si può alzare</string>
@@ -644,6 +645,7 @@
     <string name="camera_check_interrupted">La verifica è stata interrotta perché l\'app è passata in background o è partito il monitoraggio. Tocca «Verifica di nuovo».</string>
     <string name="camera_save_check_cancel">Annulla verifica</string>
     <string name="camera_check_no_picture_title">Audio sì, ma nessuna immagine</string>
+    <string name="camera_check_unplayable_picture_title">Audio sì, ma questo telefono non può mostrare l\'immagine</string>
     <string name="camera_check_no_picture_box">Nessuna immagine da questo stream</string>
     <string name="camera_check_no_picture">Il monitoraggio funziona: senti il tuo bambino e l\'allarme sorveglia la connessione con la telecamera. Questo stream non ha immagine.</string>
     <string name="action_save_anyway">Salva comunque</string>

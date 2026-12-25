@@ -11,6 +11,11 @@ public data class StreamTrack(
     val mimeType: String,
     /** Picture size or sample rate, empty if unknown. */
     val detail: String = "",
+    /**
+     * F8, F1, issue #323: a decoder of this phone takes the format, also beyond its stated
+     * capabilities. A picture track no decoder takes counts as no picture, as in monitoring.
+     */
+    val playable: Boolean = true,
 ) {
     /** The name people know the format by, e.g. "H.264". */
     public val formatName: String get() = StreamFormats.name(mimeType)
@@ -133,6 +138,23 @@ public sealed interface ConnectionTestResult {
     ) : ConnectionTestResult {
         /** Without sound there is nothing to monitor (F22a). */
         public val hasAudio: Boolean get() = tracks.any { it.kind == TrackKind.AUDIO }
+
+        /**
+         * F8, F1, issue #323: a picture track this phone can play. One no decoder takes counts as
+         * none: "Ton ja, aber kein Bild" here, and the same words on the home screen as for a camera
+         * that sends sound only.
+         */
+        public val hasPicture: Boolean get() = tracks.any { it.kind == TrackKind.VIDEO && it.playable }
+
+        /**
+         * Issue #356: the stream describes a picture track, but no decoder of this phone takes any
+         * of them. Today the same words as [hasPicture] false; the owner decides whether it gets
+         * words of its own.
+         */
+        public val pictureUnplayable: Boolean get() = !hasPicture && tracks.any { it.kind == TrackKind.VIDEO }
+
+        /** The tracks to name on the page: a picture track no decoder takes is no picture (issue #323). */
+        public val shownTracks: List<StreamTrack> get() = tracks.filter { it.kind != TrackKind.VIDEO || it.playable }
     }
 
     public data class Failed(

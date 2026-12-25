@@ -282,6 +282,12 @@ instrumentation argument `cameraVariety=all` the full set, in block 5 of the big
   camera is saved as typed, monitoring connects again by itself, and neither name nor credentials
   are in the detailed log.
 
+`UnplayablePictureE2eTest` (in the pull request's shards) plays a picture that no decoder of the
+phone takes: the emulator's images decode every picture format Media3 takes from RTSP, so the test
+takes every decoder away from the picture (`MonitorService.noVideoDecoderForTests`) and expects
+the words of a camera without a picture (F8, issue #323), and „Ton ja, aber kein Bild“ from the
+camera check (F1). Its log names the image's video decoders.
+
 ## Store screenshots
 
 `store/` holds the camera of the store screenshots (issue #161, spec 12.7 R5a): `mediamtx.yml`

@@ -2961,9 +2961,12 @@ class MonitorService : MediaSessionService() {
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     releaseDelayForTests = { if (debuggable()) videoDecoderReleaseDelayForTestsMs else null },
                 )
+                // Issue #323: the same decoders as the camera check; in debug builds tests may take
+                // every decoder away from the picture, as on a phone that has none for its format.
+                val selector = PictureDecoders.selector(debuggable(), mediaCodecSelector)
                 val builder = MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(setup)
-                    .setMediaCodecSelector(mediaCodecSelector)
+                    .setMediaCodecSelector(selector)
                     // Issue #180: no fallback to another decoder. A set-up that goes on off the
                     // playback thread tells Media3 "not yet" by failing (OffThreadCodecFactory);
                     // with a fallback Media3 would try the next decoder at once, on this thread.
@@ -3172,17 +3175,26 @@ class MonitorService : MediaSessionService() {
 
                 override fun onTracksChanged(tracks: Tracks) {
                     val summary = tracks.groups.joinToString { group ->
-                        "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
+                        "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected} playable=${group.isSupported(true)}"
                     }
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
                     // F19: the camera described its stream; see sessionReady.
                     if (!tracks.groups.isEmpty()) sessionReady = true
                     // F5b: the fastest clock decides when the session is renewed.
                     renewal?.tracks(rtpClocks(tracks))
-                    // F8, issue #323: no picture track at all, so no picture can come. Between two
-                    // sessions the tracks are empty: the last word stays until the next session's.
+                    // F8, issue #323: no picture track this phone can play, so no picture can come:
+                    // none at all, or one in a format no decoder of the phone takes, which Media3
+                    // then leaves unselected and no decoder is ever tried. A format a decoder takes
+                    // beyond its stated capabilities is tried (exceeding is allowed), and a decoder
+                    // that fails then keeps the words of F5a. The camera check judges the same way
+                    // (ConnectionTester.read). Between two sessions the tracks are empty: the last
+                    // word stays until the next session's.
                     if (!tracks.groups.isEmpty()) {
-                        MonitorMode.noPictureTrack = monitoring && !activeAudioOnly && tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
+                        val noPicture = monitoring && !activeAudioOnly &&
+                            tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO && it.isSupported(/* allowExceedsCapabilities = */ true) }
+                        // Issue #356: told apart, a picture track described but no decoder for it.
+                        MonitorMode.pictureUnplayable = noPicture && tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+                        MonitorMode.noPictureTrack = noPicture
                     }
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
@@ -3973,6 +3985,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.pictureOld = false
         MonitorMode.noPictureTrack = false
         MonitorMode.pictureAwaited = false
+        MonitorMode.pictureUnplayable = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""
@@ -4132,6 +4145,7 @@ class MonitorService : MediaSessionService() {
         activeAudioOnly = audioOnly
         // F8, issue #323: what the last stream had says nothing about this one, whose tracks follow.
         MonitorMode.noPictureTrack = false
+        MonitorMode.pictureUnplayable = false
         currentTlsPin = if (RtspUrl.isSecure(target)) (if (target == mainUrl) mainPin else backgroundPin) else null
         // The card shows the state from the session player (SessionPlayer). The item has no
         // metadata of its own: the player would report it, and the session would put it on the
@@ -4831,6 +4845,15 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var newVideoDecoderFailsForTests = false
+
+        /**
+         * F8, issue #323: tests give the picture no decoder at all, as on a phone without one for
+         * the camera's format: Media3 then names the picture track unplayable and selects it not.
+         * Read when Media3 selects the tracks of a session. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var noVideoDecoderForTests = false
 
         /**
          * Issue #180: tests make every running video decoder fail, as [failVideoDecoderForTests]

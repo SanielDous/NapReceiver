@@ -789,7 +789,8 @@ internal fun TestResult(
         when (result) {
             is ConnectionTestResult.Reachable -> {
                 Text(stringResource(R.string.camera_test_ok), modifier = announced)
-                result.tracks.forEach { track ->
+                // Issue #323: a picture track no decoder of the phone takes is not named as a picture.
+                result.shownTracks.forEach { track ->
                     val kind = when (track.kind) {
                         TrackKind.VIDEO -> R.string.track_video
                         TrackKind.AUDIO -> R.string.track_audio
