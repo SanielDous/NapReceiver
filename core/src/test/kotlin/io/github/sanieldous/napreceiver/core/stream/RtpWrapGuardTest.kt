@@ -36,6 +36,23 @@ class RtpWrapGuardTest {
         guard.rewrite(3, rtcp, 0, RtpWrapGuard.RTP_HEADER_BYTES)
         assertEquals(listOf(160L to 8_000, 1_024L to 16_000), heard)
     }
+    /**
+     * Issue #312: sound and picture with the same payload type cannot be told apart by the header;
+     * none of their packets is told as sound, so that the picture is never taken for sound.
+     */
+    @Test
+    fun `a payload type that the picture shares with the sound is told as sound of neither`() {
+        val heard = mutableListOf<Pair<Long, Int>>()
+        val guard = RtpWrapGuard(onAudioPacket = { timestamp, clockHz -> heard += timestamp to clockHz })
+        guard.sdp(
+            "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n" +
+                "m=audio 0 RTP/AVP 96\r\na=rtpmap:96 L16/8000/1\r\na=control:trackID=1\r\n",
+        )
+        guard.rewrite(0, rtp(1, 9_000, payloadType = 96), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(2, 160, payloadType = 96), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(emptyList(), heard)
+    }
+
     private fun rtp(sequence: Int, timestamp: Long, payloadType: Int = 96, marker: Boolean = false, payload: Int = 20): ByteArray =
         ByteArray(RtpWrapGuard.RTP_HEADER_BYTES + payload).also {
             it[0] = 0x80.toByte()

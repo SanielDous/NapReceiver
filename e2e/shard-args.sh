@@ -37,6 +37,8 @@ package=io.github.sanieldous.napreceiver
 #   shard 1 for ShortHoldE2eTest of #286 (about 110 s in run 51321118532), named at its end;
 #   shard 6, the catch-all, for ScreenMatrixTest of #296 (21 s in CI 51372116996, where #296 also
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
+# StuckPlayerE2eTest (#312, about 60 s) is named in shard 3, the shortest in CI run 51800453189 of
+# #364 (15.5 min on the clock), where the catch-all shard 6 took 28.5 min of its 30.
 shard1=(
   OutageE2eTest
   CameraFlowUiTest
@@ -69,6 +71,7 @@ shard3=(
   NavigationUiTest
   PictureInPictureLifecycleE2eTest
   ServiceNoticesE2eTest
+  StuckPlayerE2eTest
 )
 shard4=(
   NotificationPictureE2eTest

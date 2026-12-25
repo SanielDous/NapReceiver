@@ -46,6 +46,7 @@ import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -132,6 +133,7 @@ import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
+import io.github.sanieldous.napreceiver.core.watchdog.HeldSound
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
 import io.github.sanieldous.napreceiver.core.watchdog.SoundFormats
@@ -1110,6 +1112,9 @@ class MonitorService : MediaSessionService() {
                 feed(WatchdogEvent.AudioDecoded)
             }
             tickBuffers = buffers
+            if (debuggable()) hangPlaybackThreadForTests()
+            // Issue #312: whether the player holds sound it does not play, for every format.
+            feed(WatchdogEvent.PlayerHeld(playerHeldSinceMs()))
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updatePicture()
@@ -1132,6 +1137,55 @@ class MonitorService : MediaSessionService() {
      * no data; the bytes received before the tracks were known count with the first tick after.
      */
     private var sessionReady = false
+
+    /** Issue #312: since when the player has sound of the camera it does not play ([HeldSound]). */
+    private val heldSound = HeldSound()
+
+    /** Issue #312: when the probe of the playback thread that is under way was sent; 0 while none is. */
+    private var probeSentAtMs = 0L
+
+    /** Issue #312: the probe the playback thread carried out last, by the time it was sent. */
+    @Volatile
+    private var probeAnsweredMs = 0L
+
+    /**
+     * Issue #312 (decision of 23.12.2026): since when the player has sound of the camera it does not
+     * play, for [WatchdogEvent.PlayerHeld]; null while it has none, or should not play. Judged by
+     * what arrives ([HeldSound]): the camera's sound packets of the session keep arriving
+     * ([SoundLag.lastSoundPacketAtMs]; RTCP and the picture's packets do not count), or the playback
+     * thread has not carried out a probe for [PROBE_LATE_MS]. Not by the readiness of the audio
+     * renderer: Media3 reports it ready while the output runs dry in a quiet room (review of PR #364).
+     * The watchdog counts a hold only while the stream is connected, and from the later of its start
+     * and the last decoded sound: a player that plays the sound it gets holds nothing.
+     */
+    private fun playerHeldSinceMs(): Long? {
+        val now = clock()
+        if (probeSentAtMs != 0L && probeAnsweredMs == probeSentAtMs) probeSentAtMs = 0
+        val late = probeSentAtMs.takeIf { it != 0L && now - it >= PROBE_LATE_MS }
+        if (probeSentAtMs == 0L) {
+            val sent = now
+            probeSentAtMs = sent
+            player.createMessage { _, _ -> probeAnsweredMs = sent }.send()
+        }
+        val since = heldSound.tick(now, soundLag.lastSoundPacketAtMs(), late)
+        if (!player.playWhenReady) return null
+        return since
+    }
+
+    /** Debug builds: a message that holds the playback thread is under way ([playbackThreadHangsForTests]). */
+    @Volatile
+    private var playbackHangSent = false
+
+    /** Debug builds, issue #312: makes the playback thread stand still while the tests want it to. */
+    private fun hangPlaybackThreadForTests() {
+        if (!playbackThreadHangsForTests || playbackHangSent) return
+        playbackHangSent = true
+        DiagnosticLog.add(LOG_TAG, "the playback thread stands still for tests")
+        player.createMessage { _, _ ->
+            while (playbackThreadHangsForTests) SystemClock.sleep(HANG_POLL_MS)
+            playbackHangSent = false
+        }.send()
+    }
 
     /** F19: hands the data of the current session to the watchdog. */
     private fun countSessionData() {
@@ -3051,7 +3105,17 @@ class MonitorService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                     .build(),
-            ).also { audioSink = it }
+            ).let { sink ->
+                if (!debuggable()) {
+                    sink
+                } else {
+                    // Issue #312, review of PR #364: a sink that says it still has sound to play,
+                    // as Media3's own does while its output runs dry; the audio renderer stays ready.
+                    object : ForwardingAudioSink(sink) {
+                        override fun hasPendingData(): Boolean = soundSinkPendingForTests || super.hasPendingData()
+                    }
+                }
+            }.also { audioSink = it }
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.
             override fun buildVideoRenderers(
@@ -4837,6 +4901,16 @@ class MonitorService : MediaSessionService() {
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private const val TICK_MS = 1_000L
 
+        /**
+         * Issue #312: a probe the playback thread has not carried out after this long says that it
+         * stands still. More than a tick, so that a probe sent just before a tick is not late at it;
+         * the watchdog then needs the detection time (3 s or more) on top of the last sound.
+         */
+        private const val PROBE_LATE_MS = 1_500L
+
+        /** Debug builds: how often a playback thread held for tests looks whether it may go on. */
+        private const val HANG_POLL_MS = 20L
+
         /** Issue #190: a picture that waits this long for the video size is said in the log. */
         private const val SIZE_WAIT_LOG_MS = 3_000L
         /**
@@ -4986,6 +5060,26 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var videoHoldsPlayerForTests = false
+
+        /**
+         * Issue #312: while true, the playback thread of the player stands still from the next tick
+         * on, as one that hangs in a decoder would: nothing is decoded or played, a stop waits, and
+         * the camera's packets still arrive on Media3's own reading thread. False lets it go on.
+         * Debug builds only: a release build never sends the message that waits.
+         */
+        @Volatile
+        @VisibleForTesting
+        var playbackThreadHangsForTests = false
+
+        /**
+         * Issue #312, review of PR #364: while true, the audio sink says it has sound to play,
+         * whatever it has, so that Media3's audio renderer stays ready during a silence of the
+         * camera, as on phones whose output does not run dry in its own eyes. The rule of the stuck
+         * player must not take that for a hold. Debug builds only: a release build has no such sink.
+         */
+        @Volatile
+        @VisibleForTesting
+        var soundSinkPendingForTests = false
 
         /**
          * F5a, issue #180: tests make every new video decoder fail at its setup, as a real one can
