@@ -375,6 +375,8 @@ class ResumeAfterDeathTest {
         // With no service to sound the alarm, the notice rings by itself until it is seen.
         assertTrue(ended.flags and Notification.FLAG_INSISTENT != 0)
         assertEquals(Notification.CATEGORY_ALARM, ended.category)
+        // It rings with its full screen intent from a group of its own (NotificationGroups).
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         settle(2_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarmSounding)
@@ -404,6 +406,10 @@ class ResumeAfterDeathTest {
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         assertTrue(notice().flags and Notification.FLAG_INSISTENT != 0)
+        // The ringing notice beside the alarm: the notice in a group of its own, the alarm in none,
+        // so the two are never the two notifications without a group that Android groups itself.
+        waitUntil("the alarm is posted", 10_000) { notifications.activeNotifications.any { AppGroups.isTheAlarm(it) } }
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
         // Acknowledged: the notice stays, without ringing.

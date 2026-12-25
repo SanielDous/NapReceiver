@@ -478,14 +478,13 @@ class MonitorService : MediaSessionService() {
     private fun updateDndNotice(silenced: Boolean) {
         if (silenced == dndNoticePosted) return
         dndNoticePosted = silenced
-        val notifications = getSystemService(NotificationManager::class.java)
         if (!silenced) {
-            notifications.cancel(NOTIFICATION_DND)
+            NotificationGroups.cancel(this, NOTIFICATION_DND)
             return
         }
         DiagnosticLog.add(LOG_TAG, "a mode that silences alarms came on: notification posted")
         // A phone that refuses the notification still has the note on the screens.
-        runCatching { notifications.notify(NOTIFICATION_DND, buildDndNotification()) }
+        runCatching { NotificationGroups.post(this, NOTIFICATION_DND, buildDndNotification()) }
     }
 
     /**
@@ -496,7 +495,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun cancelDndNotice() {
         dndNoticePosted = false
-        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_DND) }
+        runCatching { NotificationGroups.cancel(this, NOTIFICATION_DND) }
     }
 
     /** The texts of the check before a start, which say the same; "open setting" opens the modes. */
@@ -509,6 +508,7 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_NOTICES)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(R.color.notification_warning))
             .setContentTitle(getString(R.string.start_problem_dnd_title))
@@ -567,14 +567,15 @@ class MonitorService : MediaSessionService() {
     private fun checkBattery() {
         if (!monitoring || ++batteryTicks < BATTERY_CHECK_SECONDS) return
         batteryTicks = 0
+        // The summary of the notices stands exactly while one of them does (NotificationGroups).
+        NotificationGroups.tidyLater(this)
         val battery = BatteryReader.read(this)
         // Issue #114: one reading for the warning and for the home screen.
         MonitorMode.battery = battery
-        val notifications = getSystemService(NotificationManager::class.java)
         if (battery.onCharger && batteryShort.isNotEmpty()) {
             // On the charger the warning has done its job.
             DiagnosticLog.add(LOG_TAG, "battery warning ended, on the charger")
-            notifications.cancel(NOTIFICATION_BATTERY)
+            NotificationGroups.cancel(this, NOTIFICATION_BATTERY)
             MonitorMode.batteryText = ""
             batteryShort = ""
             showState(watchdog.snapshot)
@@ -589,9 +590,11 @@ class MonitorService : MediaSessionService() {
         MonitorMode.batteryText = text
         batteryShort = getString(R.string.notification_battery, percent)
         alarmPlayer.warn()
-        notifications.notify(
+        NotificationGroups.post(
+            this,
             NOTIFICATION_BATTERY,
             Notification.Builder(this, CHANNEL_WARNING)
+                .notice()
                 .setSmallIcon(R.drawable.ic_stat_monitor)
                 .setColor(getColor(R.color.notification_warning))
                 .setContentTitle(getString(R.string.notice_battery_title))
@@ -1332,8 +1335,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_TAG, "camera found again at a new address")
         val text = getString(R.string.notice_camera_moved, move.oldHost, move.newHost)
         MonitorMode.notice = text
-        getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
+        NotificationGroups.post(this, NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
         updateStoredCamera(expectedHost = move.oldHost) { stored ->
             stored.copy(
                 mainUrl = PickedAddress.moved(stored.mainUrl, move.newHost, emptyList()),
@@ -2292,7 +2294,7 @@ class MonitorService : MediaSessionService() {
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
                 // A "connection is back" from before must not stand beside the new alarm.
-                notifications.cancel(NOTIFICATION_BACK)
+                NotificationGroups.cancel(this, NOTIFICATION_BACK)
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
                     "alarm, cause ${causeLog(effect.cause)}, sound available=$sound, " +
@@ -2364,7 +2366,8 @@ class MonitorService : MediaSessionService() {
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the notices shows it at the top
                 // of the screen without a sound; it stays until tapped or swiped away.
-                notifications.notify(
+                NotificationGroups.post(
+                    this,
                     NOTIFICATION_START_FAILURE,
                     buildNoticeNotification(
                         getString(R.string.notice_start_failed_title),
@@ -3650,7 +3653,7 @@ class MonitorService : MediaSessionService() {
         val afterUpdate = resumedAfterUpdate
         val late = resumedEndedBeforeUpdate
         // Nothing of the run that ended stands beside this alarm.
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
+        NotificationGroups.cancel(this, NOTIFICATION_BACK)
         val title = getString(R.string.alarm_title_ended)
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
@@ -3877,7 +3880,7 @@ class MonitorService : MediaSessionService() {
         val interruptionAlarm = resume != null && marker.interruptionAlarm
         // F25: a "connection is back" of an earlier run, also one left by a process that died,
         // does not stand beside this one.
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
+        NotificationGroups.cancel(this, NOTIFICATION_BACK)
         if (resume == null) {
             marker.startRun(camera, clock())
         } else {
@@ -3934,7 +3937,7 @@ class MonitorService : MediaSessionService() {
         reconnectsTotal = 0
         alarmsTotal = 0
         lastAudioAtMs = 0
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
+        NotificationGroups.cancel(this, NOTIFICATION_START_FAILURE)
         runId++
         looking = false
         pendingMove = null
@@ -4060,7 +4063,7 @@ class MonitorService : MediaSessionService() {
     private fun showBackNotice(text: String) {
         val notifications = getSystemService(NotificationManager::class.java)
         notifications.cancel(NOTIFICATION_ALARM)
-        notifications.notify(NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
+        NotificationGroups.post(this, NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
     }
 
     /** Ends everything that belongs to a monitoring run, but leaves the service running. */
@@ -4083,7 +4086,6 @@ class MonitorService : MediaSessionService() {
         runId++
         looking = false
         pendingMove = null
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_MOVED)
         if (networkCallbackRegistered) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
@@ -4095,8 +4097,8 @@ class MonitorService : MediaSessionService() {
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BATTERY)
+        // Together, so that the summary of the notices goes with the last of them.
+        NotificationGroups.cancel(this, NOTIFICATION_MOVED, NOTIFICATION_BACK, NOTIFICATION_BATTERY)
         MonitorMode.batteryText = ""
         MonitorMode.battery = null
         batteryShort = ""
@@ -4541,6 +4543,9 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ALARM)
+            // In no group, the app's only notification without one (NotificationGroups): Android
+            // 13 to 15 then have nothing to group it with, and SystemUI shows it and opens its
+            // screen without the 200 ms it holds back a member of a group.
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
@@ -4676,6 +4681,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun buildNoticeNotification(title: String, text: String, warning: Boolean = false): Notification =
         Notification.Builder(this, CHANNEL_NOTICES)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(if (warning) R.color.notification_warning else R.color.notification_accent))
             .setContentTitle(title)
@@ -4690,7 +4696,7 @@ class MonitorService : MediaSessionService() {
      * fixed "monitoring is on" that would stand also during an alarm; [text] the details below it.
      */
     private fun buildNotification(title: String, text: String, picture: ByteArray? = null): Notification {
-        val builder = Notification.Builder(this, CHANNEL_MONITORING)
+        val builder = Notification.Builder(this, CHANNEL_MONITORING).alone(NotificationGroups.MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
         if (picture != null) {
