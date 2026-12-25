@@ -2183,6 +2183,11 @@ private fun Notices(
         Text(ui.streamHint, modifier = Modifier.testTag("home_stream_hint"))
     }
 
+    // N3, issue #301: quiet as well; monitoring and the alarm go on, the sound only comes late.
+    if (ui.running && ui.delayHint.isNotEmpty()) {
+        Text(ui.delayHint, modifier = Modifier.testTag("home_delay_hint"))
+    }
+
     // F28: stays until the phone is on the charger or monitoring ends.
     if (ui.batteryWarning.isNotEmpty()) {
         Text(

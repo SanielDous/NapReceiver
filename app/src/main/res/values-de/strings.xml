@@ -15,6 +15,8 @@
     <string name="silence_hint_short">seit %1$d min still</string>
     <string name="notification_stream_fallback">Hintergrund-Stream antwortet nicht, Haupt-Stream läuft</string>
     <string name="home_stream_fallback">Der Hintergrund-Stream antwortet nicht. Bis die Überwachung endet, läuft auch im Hintergrund der Haupt-Stream; das braucht mehr Akku und Daten. Prüfe die Streams auf der Kamera-Seite.</string>
+    <string name="home_sound_delayed">Der Ton kommt einige Sekunden verspätet an. Meist ist die Verbindung zur Kamera zu langsam für ihren Stream; dann hilft besserer WLAN-Empfang oder ein Stream mit geringerer Datenrate.</string>
+    <string name="notification_sound_delayed">Ton einige Sekunden verspätet</string>
     <string name="camera_background_stream_failed">In dieser Überwachung antwortete der Hintergrund-Stream nicht, deshalb läuft an seiner Stelle der Haupt-Stream. Prüfe die Streams, oder wähle für den Hintergrund keinen eigenen.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Verbindet …</string>
