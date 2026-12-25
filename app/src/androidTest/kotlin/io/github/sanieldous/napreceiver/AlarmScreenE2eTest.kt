@@ -233,9 +233,10 @@ class AlarmScreenE2eTest {
     /**
      * The alarm beside a second notification that alerts: the battery warning (F28, channel
      * "Warnungen", important like the alarm's). Android 13 to 15 group neither, since the alarm is
-     * the app's only notification in no group. Android 16 bundles the members of groups without a
-     * summary of one section 3 s after their post (`GroupHelper`, `DELAY_FORCE_REGROUP_TIME`); the
-     * test writes into the log what it does there and checks that the alarm stays what it is.
+     * the app's only notification in no group. Android 16 also bundles the members of groups
+     * without a summary of one section 3 s after their post (`GroupHelper`,
+     * `DELAY_FORCE_REGROUP_TIME`) and marks them silent; the battery warning stands under the
+     * app's own summary of the notices, so it must bundle nothing either (issue #365).
      */
     @Test
     fun theAlarmBesideTheBatteryWarningStaysUngrouped() {
@@ -254,22 +255,22 @@ class AlarmScreenE2eTest {
         val warning = notifications.activeNotifications.single { it.notification.channelId == NotificationChannels.WARNING }
         assertTrue("the battery warning stands in a group of the app:\n${shown()}", warning.notification.group != null)
         Log.i(TAG, "alarm beside the battery warning, at once:\n${shown()}\n${AppGroups.records(context.packageName)}")
-        if (Build.VERSION.SDK_INT < ANDROID_16) {
-            assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
-        }
+        assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
 
-        // Past the time after which Android 16 bundles them.
+        // Past the time after which Android 16 bundled them before issue #365 (3 s by its source).
         SystemClock.sleep(REGROUP_MS + SETTLE_MS)
         Log.i(
             TAG,
             "alarm beside the battery warning, after ${REGROUP_MS + SETTLE_MS} ms (API ${Build.VERSION.SDK_INT}):\n${shown()}\n" +
                 AppGroups.records(context.packageName),
         )
-        if (Build.VERSION.SDK_INT < ANDROID_16) {
-            assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
-        }
-        // Whatever Android 16 did, the alarm stands, sounds and keeps its full screen intent.
+        // Issue #365: on every image, Android 16 included, nothing is bundled and the alarm is not
+        // marked silent, which on Android 16 took a later alarm's screen.
+        assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
+        AppGroups.assertTheAlarmIsNoGroupMember(notifications)
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         val alarm = notifications.activeNotifications.single { AppGroups.isTheAlarm(it) }.notification
+        assertTrue("the alarm is not marked silent:\n${shown()}", alarm.flags and FLAG_SILENT == 0)
         assertTrue("the alarm notification has its full screen intent", alarm.fullScreenIntent != null)
         assertTrue("the alarm still sounds", MonitorMode.alarmSounding)
         assertTrue("the alarm player is there:\n${Phone.allPlayers()}", Phone.anyAlarmPlayer())
@@ -278,13 +279,8 @@ class AlarmScreenE2eTest {
         waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() && !MonitorMode.alarmSounding }
         waitUntil("the alarm notification goes", UI_MS) { notifications.activeNotifications.none { AppGroups.isTheAlarm(it) } }
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
-        if (Build.VERSION.SDK_INT < ANDROID_16) {
-            waitUntilNothingOnAlarmChannel()
-            assertTrue("Android grouped the app's notifications itself:\n${shown()}", autoGrouped().isEmpty())
-        } else {
-            // Recorded, not checked: what Android 16's own bundle does once the alarm is gone.
-            SystemClock.sleep(SETTLE_MS)
-        }
+        waitUntilNothingOnAlarmChannel()
+        assertTrue("Android grouped the app's notifications itself:\n${shown()}", autoGrouped().isEmpty())
         // The channel of Android's summary from its record: the posted notification keeps the old one.
         Log.i(
             TAG,
@@ -462,8 +458,10 @@ class AlarmScreenE2eTest {
         const val ALARM_TO_SCREEN_MS = 1_000L
 
         /** Android 16 bundles members of groups without a summary 3 s after their post (`DELAY_FORCE_REGROUP_TIME`). */
-        const val ANDROID_16 = 36
         const val REGROUP_MS = 3_000L
+
+        /** Android's own, hidden: `Notification.FLAG_SILENT`, set on what Android 16 bundles. */
+        const val FLAG_SILENT = 0x20000
         const val SETTLE_MS = 2_000L
 
         /** F28: off the charger, below the default threshold of the battery warning. */

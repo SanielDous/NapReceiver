@@ -1,19 +1,24 @@
 package io.github.sanieldous.napreceiver
 
+import android.app.Notification
 import android.app.NotificationManager
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.NotificationGroups
 import org.junit.Assert.assertTrue
 
 /**
- * The groups of the app's notifications (`NotificationGroups`): every notification of the app
- * stands in a group of the app, except the alarm (id 2 on the alarm channel), which stands in none.
+ * The groups of the app's notifications (`NotificationGroups`): the alarm (id 2 on the alarm
+ * channel) stands in no group, the notification of monitoring in a group of its own, and every
+ * notice in the group of the notices, under the app's own summary, which never alerts.
  *
  * Android groups an app's notifications under a summary of its own as soon as two of them are in
- * no group (Android 13 to 15). With the alarm the only one, that never happens. And the alarm in no
- * group is passed to SystemUI's pipeline at once, where a member of a group waits 200 ms
- * (`GroupCoalescer`), so its screen and its heads-up come without that wait. A builder that forgets
- * its group, or an alarm put in one, turns the tests that call [assertOnlyTheAlarmUngrouped] red.
+ * no group (Android 13 to 15); Android 16 also counts a member of a group without a summary. With
+ * the alarm the only one, that never happens. And the alarm in no group is passed to SystemUI's
+ * pipeline at once, where a member of a group waits 200 ms (`GroupCoalescer`), so its screen and
+ * its heads-up come without that wait. A builder that forgets its group, a notice posted without
+ * the summary, or an alarm put in a group turns the tests that call [assertOnlyTheAlarmUngrouped] red.
  */
 object AppGroups {
 
@@ -44,7 +49,41 @@ object AppGroups {
         assertTrue("every notification but the alarm stands in a group of the app:\n${shown(notifications)}", ungrouped.isEmpty())
         val alarmInGroup = active.filter { isTheAlarm(it) && it.notification.group != null }
         assertTrue("the alarm notification stands in no group:\n${shown(notifications)}", alarmInGroup.isEmpty())
+        val strays = active.filter {
+            !isTheAlarm(it) && !isAndroidsSummary(it) &&
+                it.notification.group !in setOf<String?>(NotificationGroups.MONITORING, NotificationGroups.NOTICES)
+        }
+        assertTrue("every notice stands in the group of the notices:\n${shown(notifications)}", strays.isEmpty())
+        assertSummaryStandsWithTheNotices(notifications)
     }
+
+    /**
+     * The app's summary of the notices stands exactly while a notice stands, and never alerts. It
+     * follows a post or a cancel on a thread of its own, so a moment is allowed.
+     */
+    fun assertSummaryStandsWithTheNotices(notifications: NotificationManager) {
+        val deadline = SystemClock.elapsedRealtime() + SUMMARY_MS
+        while (!summaryMatchesNotices(notifications) && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(POLL_MS)
+        assertTrue("the app's summary stands exactly while a notice stands:\n${shown(notifications)}", summaryMatchesNotices(notifications))
+        summary(notifications)?.notification?.let {
+            assertTrue("the summary is the group's: ${it.group}", it.group == NotificationGroups.NOTICES && it.flags and Notification.FLAG_GROUP_SUMMARY != 0)
+            assertTrue("the summary never alerts", it.groupAlertBehavior == Notification.GROUP_ALERT_CHILDREN)
+        }
+    }
+
+    private fun summaryMatchesNotices(notifications: NotificationManager): Boolean {
+        val notices = notifications.activeNotifications.count {
+            it.notification.group == NotificationGroups.NOTICES && it.id != NotificationGroups.SUMMARY_ID
+        }
+        return (notices > 0) == (summary(notifications) != null)
+    }
+
+    /** The app's own summary of the notices, if it stands. */
+    fun summary(notifications: NotificationManager): StatusBarNotification? =
+        notifications.activeNotifications.firstOrNull { it.id == NotificationGroups.SUMMARY_ID }
+
+    private const val SUMMARY_MS = 3_000L
+    private const val POLL_MS = 100L
 
     /**
      * The alarm at first sight, before Android 16 may bundle it: not a member of any group in the

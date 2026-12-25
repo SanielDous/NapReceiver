@@ -1,58 +1,140 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import io.github.sanieldous.napreceiver.MainActivity
+import io.github.sanieldous.napreceiver.R
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
- * Every notification of the app but the alarm stands in a group of its own, without a summary, so
- * that Android 13 to 15 do not group the app's notifications themselves. The alarm (id 2: the
- * alarm, the test alarm and the alarm of F41 in front) stands in no group, exactly as before.
+ * The groups of the app's notifications, so that Android never bundles the alarm with them.
  *
- * Android groups an app's notifications under a summary of its own as soon as two of them are in no
- * group (`config_autoGroupAtCount` is 2 in Android 13 to 16). That summary takes the channel of the
- * notification that made the count reach two on Android 14 and 15 (by Android's source; seen on 15):
- * the alarm, posted while the notification of monitoring stands. When the alarm is acknowledged and
- * its notification goes, the summary stays for as long as one notification is left in the group,
- * i.e. for the whole run: a header on the alarm channel, ongoing and not dismissable, over the
- * notification of monitoring (big run 51774862828, API 35). Android 13 gives it the channel of the
- * first notification of the group, here "Überwachung" (by the source). With the alarm the app's
- * only notification in no group, the count never reaches two.
+ * - The alarm (id 2: the alarm, the test alarm and the alarm of F41 in front) stands in no group.
+ *   It must not: SystemUI holds back every post of a member of a group for 200 ms before it shows
+ *   it (`GroupCoalescer`, Android 13 to 16); in a group, the alarm's screen and heads-up came about
+ *   0.2 s later (535 ms instead of 277 to 356 ms from the alarm to its screen, API 36).
+ * - The notification of monitoring (id 1) stands in a group of its own, without a summary.
+ * - Every notice (start failure 3, battery 4, camera moved 5, restart 6, interruption 7, connection
+ *   back 8, "Bitte nicht stören" 9) stands in the one group [NOTICES], which has a summary of the
+ *   app ([SUMMARY_ID]) for as long as one of them stands. Post and cancel them through [post] and
+ *   [cancel], which keep the summary.
  *
- * The alarm stays out of every group because SystemUI holds back every post of a member of a group
- * for 200 ms before it shows it (`GroupCoalescer`, Android 13 to 16): in a group, the alarm's screen
- * and its heads-up came about 0.2 s later (535 ms instead of 277 to 356 ms from the alarm to its
- * screen, API 36). Its sound and vibration come from the service and never waited. The notice
- * "Überwachung beendet" (Interruption, id 7) is in a group: where it rings by itself with its full
- * screen intent, its screen comes those 0.2 s later, its ring (played by Android, not SystemUI)
- * does not.
+ * Why, by Android's source and seen in the emulator:
+ * - Android 13 to 15 group an app's notifications under a summary of their own as soon as two are
+ *   in no group (`config_autoGroupAtCount` is 2). With the alarm the only one, they never do.
+ * - Android 16 does that per section (alerting, silent), never for a media notification such as
+ *   the one of monitoring, and it also counts a member of a group without a summary 3 s after its
+ *   post (`GroupHelper.onNotificationPostedWithDelay`). It marks every notification it bundles
+ *   silent (`FLAG_SILENT`), and while its summary stands it bundles a newly posted notification of
+ *   that section before SystemUI sees it. Seen on API 36 (big run 51793924493): beside the battery
+ *   warning, the alarm was bundled and marked silent, and the next alarm and the repeat (F26)
+ *   opened no alarm screen. A member of a group that has its summary is never counted
+ *   (`isGroupChildWithoutSummary`), and one group is no "sparse groups" (6 are needed), so with the
+ *   notices under the app's own summary the alarm stays the only notification of its section
+ *   Android could bundle, and the count never reaches two.
  *
- * Android 16 groups differently, by its source: per section (alerting, silent), never the
- * notification of monitoring (a media notification), and it treats a member of a group without a
- * summary as ungrouped 3 s after its post (`DELAY_FORCE_REGROUP_TIME`). So the alarm beside another
- * notification of the app that alerts (the battery warning, "Bitte nicht stören", "camera moved")
- * is still bundled there under Android's summary; the groups here do not prevent that. Seen on API
- * 36 (CI 51789519009): the alarm beside the battery warning was bundled within 5 s of its post, and
- * Android marked both bundled notifications silent (`Notification.FLAG_SILENT`, 0x20000), the
- * ringing alarm included. By SystemUI's source such a notification gets no full screen intent and
- * no heads-up. The first alarm had opened its screen by then; whether a later alarm does while
- * Android's summary stands is tested in `AlarmBesideBundleE2eTest` (#363).
- *
- * A group without a summary is shown like a single notification. Every group here has exactly one
- * id, so no two notifications of the app ever share one. [Notification.GROUP_ALERT_ALL] is
- * Android's default and is set explicitly: with it, being in a group never silences a notification,
- * nor its heads-up or its full screen intent (Android mutes, and SystemUI suppresses, only a child
- * of a group that lets its summary alert, or a summary that lets its children alert).
+ * The summary never alerts ([Notification.GROUP_ALERT_CHILDREN]); each notice alerts as before
+ * ([Notification.GROUP_ALERT_ALL]: being in a group silences nothing, nor a heads-up or a full
+ * screen intent). SystemUI shows a group with one member as that member alone; two or more stand
+ * under one header of the app. When the user swipes away the last notice, SystemUI takes the
+ * summary with it (`NotifCollection.fetchSummaryToDismiss`); the app takes it away when it cancels
+ * the last one itself, and [tidy] catches any summary left without notices.
  */
 internal object NotificationGroups {
     const val MONITORING = "napreceiver.monitoring"
-    const val START_FAILURE = "napreceiver.start_failure"
-    const val BATTERY = "napreceiver.battery"
-    const val MOVED = "napreceiver.moved"
-    const val BACK = "napreceiver.back"
-    const val DND = "napreceiver.dnd"
-    const val RESTART = "napreceiver.restart"
-    const val INTERRUPTION = "napreceiver.interruption"
+    const val NOTICES = "napreceiver.notices"
+
+    /** The app's summary of [NOTICES]; no other notification of the app has this id. */
+    const val SUMMARY_ID = 20
+
+    private const val REQUEST_OPEN = 20
+
+    /**
+     * The summary is looked after on a thread of its own, in the order of the posts and cancels:
+     * reading the active notifications is a call into Android, and the posts that come right before
+     * an alarm (the notice of F41, the cancel of "connection is back") must not hold it up.
+     */
+    private val summaryThread = Executors.newSingleThreadExecutor()
+
+    /**
+     * Notices posted in the last [FRESH_MS]: Android lists a post only once it has handled it, so
+     * a notice just posted counts as standing even where the list does not show it yet.
+     */
+    private val fresh = ConcurrentHashMap<Int, Long>()
+    private const val FRESH_MS = 2_000L
+
+    /**
+     * Posts the notice [notification] (built with [notice]) as [id]; the summary follows. [now]: in
+     * this call, for a caller whose process may end right after it (a receiver without the service).
+     */
+    fun post(context: Context, id: Int, notification: Notification, now: Boolean = false) {
+        fresh[id] = SystemClock.elapsedRealtime()
+        context.getSystemService(NotificationManager::class.java).notify(id, notification)
+        val app = context.applicationContext
+        if (now) tidy(app) else summaryThread.execute { tidy(app) }
+    }
+
+    /** Cancels the notices [ids]; the summary goes after them if no other notice stands. */
+    fun cancel(context: Context, vararg ids: Int) {
+        ids.forEach { fresh.remove(it) }
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        ids.forEach { notifications.cancel(it) }
+        val app = context.applicationContext
+        val gone = ids.toSet()
+        summaryThread.execute { tidy(app, gone) }
+    }
+
+    /** [tidy] on the summary's own thread; for a check now and then. */
+    fun tidyLater(context: Context) {
+        val app = context.applicationContext
+        summaryThread.execute { tidy(app) }
+    }
+
+    /**
+     * The summary stands exactly while a notice stands: it goes when none is left, and comes back
+     * if a notice stands without it. [gone] were just cancelled and may still be listed.
+     */
+    private fun tidy(context: Context, gone: Set<Int> = emptySet()) {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        val active = runCatching { notifications.activeNotifications }.getOrNull() ?: return
+        val now = SystemClock.elapsedRealtime()
+        val standing = active.filter { it.notification.group == NOTICES && it.id != SUMMARY_ID }.map { it.id }.toSet() +
+            fresh.filterValues { now - it < FRESH_MS }.keys - gone
+        val hasSummary = active.any { it.id == SUMMARY_ID }
+        when {
+            standing.isEmpty() && hasSummary -> notifications.cancel(SUMMARY_ID)
+            standing.isNotEmpty() && !hasSummary -> runCatching { notifications.notify(SUMMARY_ID, summary(context)) }
+        }
+    }
+
+    private fun summary(context: Context): Notification {
+        NotificationChannels.ensure(context)
+        return Notification.Builder(context, NotificationChannels.NOTICES)
+            .setSmallIcon(R.drawable.ic_stat_monitor)
+            .setColor(context.getColor(R.color.notification_accent))
+            .setContentTitle(context.getString(R.string.app_name))
+            .setGroup(NOTICES)
+            .setGroupSummary(true)
+            // The summary never makes a sound, a vibration or a heads-up of its own.
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(
+                PendingIntent.getActivity(context, REQUEST_OPEN, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
+            )
+            .setAutoCancel(true)
+            .build()
+    }
 }
 
-/** The notification is the only member of [group], which alerts as a single notification would. */
+/** The notification of monitoring: alone in its group, which has no summary. */
 internal fun Notification.Builder.alone(group: String): Notification.Builder =
     setGroup(group).setGroupAlertBehavior(Notification.GROUP_ALERT_ALL)
+
+/** A notice: in the group of the notices, alerting as a single notification would. */
+internal fun Notification.Builder.notice(): Notification.Builder =
+    setGroup(NotificationGroups.NOTICES).setGroupAlertBehavior(Notification.GROUP_ALERT_ALL)

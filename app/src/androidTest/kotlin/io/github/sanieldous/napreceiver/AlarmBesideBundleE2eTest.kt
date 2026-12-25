@@ -35,18 +35,18 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * F24, F24a, F26 on Android 16 (review of #362, round 2): Android 16 bundles the alarm with another
- * notification of the app that alerts (here the battery warning, F28) under a summary of its own
- * and marks every bundled notification silent (`Notification.FLAG_SILENT`, 0x20000). By SystemUI's
- * source a notification with that mark gets no full screen intent and no heads-up, and while
- * Android's summary stands, a new notification of that section is bundled before SystemUI sees it.
- * So the question is whether a later alarm still opens its screen over the dark lock screen: a
- * second alarm after the camera came back, and the repeat of an acknowledged alarm (F26).
+ * F24, F24a, F26, issue #365: Android 16 bundled the alarm with another notification of the app
+ * that alerts (here the battery warning, F28) under a summary of its own and marked every bundled
+ * notification silent (`Notification.FLAG_SILENT`, 0x20000). By SystemUI's source a notification
+ * with that mark gets no full screen intent and no heads-up, and while Android's summary stands, a
+ * new notification of that section is bundled before SystemUI sees it. Seen on API 36 (big run
+ * 51793924493): a second alarm after the camera came back, and the repeat of an acknowledged alarm
+ * (F26), opened no screen over the dark lock screen. With the notices under the app's own summary
+ * (NotificationGroups), Android bundles nothing on any image, and both open their screen.
  *
- * The tests run on every image; on Android 13 to 15 nothing is bundled (the alarm is the app's only
- * notification in no group), and the same must hold. They write the second alarm's flags, group
- * key, the time to its screen and what `dumpsys notification` says of the app's notifications into
- * the log. Every test leaves the screen on and unlocked.
+ * The tests run on every image. They write the later alarm's flags, group key, the time to its
+ * screen and what `dumpsys notification` says of the app's notifications into the log. Every test
+ * leaves the screen on and unlocked.
  */
 @RunWith(AndroidJUnit4::class)
 class AlarmBesideBundleE2eTest {
@@ -134,6 +134,14 @@ class AlarmBesideBundleE2eTest {
         relay().cut()
         waitUntil("the second alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
         expectTheScreenOverTheLock("the second alarm", created)
+
+        // The app's summary goes with the last notice: on the charger the battery warning goes.
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the second alarm notification goes", UI_MS) { alarm() == null }
+        Phone.shell("dumpsys battery set ac 1")
+        waitUntil("the battery warning goes on the charger", BATTERY_MS) { warning() == null }
+        waitUntil("the app's summary goes with the last notice", UI_MS) { AppGroups.summary(notifications) == null }
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
     }
 
     /**
@@ -165,12 +173,13 @@ class AlarmBesideBundleE2eTest {
         waitUntil("the first alarm sounds", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.alarmSounding }
         waitUntil("the first alarm is posted", UI_MS) { alarm() != null }
         record("first alarm, at once")
-        // Android 16 bundles them some seconds after the post (3 s by its source; within 5 s seen).
+        // Android 16 bundled them some seconds after the post before issue #365 (3 s by its source;
+        // within 5 s seen). Now nothing may be bundled on any image.
         val bundled = waitFor(BUNDLE_MS) { androidsSummary() != null }
         record("first alarm, after waiting up to $BUNDLE_MS ms for Android's bundle: bundled=$bundled")
-        if (Build.VERSION.SDK_INT < ANDROID_16) {
-            assertTrue("Android 13 to 15 bundle nothing:\n${AppGroups.shown(notifications)}", AppGroups.autoGrouped(notifications).isEmpty())
-        }
+        assertTrue("Android bundles nothing (issue #365):\n${AppGroups.shown(notifications)}\n${appRecords()}", AppGroups.autoGrouped(notifications).isEmpty())
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
+        assertTrue("the first alarm is not marked silent:\n${AppGroups.shown(notifications)}", checkNotNull(alarm()).notification.flags and FLAG_SILENT == 0)
 
         context.startService(MonitorService.acknowledgeIntent(context))
         val acknowledgedAt = SystemClock.elapsedRealtime()
@@ -178,6 +187,7 @@ class AlarmBesideBundleE2eTest {
         waitUntil("the first alarm notification goes", UI_MS) { alarm() == null }
         SystemClock.sleep(SETTLE_MS)
         record("first alarm acknowledged: Android's summary stands=${androidsSummary() != null}")
+        assertTrue("Android bundles nothing after the acknowledge:\n${AppGroups.shown(notifications)}", AppGroups.autoGrouped(notifications).isEmpty())
         return acknowledgedAt
     }
 
@@ -185,6 +195,7 @@ class AlarmBesideBundleE2eTest {
         // At first sight, before anything else can change it.
         val first = waitFor(UI_MS) { alarm() != null }
         record("$which, at first sight (posted=$first)")
+        alarm()?.let { assertTrue("$which is not marked silent:\n${AppGroups.shown(notifications)}", it.notification.flags and FLAG_SILENT == 0) }
         val opened = waitFor(UI_MS) { Phone.interactive() && Phone.resumed<AlarmActivity>() != null }
         record("$which, after waiting for its screen (opened=$opened)")
         assertTrue(
@@ -297,15 +308,15 @@ class AlarmBesideBundleE2eTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
-        const val ANDROID_16 = 36
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
         const val TAG = "AlarmBesideBundleE2eTest"
         val LOG_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
-        /** Android's own, hidden: `Notification.FLAG_AUTOGROUP_SUMMARY`. */
+        /** Android's own, hidden: `Notification.FLAG_AUTOGROUP_SUMMARY` and `Notification.FLAG_SILENT`. */
         const val FLAG_AUTOGROUP_SUMMARY = 0x400
+        const val FLAG_SILENT = 0x20000
 
         /** What `dumpsys notification` says of a record that matters here. */
         val RECORD_FIELDS = listOf("NotificationRecord(", "key=", "groupKey=", "flags=", "mId=", "channel", "importance=", "mSound")
@@ -324,8 +335,8 @@ class AlarmBesideBundleE2eTest {
         const val LOW_BATTERY = 12
         const val BATTERY_MS = 45_000L
 
-        /** Android 16 bundles 3 s after the post by its source; seen within 5 s. */
-        const val BUNDLE_MS = 10_000L
+        /** Android 16 bundled 3 s after the post by its source; seen within 5 s. */
+        const val BUNDLE_MS = 8_000L
         const val SETTLE_MS = 2_000L
         const val LOCK_MS = 5_000L
         const val UI_MS = 15_000L
