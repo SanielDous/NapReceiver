@@ -216,7 +216,9 @@ object Interruption {
 
     private fun builder(context: Context, channel: String, title: String, text: String): Notification.Builder {
         NotificationChannels.ensure(context)
+        // A group of its own (NotificationGroups); silent() puts it in the group that is silent.
         return Notification.Builder(context, channel)
+            .alone(NotificationGroups.INTERRUPTION)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: the end of monitoring rings like the alarm and has its red.
             .setColor(context.getColor(if (channel == CHANNEL_ENDED) R.color.notification_alarm else R.color.notification_accent))

@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -25,6 +26,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -147,6 +149,17 @@ class AlarmScreenE2eTest {
         assertTrue(MonitorMode.causeText.isNotEmpty())
         assertTrue("the cause is shown", compose.onAllNodesWithText(MonitorMode.causeText).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithTag("alarm_since").assertExists()
+        // The alarm stands beside the notification of monitoring: Android must not group the two.
+        assertTrue("Android grouped the app's notifications itself during the alarm:\n${shown()}", autoGrouped().isEmpty())
+        // Alone in its group, the alarm alerts and opens its screen as a single notification.
+        val alarm = onAlarmChannel().single { it.notification.category == Notification.CATEGORY_ALARM }.notification
+        assertTrue("the alarm notification has its full screen intent", alarm.fullScreenIntent != null)
+        assertEquals("the alarm lets itself alert in its group", Notification.GROUP_ALERT_ALL, alarm.groupAlertBehavior)
+        assertEquals(
+            "the alarm is the only member of its group:\n${shown()}",
+            1,
+            notifications.activeNotifications.count { it.notification.group == alarm.group },
+        )
 
         compose.onNodeWithTag("alarm_acknowledge").performClick()
         waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() && !MonitorMode.alarmSounding }
@@ -154,6 +167,10 @@ class AlarmScreenE2eTest {
         assertTrue("acknowledged without unlocking", Phone.keyguardLocked())
         // Acknowledged is not over: monitoring runs on and the camera is still away.
         assertEquals(WatchdogState.ALARM, MonitorMode.state)
+        // Nothing of the app is left on the alarm channel, also no summary Android made itself
+        // (API 35, big run 51774862828: one stayed over the notification of monitoring).
+        waitUntilNothingOnAlarmChannel()
+        assertTrue("Android grouped the app's notifications itself:\n${shown()}", autoGrouped().isEmpty())
 
         relay().pass()
         waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -187,6 +204,9 @@ class AlarmScreenE2eTest {
         waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() && !MonitorMode.alarmSounding }
         // Through the rule: it lets the screen's own loop run, whose clock it drives.
         compose.waitUntil(UI_MS) { Phone.resumed<AlarmActivity>() == null }
+        // F25: the alarm notification goes; nothing of the app stays on the alarm channel.
+        waitUntilNothingOnAlarmChannel()
+        assertTrue("Android grouped the app's notifications itself:\n${shown()}", autoGrouped().isEmpty())
     }
 
     /**
@@ -226,6 +246,30 @@ class AlarmScreenE2eTest {
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
+
+    private fun waitUntilNothingOnAlarmChannel() {
+        val deadline = SystemClock.elapsedRealtime() + UI_MS
+        while (onAlarmChannel().isNotEmpty() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(POLL_MS)
+        assertTrue("nothing of the app is left on the alarm channel:\n${shown()}", onAlarmChannel().isEmpty())
+    }
+
+    /** The app's notifications on the alarm channel, also a summary Android made for them. */
+    private fun onAlarmChannel() = notifications.activeNotifications.filter { it.notification.channelId == NotificationChannels.ALARM }
+
+    /**
+     * What Android grouped of the app's notifications by itself: its summary (flag
+     * FLAG_AUTOGROUP_SUMMARY, hidden in the SDK, 0x400; tag "ranker_group") and its members, whose
+     * group key ends in "g:ranker_group".
+     */
+    private fun autoGrouped() = notifications.activeNotifications.filter {
+        it.notification.flags and FLAG_AUTOGROUP_SUMMARY != 0 || it.tag == AUTOGROUP_KEY || it.groupKey.endsWith("|g:$AUTOGROUP_KEY")
+    }
+
+    /** Every notification of the app, for messages. */
+    private fun shown(): String = notifications.activeNotifications.joinToString("\n") {
+        "id ${it.id} tag ${it.tag} channel ${it.notification.channelId} flags 0x${Integer.toHexString(it.notification.flags)} " +
+            "group ${it.notification.group} groupKey ${it.groupKey}"
+    }
 
     private fun startConnected() {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
@@ -305,6 +349,10 @@ class AlarmScreenE2eTest {
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
+
+        /** Android's own, hidden: `Notification.FLAG_AUTOGROUP_SUMMARY` and `GroupHelper.AUTOGROUP_KEY`. */
+        const val FLAG_AUTOGROUP_SUMMARY = 0x400
+        const val AUTOGROUP_KEY = "ranker_group"
         const val TAG = "AlarmScreenE2eTest"
 
         /** T3: the shortest detection time and grace period the settings allow. */
