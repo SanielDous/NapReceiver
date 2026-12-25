@@ -33,8 +33,11 @@ import org.junit.runner.RunWith
  * that was measured. The hold is longer than the bound, so that a delay beyond it can be heard
  * as one and not as no gap.
  *
- * When the emulator's audio driver fails writes during the probe ("pcm_writei failed", the
- * speaker then plays nothing), nothing is measured and the probe is skipped with that reason. The
+ * The probe first waits until the speaker plays the test's own tone steadily and starts the app
+ * while that tone holds the output open (as block 7 waits for its speaker). When the emulator's
+ * audio driver still fails writes during the probe ("pcm_writei failed", the speaker then plays
+ * nothing), or the speaker never steadies, nothing is measured and the probe is skipped with that
+ * reason. The
  * API 35 and 36 images do that now and then, most in the first minutes after boot (2 of 6 probes
  * each in trial 51600394062), where e2e/big-run/allowed-skips.txt allows it "at times"; anywhere
  * else such a skip turns the run red, as every unexpected skip.
@@ -44,11 +47,22 @@ open class EarDelayProbeTest : ShortHoldSessions() {
 
     @Test
     fun theCamerasSoundReachesTheSpeakerInTime() {
-        val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(AudioManager::class.java)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val audio = context.getSystemService(AudioManager::class.java)
         val volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
         try {
-            startConnected()
+            // The instrument first (review of #275, round 4, S1): on the API 35 and 36 images a driver
+            // that fails stays failed while its stream is open, and in trial 51656579230 it was failing
+            // already when the probe began (5 of 6 probes on 35 measured nothing). Wait until the
+            // speaker plays the test's own tone steadily, closing the stream between tries, and start
+            // the app while that tone still holds the stream open. A speaker that never steadies
+            // measures nothing: a skip, as a driver error during the probe.
+            val steady = runCatching {
+                HostEar.waitUntilTheSpeakerIsSteady(context, STEADY_S, STEADY_WITHIN_MS) { startConnected() }
+            }
+            steady.exceptionOrNull()?.let { if (it !is HostAudioBroken) throw it }
+            assumeTrue("Nothing measured: ${steady.exceptionOrNull()?.message}", steady.isSuccess)
             SystemClock.sleep(SETTLED_MS)
             // What sits where just before the hold, so that a late sound can be told apart: queued in
             // the app before the output (N3) or in the image's output (its AudioTrack and mixer).
@@ -75,7 +89,20 @@ open class EarDelayProbeTest : ShortHoldSessions() {
                 errors.isEmpty(),
             )
             assertTrue("The camera's tone was not heard at the speaker before the hold: $result", stop.toneBefore)
+            // Review of #275, round 4, S2: "heard" needs -60 dBFS, "stopped" is the first 200 ms under
+            // -50 dBFS; a tone between the two would stop at 0 ms having measured nothing. The tone
+            // arrives at about -18 dBFS on every image (trial 51656579230), the least delay measured
+            // is 580 ms.
+            assertTrue(
+                "The camera's tone was too faint before the hold to measure when it stops (at least $TONE_BEFORE_DBFS dBFS): $result",
+                stop.toneBeforeDbfs >= TONE_BEFORE_DBFS,
+            )
             val delay = stop.stopMs
+            assertTrue(
+                "The tone stopped less than $LEAST_DELAY_MS ms after the hold began, sooner than any sound can leave the speaker: " +
+                    "not a measurement. $result",
+                delay == null || delay >= LEAST_DELAY_MS,
+            )
             assertTrue(
                 "The camera's sound reached the speaker later than $MAX_DELAY_MS ms after the stream: $result",
                 delay != null && delay <= MAX_DELAY_MS,
@@ -127,5 +154,17 @@ open class EarDelayProbeTest : ShortHoldSessions() {
         const val AFTER_MS = 1_000L
 
         const val MAX_DELAY_MS = 2_000L
+
+        /** Well above the ear's stop level (-50 dBFS); the tone arrives at about -18 dBFS. */
+        const val TONE_BEFORE_DBFS = -40.0
+
+        /** Less is no delay but an ear that heard no tone to stop (least measured: 580 ms). */
+        const val LEAST_DELAY_MS = 200L
+
+        /** Seconds of the test's own tone heard without a driver error before the app starts. */
+        const val STEADY_S = 3
+
+        /** How long the speaker may take to steady; past it the probe measures nothing. */
+        const val STEADY_WITHIN_MS = 60_000L
     }
 }

@@ -207,8 +207,17 @@ internal object HostEar {
      * driver fails now and then for half a minute ("pcm_writei failed", the speaker silent): the
      * runs of #272 failed only then, in their first round. Measuring starts once the instrument
      * works; if it never does, the failure says so, and no test blames the app.
+     *
+     * [whilePlaying] runs once the speaker is steady, while the test's tone still plays, so that
+     * the output stream stays open into what it starts (the ear probe starts the app's player
+     * there): a stream that closes and opens again can find the driver failed anew.
      */
-    fun waitUntilTheSpeakerIsSteady(context: Context, seconds: Int = STEADY_SECONDS, settleMs: Long = SETTLE_MS) {
+    fun waitUntilTheSpeakerIsSteady(
+        context: Context,
+        seconds: Int = STEADY_SECONDS,
+        settleMs: Long = SETTLE_MS,
+        whilePlaying: () -> Unit = {},
+    ) {
         val audio = context.getSystemService(AudioManager::class.java)
         val volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
@@ -237,6 +246,7 @@ internal object HostEar {
                     track.play()
                 }
             }
+            if (steady >= seconds) whilePlaying()
         } finally {
             track.stop()
             track.release()
