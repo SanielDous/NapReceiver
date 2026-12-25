@@ -76,12 +76,17 @@ internal object PlayerProbe {
      */
     fun trackBufferMs(): Long? {
         check(Looper.myLooper() != Looper.getMainLooper()) { "trackBufferMs waits for the playback thread" }
-        val looper = AtomicReference<Looper?>()
+        // The player and the sink are set on the main thread, so both are read there.
+        val held = AtomicReference<Pair<Looper, AudioSink>?>()
         val onMain = CountDownLatch(1)
-        main.post { looper.set((player as? ExoPlayer)?.playbackLooper); onMain.countDown() }
+        main.post {
+            val looper = (player as? ExoPlayer)?.playbackLooper
+            val attached = sink
+            held.set(if (looper != null && attached != null) looper to attached else null)
+            onMain.countDown()
+        }
         if (!onMain.await(READ_WAIT_MS, TimeUnit.MILLISECONDS)) return null
-        val playback = looper.get() ?: return null
-        val heldSink = sink ?: return null
+        val (playback, heldSink) = held.get() ?: return null
         val sizeUs = AtomicReference<Long?>()
         val read = CountDownLatch(1)
         Handler(playback).post {

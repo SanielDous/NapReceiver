@@ -60,9 +60,11 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
      * The size of the session's audio track buffer in ms, from its sink ([PlayerProbe], debug
      * builds). It lies after the level tap, so on an image that reports its position late
      * [measureMs] adds it to the sound before the tap: the track holds at most this much, so the
-     * sum never reads less than the player holds (review of #309: without it the controlling hold
-     * of [ShortHoldE2eTest] was 400 ms against a track of 4000 frames of the decoder's 8 kHz, about
-     * 500 ms, and did not run the output dry on API 33, big run 51656579230). Fails without a track.
+     * sum counts no less than the lag read from the position counts on the other images (review of
+     * #309, round 4; the tap's own figure can be below zero, -81 ms on API 33, where the camera
+     * delivered ahead of the clock; without the track the controlling hold of [ShortHoldE2eTest]
+     * was 400 ms against a track of 4000 frames of the decoder's 8 kHz, about 500 ms, and did not
+     * run the output dry on API 33, big run 51656579230). Fails without a track.
      */
     fun trackBufferMs(): Long =
         checkNotNull(PlayerProbe.trackBufferMs()) { "the session has no audio track to read the buffer of (a release build cannot read it)" }

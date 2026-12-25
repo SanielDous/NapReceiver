@@ -93,17 +93,20 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         // e2e/README.md, "The emulator's audio path", issue #348) it reads the sound waiting before
         // the level tap and adds the size of the audio track's buffer after it ([LiveLag], #309),
         // so the checks apply on every image. The track holds at most its size, so there the figure
-        // reads no less than the player holds, and the hold runs the output dry by at least
-        // [CONTROL_DRY_MS]; by at most that and the track's size, if the track were empty, which
-        // the check below keeps under the second of N8.
+        // counts no less than the lag read from the position counts on the other images, and the
+        // hold runs the output dry by [CONTROL_DRY_MS] as it does there; by at most that and the
+        // track's size, if the track were empty. That is the test's own limit on its stimulus, the
+        // camera's stall (N8 covers interruptions when a stream starts or changes, not a stall the
+        // test makes), not something the app must meet: the test keeps its dry part under a second.
         if (LiveLag.reportedLate()) {
             val trackMs = LiveLag(relay()).use { it.trackBufferMs() }
             Log.i(TAG, "the audio track's buffer: $trackMs ms")
             assertTrue(
-                "the audio track's buffer is $trackMs ms: a hold sized to run the output dry for certain by $CONTROL_DRY_MS ms " +
-                    "could run it dry by up to ${trackMs + CONTROL_DRY_MS} ms, a second or more (N8), on this image; the test cannot " +
-                    "keep both, and \"ran dry\" stays the assertion",
-                trackMs + CONTROL_DRY_MS < N8_MOST_MS,
+                "the test's own limit on its stimulus: the audio track's buffer is $trackMs ms, so a hold sized to run the " +
+                    "output dry by $CONTROL_DRY_MS ms could run it dry by up to ${trackMs + CONTROL_DRY_MS} ms on this image, " +
+                    "more than the test allows itself ($TEST_DRY_MOST_MS ms); not an app requirement, and \"ran dry\" stays " +
+                    "the assertion",
+                trackMs + CONTROL_DRY_MS < TEST_DRY_MOST_MS,
             )
         }
         assertTrue(
@@ -144,12 +147,16 @@ class ShortHoldE2eTest : ShortHoldSessions() {
          * The longest controlling hold: a second below the detection time of 3 s ([DETECTION_MS]),
          * so that no outage is due. [heldMs] is asserted on every image: on one that reports the
          * position late (the argument positionReportedLate) it is the sound before the level tap
-         * and the size of the audio track's buffer after it (#309, issue #348), no less than the
-         * player holds, so the hold runs the output dry there too.
+         * and the size of the audio track's buffer after it (#309, issue #348), which counts no less
+         * than the lag read from the position on the other images, so the hold runs the output dry
+         * there too.
          */
         const val CONTROL_MOST_MS = 2_000L
 
-        /** N8: interruptions under a second are acceptable; the dry part of the controlling hold stays below. */
-        const val N8_MOST_MS = 1_000L
+        /**
+         * The test's own limit on its stimulus: the dry part of the controlling hold stays under a
+         * second, as the other holds of this test do (the camera's stall; not an app requirement).
+         */
+        const val TEST_DRY_MOST_MS = 1_000L
     }
 }

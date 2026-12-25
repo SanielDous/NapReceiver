@@ -82,27 +82,30 @@ action's default options without `-noaudio` and `-no-window`.
 - Images that report the player's position late, for which a run passes the instrumentation
   argument `positionReportedLate=true`: **API 33** (issue #348, variant A). There, by ear, the
   sound reached the speaker flat 0.74 to 0.92 s after the camera, and the reported position fell
-  0.41 ms further behind per second of the emulator's uptime (run 51579623294). Beside that, a
-  lag read from the position is larger in later repeats on the same emulator (big run
-  51523643807: 238, 1881 and 2737 ms in three repeats of
+  0.41 ms further behind per second of the emulator's uptime (run 51579623294). Beside that, a lag
+  read from the position is larger in later repeats on the same emulator (big run 51523643807:
+  238, 1881 and 2737 ms in three repeats of
   `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`; trial 407 alike on two
-  emulators). The drift does not account for the step within one session (307 to 2737 ms in
-  26 s, at the video decoder's return); it is unexplained, and it was read through the media
-  controller's estimated position, so it may be the estimate's error at a decoder change. With
-  the argument, that test waits up to 10 s instead of 5 s for the returning picture, which
-  follows the reported position (the largest lag measured at a return was 3.15 s, probe run
-  51443274695, plus up to 2 s for the next key frame). With the argument, too, `LiveLag` reads
-  the sound that waits before the level tap (#309: what the app catches up, N3 "nur Ton, der vor
-  der Ausgabe wartet") and adds the size of the audio track's buffer after the tap, as the
-  session's sink reports it (debug builds; 4000 frames of 8 kHz, about 500 ms, on API 33 in big
-  run 51656579230), instead of reading the position. The track holds at most its size, so the
-  figure never reads less than the player holds, and every assertion on the lag
+  emulators). The drift does not account for the step within one session (307 to 2737 ms in 26 s,
+  at the video decoder's return); it is unexplained, and it was read through the media
+  controller's estimated position, so it may be the estimate's error at a decoder change. With the
+  argument, that test waits up to 10 s instead of 5 s for the returning picture, which follows the
+  reported position (the largest lag measured at a return was 3.15 s, probe run 51443274695, plus
+  up to 2 s for the next key frame). With the argument, too, `LiveLag` reads the sound that waits
+  before the level tap (#309: what the app catches up, N3 "nur Ton, der vor der Ausgabe wartet")
+  and adds the size of the audio track's buffer after the tap, as the session's sink reports it
+  (debug builds; 4000 frames of 8 kHz, about 500 ms, on API 33 in big run 51656579230), instead of
+  reading the position. The track holds at most its size, so the figure counts no less than the
+  lag read from the position on the other images (the tap's own figure can be below zero, -81 ms
+  there, where the camera delivered ahead), and every assertion on the lag
   (`NotificationPictureE2eTest`'s start and "at most 2 s after the picture's return",
   `ShortHoldE2eTest`'s held sound and its controlling hold) applies there too; the station lines
-  log the player, the controller and the tap side by side. The owner decided so on
-  24.12.2026 (issue #348); the other images keep the bound by the position. Every other
-  assertion stays. The big run's `suite.sh` passes the argument from `e2e/big-run/images.txt`
-  (`position-late 33`) on the branch `ci/big-run`. This list is the one place for such images.
+  log the player, the controller and the tap side by side. The owner decided so on 24.12.2026
+  (issue #348); the other images keep the bound by the position. Every other assertion stays. A
+  release build cannot read the track's size (its probe is a stub), so on such an image it fails
+  by design (`LiveLag.trackBufferMs`); the big run's release block runs on API 37.2 only. The big
+  run's `suite.sh` passes the argument from `e2e/big-run/images.txt` (`position-late 33`) on the
+  branch `ci/big-run`. This list is the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
