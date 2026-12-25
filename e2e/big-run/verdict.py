@@ -305,6 +305,81 @@ def unreachable_tests(run):
     return names
 
 
+# A connection lost inside the emulator (big runs 51656579230 and 51780678109): the test camera on
+# the host saw a connection open and close with no request (camera.log), while the guest's connect
+# or first request in that very second timed out. The emulator's network passed the handshake on
+# the host's side and lost it on the way to the guest. Label only: the test stays red, and by the
+# rule of issue #361 (question 2) the job may be restarted once by hand, said so in the report.
+LOST_CONNECTION = "environment: a connection was lost inside the emulator"
+CAMERA_LINE = re.compile(r"^(\d{4}/\d\d/\d\d) (\d\d:\d\d:\d\d) (\w+) \[RTSP\] \[(conn|session) ([^\]]+)\] (.*)$")
+SILENT_MIN_S = 5
+CONNECT_MARKS = ("Network: way to the camera", "connecting to", "RtspClient: OPTIONS", "failed to connect to")
+TIMEOUT_MARKS = re.compile(r"ConnectTimeoutException|SocketTimeoutException|CONNECT_TIMEOUT|no answer from|[Tt]imed out")
+STAMP = re.compile(r"(?:^|\s|log: )(\d\d):(\d\d):(\d\d)\.(\d{3}) ")
+
+
+def seconds(hh, mm, ss, ms="0"):
+    return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(ms) / 1000
+
+
+def silent_connections(directory):
+    """Seconds of the day at which the camera saw a connection open that closed (EOF) at least
+    SILENT_MIN_S later without a session and, where the log is at debug level, without a request."""
+    path = directory / "camera.log"
+    if not path.is_file():
+        return []
+    opened, talked, sessions, found = {}, set(), set(), []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        match = CAMERA_LINE.match(line.strip())
+        if not match:
+            continue
+        _, clock, _, kind, who, rest = match.groups()
+        at = seconds(*clock.split(":"))
+        if kind == "session":
+            created = re.search(r"created by (\S+)", rest)
+            if created:
+                sessions.add(created.group(1))
+        elif rest == "opened":
+            opened[who] = at
+        elif rest.startswith("[c->s]"):
+            talked.add(who)
+        elif rest.startswith("closed") and who in opened:
+            began = opened.pop(who)
+            if (at - began) % 86400 >= SILENT_MIN_S and "EOF" in rest:
+                found.append((began, who))
+    # A session or a request of the connection may stand anywhere in the log.
+    return [began for began, who in found if who not in sessions and who not in talked]
+
+
+def lost_connection(texts, silent):
+    """Whether a test's own lines (its failure, its diagnostic log) show a connect or first request
+    within a second of a silent connection of the camera, and a timeout after it."""
+    if not silent:
+        return False
+    lines = [line for text in texts for line in text.splitlines()]
+    for line in lines:
+        stamp = STAMP.search(line)
+        if not stamp or not any(mark in line for mark in CONNECT_MARKS):
+            continue
+        at = seconds(*stamp.groups())
+        for began in silent:
+            # camera.log counts whole seconds: the connection opened in [began, began + 1).
+            if began - 1 <= at < began + 2:
+                for later in lines:
+                    other = STAMP.search(later)
+                    if other and TIMEOUT_MARKS.search(later) and 0 <= seconds(*other.groups()) - at <= 15:
+                        return True
+                if any(TIMEOUT_MARKS.search(line) for line in lines[:3]):
+                    return True
+    return False
+
+
+def own_texts(run, name):
+    """A failed test's own diagnostic log (evidence/<Class>.<method>.diagnostic.txt)."""
+    path = run / "evidence" / f"{name}.diagnostic.txt"
+    return [path.read_text(encoding="utf-8", errors="replace")] if path.is_file() else []
+
+
 def read_runs(directory, runs):
     """Per run k (1..runs): {"status": exit code or None, "cases": {test: (outcome, lines)}}."""
     result = {}
@@ -327,18 +402,19 @@ def read_runs(directory, runs):
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
                      "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
                      "native_crashes": native_crashes(run), "network": network_state(run),
-                     "wifi_path": wifi_path(run), "unreachable": unreachable_tests(run)}
+                     "wifi_path": wifi_path(run), "unreachable": unreachable_tests(run),
+                     "own_texts": {name: own_texts(run, name) for name, (outcome, _) in cases.items() if outcome == "failed"}}
     return result
 
 
 CRASH_PREFIX = "android-test.testRunFailed"
 
 
-def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_failure=False):
+def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_failure=False, silent=()):
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
               "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {},
-              "wifi_not_validated": [], "wifi_no_path": [], "no_path_failures": [],
+              "wifi_not_validated": [], "wifi_no_path": [], "no_path_failures": [], "lost_connection_failures": [],
               "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
               "environment_failure": environment_failure}
     if environment_failure:
@@ -419,6 +495,12 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
                     UNREACHABLE.search("\n".join(lines)) or name in run.get("unreachable", ())):
                 report["no_path_failures"].append(name)
                 break
+    for name in report["failed"] + report["flaky"]:
+        for k, run in sorted(runs.items()):
+            outcome, lines = run["cases"].get(name, ("missing", []))
+            if outcome == "failed" and lost_connection(["\n".join(lines)] + run.get("own_texts", {}).get(name, []), list(silent)):
+                report["lost_connection_failures"].append(name)
+                break
     for k, run in sorted(runs.items()):
         for name, branch in sorted(run.get("picture_branches", {}).items()):
             report["picture_branches"].setdefault(name, []).append(branch)
@@ -458,6 +540,8 @@ def job_markdown(meta, report):
         for name in report[key]:
             outcomes = " ".join(report["tests"][name]["outcomes"])
             cause = f", {NO_PATH}" if key in ("failed", "flaky") and name in report.get("no_path_failures", []) else ""
+            if key in ("failed", "flaky") and name in report.get("lost_connection_failures", []):
+                cause += f", {LOST_CONNECTION} (may be restarted once by hand, issue #361)"
             lines.append(f"- {heading}: `{name}` ({outcomes}){cause}")
     lines.append("")
     for name in report["failed"] + report["flaky"]:
@@ -475,7 +559,7 @@ def command_job(arguments):
             "url": arguments.job_url or ""}
     boot_lines, environment_failure = boots(Path(arguments.directory))
     report = judge_job(runs, arguments.scope, known_failures(), allowed_skips(), arguments.fault or "",
-                       boot_lines, environment_failure)
+                       boot_lines, environment_failure, silent_connections(Path(arguments.directory)))
     out = Path(arguments.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}, indent=1), encoding="utf-8")
@@ -696,6 +780,21 @@ def command_report(arguments):
                   f"{', '.join(job['report'].get('wifi_not_validated', [])) or '–'} | "
                   f"{', '.join(f'`{name}`' for name in job['report'].get('no_path_failures', [])) or 'none'} |"
                   for job in without]
+        lines.append("")
+
+    # Jobs whose failures all carry the label of a connection lost inside the emulator: by the rule
+    # of issue #361 (question 2) such a job may be restarted once by hand; the run stays red.
+    lost = [job for job in sorted(normal, key=lambda j: j["meta"]["name"]) if job["report"].get("lost_connection_failures")]
+    if lost:
+        lines += ["### May be restarted once by hand (issue #361)", "",
+                  f"Failures named \"{LOST_CONNECTION}\": the test camera saw the connection open and close with no "
+                  "request while the test's own connect timed out. The run stays red; a restart by hand is stated.", "",
+                  "| Job | Failures named so | Other failures |", "|---|---|---|"]
+        for job in lost:
+            named = job["report"]["lost_connection_failures"]
+            other = [n for n in job["report"]["failed"] + job["report"]["flaky"] if n not in named]
+            lines.append(f"| {job['meta']['name']} | {', '.join(f'`{n}`' for n in named)} | "
+                         f"{', '.join(f'`{n}`' for n in other) or 'none'} |")
         lines.append("")
 
     # Which way H.265 pictures went, per job and so per image (reported only).

@@ -271,7 +271,18 @@ jobs:
         if: matrix.fault != ''
         run: bash e2e/big-run/check-no-faults.sh fault "$FAULT"
       - name: Start the test camera
+        env:
+          MTX_LOGLEVEL: debug
         run: bash e2e/start-camera.sh
+      # The connections to the test camera on the host, for a connection lost inside the emulator
+      # (issue #361): handshakes, ends and what the app sends (small), not the camera's stream. A
+      # ring of at most 5 x 20 MB, kept only for a red job (step "Keep the capture of a red job").
+      - name: Capture the connections to the test camera
+        run: |
+          mkdir -p "$BIG_RUN_OUT/capture"
+          sudo nohup tcpdump -i lo -n -Z root -s 160 -C 20 -W 5 -w "$BIG_RUN_OUT/capture/camera.pcap" \
+            'tcp and (port 8554 or port 8322 or port 8556 or port 8323) and (tcp[tcpflags] & (tcp-syn|tcp-fin|tcp-rst) != 0 or dst port 8554 or dst port 8322 or dst port 8556 or dst port 8323)' \
+            > "$BIG_RUN_OUT/capture/tcpdump.log" 2>&1 &
       - name: Install the pinned emulator and system image
         run: |
           bash e2e/big-run/emulator.sh install "$API"
@@ -323,6 +334,12 @@ jobs:
         timeout-minutes: ${{ matrix.test_timeout }}
         continue-on-error: ${{ matrix.fault != '' }}
         run: bash e2e/big-run/lifecycle.sh "$RUNS" "$BIG_RUN_OUT"
+      - name: Stop the capture
+        if: always()
+        run: |
+          sudo pkill -INT -x tcpdump || true
+          sleep 1
+          sudo chown -R "$(id -u):$(id -g)" "$BIG_RUN_OUT/capture" 2> /dev/null || true
       - name: Judge the job
         if: always()
         env:
@@ -338,6 +355,13 @@ jobs:
           find "$BIG_RUN_OUT" -name soak-fds.txt -print0 | while IFS= read -r -d '' list; do
             { echo "### Open files by kind (${list#"$BIG_RUN_OUT"/})"; echo '```text'; head -c 20000 "$list"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
+      - name: Keep the capture of a red job
+        if: always()
+        run: |
+          if python3 -I -c 'import json,sys; sys.exit((lambda j: j["report"]["verdict"] != "green" and not j["meta"]["fault"])(json.load(open(sys.argv[1]))))' \
+              "$BIG_RUN_OUT/verdict/verdict.json" 2> /dev/null; then
+            rm -rf "$BIG_RUN_OUT/capture"
+          fi
       - name: Stop the emulator
         if: always()
         run: bash e2e/big-run/emulator.sh stop

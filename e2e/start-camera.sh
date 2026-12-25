@@ -35,7 +35,11 @@ if [[ "$config" == mediamtx.yml ]]; then
   chmod 644 tls/*
 fi
 
+# MTX_LOGLEVEL=debug (the big run) logs every RTSP request with the connection it came on, so that a
+# connection that opened and never sent one shows (e2e/big-run/README.md, "A connection lost inside
+# the emulator").
 docker run -d --name napreceiver-camera --network host \
+  ${MTX_LOGLEVEL:+-e "MTX_LOGLEVEL=$MTX_LOGLEVEL"} \
   -v "$PWD/$config:/mediamtx.yml:ro" \
   -v "$PWD/$(dirname "$config"):/camera:ro" \
   "$image"

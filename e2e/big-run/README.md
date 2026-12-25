@@ -218,6 +218,19 @@ A skip that only one image forces is allowed with a reason that begins with `ima
 `allowed-skips.txt`. Such a test must still pass in another job of the same run; if it passed in
 none, the run is red ("Skipped everywhere"), so that an allowed skip never hides a test for good.
 
+**A connection lost inside the emulator.** Now and then the test camera on the host sees a
+connection open and close seconds later with no request, while the app's connect or first request
+in that very second times out (big runs 51656579230 and 51780678109, both API 33): the emulator's
+network completed the handshake on the host's side and lost it on the way to the guest. A failure
+is named "environment: a connection was lost inside the emulator" only when `camera.log` has such
+a connection (open at least 5 s, no session, no request, closed by EOF) and the failing test's
+own lines (its failure, `evidence/<Class>.<method>.diagnostic.txt`) show its connect within a
+second of it and a timeout within 15 s. The test stays red. By the rule for issue #361 (question
+2) such a job may be restarted once by hand, said so; the report lists these jobs under "May be
+restarted once by hand". Tests that hold a connection on purpose (`OutageE2eTest`'s hold of the
+last packet, the soak's outages) also leave such connections in `camera.log`; they name nothing,
+because no test of theirs failed with a timeout in that second.
+
 The ear probe (`EarDelayProbeTest`, `EarDelayProbeLastTest`, shard 1 of the versions block) may skip
 "at times" on the API 35 and 36 images, when their audio driver fails; a skipped probe measured
 nothing. Each job says "ear probe measured in k of n probes" (bold at none), the run report lists
@@ -253,6 +266,10 @@ Each job keeps the artifact `big-run-<n>-<block>-<api>[-shard-<s>][-<fault>]` fo
   beside it);
 - `boots.txt`: each boot of the job with its check of the route; `environment-failure`, only when
   the last boot had no route either and no test ran;
+- `capture/camera.pcap0`…`4`: the connections to the test camera on the host (`tcpdump` on `lo`:
+  handshakes, ends and what the app sends, not the camera's stream; a ring of at most 5 × 20 MB),
+  kept only for a red job; `camera.log` is at debug level and logs each request with its
+  connection;
 - `ear/` (versions block, shard 1): the host ear's stretches around each ear probe
   (`tonestop-<n>.wav`), its marks (`marks.txt`) and its log (`host-ear.log`);
 - `camera.log`, `emulator.log`, `device.txt` (emulator version, navigation and build fingerprint).

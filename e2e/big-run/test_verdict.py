@@ -558,6 +558,58 @@ jobs[0] = failed_with("no-reconnect", "O.back", "Timed out after 5000 ms waiting
 row = verdict.counter_proof(jobs, texts)[0]
 check("State ALARM in another wait does not catch the fault", row["verdict"] != "caught" and "O.back" in row["missing"][0])
 
+# A connection lost inside the emulator: named only when the camera saw a silent connection and the
+# failing test's own connect in that second timed out (coordinator's rule, issue #361, question 2).
+CAMERA_SILENT = ("2026/12/25 12:33:09 INF [RTSP] [conn 127.0.0.1:43364] opened\n"
+                 "2026/12/25 12:33:15 INF [RTSP] [conn 127.0.0.1:55088] opened\n"
+                 "2026/12/25 12:33:16 INF [RTSP] [conn 127.0.0.1:43364] closed: EOF\n"
+                 "2026/12/25 12:33:16 INF [RTSP] [session a516952e] created by 127.0.0.1:55088\n")
+OWN_LOG = ("12:33:09.705 Monitor: connecting to main stream\n12:33:09.716 RtspClient: OPTIONS rtsp://127.0.0.1:43097/cam RTSP/1.0\n"
+           "12:33:12.723 Watchdog: CONNECTING -> INTERRUPTED, cause CONNECT_TIMEOUT\n")
+
+
+def lost_job(camera, own, outcome="failed"):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, [[A, ("S", "s", outcome)]])
+        (root / "camera.log").write_text(camera, encoding="utf-8")
+        (root / "rep-1" / "evidence").mkdir()
+        (root / "rep-1" / "evidence" / "S.s.diagnostic.txt").write_text(own, encoding="utf-8")
+        return verdict.judge_job(verdict.read_runs(root, 1), "versions@33", [], [], "", (), False,
+                                 verdict.silent_connections(root))
+
+
+report = lost_job(CAMERA_SILENT, OWN_LOG)
+check("a failure whose own connect timed out in the second of a silent connection is named after it and stays red",
+      report["lost_connection_failures"] == ["S.s"] and report["verdict"] == "red")
+check("the job's summary names the lost connection and the restart rule",
+      verdict.LOST_CONNECTION in "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, report)))
+check("a connection with a session is not silent",
+      lost_job(CAMERA_SILENT.replace("created by 127.0.0.1:55088", "created by 127.0.0.1:43364"), OWN_LOG)["lost_connection_failures"] == [])
+check("a connection open less than 5 s is not silent",
+      lost_job(CAMERA_SILENT.replace("12:33:16 INF [RTSP] [conn 127.0.0.1:43364]", "12:33:11 INF [RTSP] [conn 127.0.0.1:43364]"),
+               OWN_LOG)["lost_connection_failures"] == [])
+check("a connection whose request the camera logged is not silent",
+      lost_job(CAMERA_SILENT + "2026/12/25 12:33:10 DEB [RTSP] [conn 127.0.0.1:43364] [c->s] OPTIONS rtsp://x RTSP/1.0\n",
+               OWN_LOG)["lost_connection_failures"] == [])
+check("a connect ten seconds away from the silent connection names nothing",
+      lost_job(CAMERA_SILENT, OWN_LOG.replace("12:33:09.", "12:33:19.").replace("12:33:12.", "12:33:22."))["lost_connection_failures"] == [])
+check("without a timeout nothing is named",
+      lost_job(CAMERA_SILENT, OWN_LOG.replace("cause CONNECT_TIMEOUT", "cause SOUND_MISSING"))["lost_connection_failures"] == [])
+check("a timeout long after the connect names nothing",
+      lost_job(CAMERA_SILENT, OWN_LOG.replace("12:33:12.723", "12:34:30.723"))["lost_connection_failures"] == [])
+check("a line in that second that is no connect names nothing",
+      lost_job(CAMERA_SILENT, "12:33:09.700 Monitor: playback state 2\n12:33:12.723 Watchdog: cause CONNECT_TIMEOUT\n")
+      ["lost_connection_failures"] == [])
+check("a passing test is never named", lost_job(CAMERA_SILENT, OWN_LOG, "passed")["lost_connection_failures"] == [])
+check("without camera.log nothing is named", lost_job("", OWN_LOG)["lost_connection_failures"] == [])
+named = entry(lost_job(CAMERA_SILENT, OWN_LOG), "versions@33", name="1 Android versions, API 33, shard 1")
+code, text = run_report([named])
+check("the report lists the job as one that may be restarted once by hand, and stays red",
+      code == 1 and "May be restarted once by hand (issue #361)" in text and "| 1 Android versions, API 33, shard 1 | `S.s` | none |" in text)
+code, text = run_report([green_job])
+check("a run without such a failure has no restart section", "May be restarted" not in text)
+
 # The ear's "tonestop" (e2e/host-ear.py), on a made-up recording: the camera's tone, which stops
 # 800 ms after the mark and comes back 1.5 s later.
 spec = importlib.util.spec_from_file_location("host_ear", HERE.parent / "host-ear.py")
