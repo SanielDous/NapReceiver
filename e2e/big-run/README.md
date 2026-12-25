@@ -296,6 +296,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `no-wake-lock` | monitoring runs without its partial wake lock (N6) |
 | `no-grace-period` | every outage that is seen is an alarm at once |
 | `not-sticky` | the service does not ask Android to restart it after a process death (F41) |
+| `lag-reconnect-restarts` | a reconnect because the sound is far behind (N3) is told to the watchdog as a stop and a new start instead of a renewal: a camera that dies at it raises no alarm (F22a) |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so

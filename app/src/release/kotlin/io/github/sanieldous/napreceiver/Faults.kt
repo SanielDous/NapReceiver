@@ -12,4 +12,5 @@ internal object Faults {
     const val noWakeLock: Boolean = false
     const val noGracePeriod: Boolean = false
     const val notSticky: Boolean = false
+    const val lagReconnectRestarts: Boolean = false
 }

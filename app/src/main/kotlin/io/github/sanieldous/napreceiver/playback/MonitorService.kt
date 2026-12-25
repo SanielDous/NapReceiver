@@ -980,7 +980,12 @@ class MonitorService : MediaSessionService() {
         )
         // As a renewal (F5b): a change of mode to the same stream, no outage.
         renewingSinceMs = clock()
-        feed(WatchdogEvent.RenewalStarted)
+        if (Faults.lagReconnectRestarts) {
+            feed(WatchdogEvent.Stop)
+            feed(WatchdogEvent.Start)
+        } else {
+            feed(WatchdogEvent.RenewalStarted)
+        }
         renewalSessionId = sessionId + 1
         connect()
     }

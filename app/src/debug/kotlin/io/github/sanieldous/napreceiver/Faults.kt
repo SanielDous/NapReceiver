@@ -30,4 +30,7 @@ internal object Faults {
 
     /** The service does not ask Android to restart it after the process died (no START_STICKY). */
     val notSticky: Boolean = fault == "counterproof:not-sticky"
+
+    /** A reconnect for the sound's lag is told to the watchdog as a stop and a new start, not as a renewal. */
+    val lagReconnectRestarts: Boolean = fault == "counterproof:lag-reconnect-restarts"
 }

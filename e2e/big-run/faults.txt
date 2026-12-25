@@ -21,9 +21,13 @@
 # no-reconnect and no-audio-watchdog name the wait that timed out, not only the state: "State ALARM"
 # stands in every wait that times out during an alarm, "State CONNECTED" also in "the test tone
 # arrives" (review of #275, round 4, S6; texts of run 51656579230).
+# lag-reconnect-restarts: a reconnect for the sound's lag (N3, PR 309) is told to the watchdog as a
+# stop and a new start, not as a renewal; the camera that dies at it raises no alarm, and the renewal
+# is never logged (texts of the tests' own messages, PR 309).
 alarm-silent         suite                OutageE2eTest.aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt AlarmRepeatE2eTest.anAcknowledgedAlarmSoundsAgainWhileTheCameraStaysAway AlarmPlayerTest.aPlayingToneIsLeftAloneOverSeveralChecks | alarm sound
 no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | waiting until the camera is back without a tap\. State ALARM | waiting until back to connected after .*\. State ALARM
 no-audio-watchdog    suite                CameraSoundE2eTest.aCameraWhoseSoundDiesWhileThePictureGoesOnRaisesTheAlarm | waiting until the outage is seen\. State CONNECTED
 no-wake-lock         suite,soak           SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | monitoring runs without its wake lock
 no-grace-period      suite                OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm | its end is logged
 not-sticky           lifecycle            Lifecycle.kill | did not start the app's service again
+lag-reconnect-restarts suite             SoundLagE2eTest.aLagReconnectIntoACameraThatDiesAlarmsOnTime SoundLagE2eTest.soundFarBehindGetsANewConnectionThatIsNoOutage | waiting until the alarm\. State OFF | connected again:
