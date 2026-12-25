@@ -18,8 +18,10 @@ import io.github.sanieldous.napreceiver.playback.NotificationChannels
  * app's process, so its updates count for the app.
  *
  * The burst updates one notification of its own, with [ID], every [PERIOD_MS]. The check of the
- * run's logs (`e2e/shed-notifications.py`) ignores a shed of that id; every other shed of the app
- * fails the run.
+ * run's logs (`e2e/shed-notifications.py`, list in `e2e/shed-ids.txt`) ignores a shed of that id;
+ * every other shed of the app fails the run. Android logs one shed in 5 s for the whole phone, so
+ * during the burst and 5 s after it a shed of another notification is not seen in the log; the test
+ * that uses the burst asserts the effect itself.
  */
 class UpdateBurst(private val context: Context) {
 
@@ -53,18 +55,21 @@ class UpdateBurst(private val context: Context) {
     }
 
     private fun build(count: Int): Notification =
-        Notification.Builder(context, NotificationChannels.NOTICES)
+        // The channel "Überwachung" is of low importance: no heads-up over the screen, and on
+        // Android 16 the burst stands in the silent section. A member of a group without a summary
+        // is counted by Android 16's own bundling 3 s after its post; in the silent section it is
+        // never bundled with the ringing notice that monitoring ended (alerting section), which
+        // would make that notice silent.
+        Notification.Builder(context, NotificationChannels.MONITORING)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setContentTitle("Update burst of the test")
             .setContentText("update $count")
-            // A group of its own with one member: Android 16 does not bundle it with the app's
-            // notifications.
             .setGroup("napreceiver.test.burst")
             .setOnlyAlertOnce(true)
             .build()
 
     companion object {
-        /** Shed on purpose; `e2e/shed-notifications.py` ignores this id and only this one. */
+        /** Shed on purpose; listed as ignored in `e2e/shed-ids.txt`. */
         const val ID = 9001
 
         const val PERIOD_MS = 5L

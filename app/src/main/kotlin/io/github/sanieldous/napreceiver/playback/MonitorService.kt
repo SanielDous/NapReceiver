@@ -3645,9 +3645,14 @@ class MonitorService : MediaSessionService() {
      * F41: monitoring could not be resumed and is off for the rest of the night unless somebody
      * notices. A notification alone could be swallowed by "do not disturb" or a silent phone, so
      * the real alarm sounds, without a stream, until the user acknowledges it. The notification
-     * comes first, without sound, so that it is there whatever happens to the alarm. Only if
-     * Android does not let the service go in front, the notification is all that is left, and it
-     * rings by itself.
+     * comes with it, without sound, and stays after the acknowledgement. Only if Android does not
+     * let the service go in front, the notification is all that is left, and it rings by itself.
+     *
+     * Issue #370: the service tries to go in front first, and the notification is posted after
+     * that, once, quiet or ringing. The gap this leaves: should the process die in the milliseconds
+     * between going in front and that post, no notification stands until Android starts the
+     * service again (until #370 the quiet one did; it did not ring either). After a crash under
+     * this alarm (ringFirst) the notification rings from the start and is posted before the attempt.
      */
     // The alarm has no fixed end; the lock is released when it is acknowledged.
     @SuppressLint("WakelockTimeout")
@@ -3661,12 +3666,17 @@ class MonitorService : MediaSessionService() {
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
         )
-        // Issue #370: the notice is posted once, quiet or ringing. A quiet post followed by a ringing
-        // one milliseconds later is an update of a standing (or still queued) notification, and
-        // Android drops updates while the app posts more than about five a second: the last
-        // resort of F41 could stay silent. A new notification is never dropped. After a crash
-        // under this alarm the notice rings from the start, posted before the attempt as before,
-        // in case going in front ends the process once more; it needs no second post.
+        // Issue #370: the notice is posted once, quiet or ringing. Android drops an update of a
+        // notification that stands (from Android 15 on also one still queued) while the app posts
+        // more than about five a second. A quiet post and a ringing one milliseconds later made the
+        // ring such an update: the last resort of F41 could stay silent. The notice may stand
+        // already under this number ("runs again" of an earlier resume, or quiet from the run
+        // before), so the single post can be an update as well; it gets through because it is the
+        // app's first post after the restart: after more than about 0.67 s without a post the rate
+        // is below the limit, whatever it was before. With the notices in a group (#366) the
+        // summary may be posted first when it is missing; then the ring is the second post again.
+        // After a crash under this alarm the notice rings from the start, posted before the
+        // attempt, in case going in front ends the process once more; it needs no second post.
         if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         }

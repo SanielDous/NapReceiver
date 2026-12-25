@@ -64,6 +64,25 @@ class ShedNotificationsTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertIn("::warning", out)
 
+    def test_no_logcat_fails(self):
+        code, out = self.run_on({"junit.xml": "<testsuite/>"})
+        self.assertEqual(1, code)
+        self.assertIn("::error title=No logcat", out)
+
+    def test_the_count_of_logcats_is_printed(self):
+        _, out = self.run_on({"logcat-A.txt": "x\n", "logcat-B.txt": "y\n"})
+        self.assertIn("in 2 logcats", out)
+
+    def test_the_shared_list_holds_the_burst_and_the_monitoring_notification(self):
+        self.assertEqual(({9001}, {1}), shed.load_ids())
+
+    def test_a_wrong_line_in_the_list_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "shed-ids.txt")
+            path.write_text("# comment\n\nignore 9001  # why\nskip 4\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                shed.load_ids(path)
+
     def test_overlapping_logcats_count_a_line_once(self):
         code, out = self.run_on({"logcat-A.txt": line(4), "logcat-B.txt": line(4)})
         self.assertEqual(1, code)
