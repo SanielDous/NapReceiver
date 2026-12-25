@@ -321,6 +321,13 @@ object MonitorMode {
     var streamText: String = ""
 
     /**
+     * N3, issue #301: the sound stays behind and no reconnect for it is left in the bound, in words
+     * for the home screen; empty if not.
+     */
+    @Volatile
+    var delayText: String = ""
+
+    /**
      * F18b: the id of the camera whose background stream failed in the running monitoring, empty if
      * none. Observable, so that a camera page that is open shows the note when it comes and goes.
      * Written on the main thread.

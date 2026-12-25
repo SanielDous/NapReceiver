@@ -30,6 +30,8 @@ data class MonitorUi(
     val silenceHint: String = "",
     /** F18b: the main stream runs in place of the background stream that failed; empty if not. */
     val streamHint: String = "",
+    /** N3, issue #301: the sound stays behind and the app no longer reconnects for it; empty if not. */
+    val delayHint: String = "",
     val callHint: String = "",
     val noiseHint: String = "",
     /** F11, F33: no sound of the monitor on this phone, by the user's mute or by a call. */
@@ -119,6 +121,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     noticeStartFailed = notice.startFailed,
     silenceHint = MonitorMode.silenceText,
     streamHint = MonitorMode.streamText,
+    delayHint = MonitorMode.delayText,
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,
     silent = MonitorMode.volume == 0f,
