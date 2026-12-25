@@ -287,8 +287,22 @@ def network_state(run):
     return state
 
 
-def unreachable_in_logcat(run):
-    return any("ENETUNREACH" in line for line in logcat_lines(run))
+def unreachable_tests(run):
+    """The tests (Class.method) whose own part of the run says ENETUNREACH: the logcat of the test
+    (results/.../logcat-<package.Class>-<method>.txt) or the app's diagnostic log kept for it
+    (evidence/<Class>.<method>.diagnostic.txt). Review of #275, round 4: a run-wide search named
+    every failure of the run after the environment, an unrelated one too."""
+    names = set()
+    if not run.is_dir():
+        return names
+    for path in run.rglob("logcat-*.txt"):
+        classname, _, method = path.name[len("logcat-"):-len(".txt")].partition("-")
+        if method and "ENETUNREACH" in path.read_text(encoding="utf-8", errors="replace"):
+            names.add(f"{classname.rsplit('.', 1)[-1]}.{method}")
+    for path in (run / "evidence").glob("*.diagnostic.txt") if (run / "evidence").is_dir() else []:
+        if "ENETUNREACH" in path.read_text(encoding="utf-8", errors="replace"):
+            names.add(path.name[:-len(".diagnostic.txt")])
+    return names
 
 
 def read_runs(directory, runs):
@@ -313,7 +327,7 @@ def read_runs(directory, runs):
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
                      "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
                      "native_crashes": native_crashes(run), "network": network_state(run),
-                     "wifi_path": wifi_path(run), "unreachable": unreachable_in_logcat(run)}
+                     "wifi_path": wifi_path(run), "unreachable": unreachable_tests(run)}
     return result
 
 
@@ -402,7 +416,7 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
         for k, run in sorted(runs.items()):
             outcome, lines = run["cases"].get(name, ("missing", []))
             if outcome == "failed" and run.get("wifi_path") == "failed" and (
-                    UNREACHABLE.search("\n".join(lines)) or run.get("unreachable")):
+                    UNREACHABLE.search("\n".join(lines)) or name in run.get("unreachable", ())):
                 report["no_path_failures"].append(name)
                 break
     for k, run in sorted(runs.items()):

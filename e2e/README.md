@@ -374,8 +374,28 @@ waiting for the picture) removed it. The output's part stayed about the same.
 | API 36, late | 740 ms; player 359 ms ahead | 680 ms; player 284 ms ahead |
 | API 37.2, late | 680 ms; player 379 ms ahead | 740 ms; player 328 ms ahead |
 
-One boot per Android version on each side so far. The load right after boot was 10 to 16 on both sides. The bound stays at 2 s, with no
-retry; a settle rule for the early probe would be the owner's decision.
+The first run after each boot, early / late probe in ms, over more boots ("skip": the driver failed,
+nothing measured). Main before #304: boot 1 run 51655720034, boots 2 and 3 run 51775453545 (base
+8946ec8a). With #304: run 51644298315 and run 51656579230 (#309 on main with #304, first of three
+runs).
+
+| Android | Before #304, boot 1 | boot 2 | boot 3 | With #304, boot 1 | boot 2 |
+|---|---|---|---|---|---|
+| 33 | **1600** / 1400 | 960 / 940 | 1000 / 800 | 580 / 720 | 780 / 760 |
+| 35 | **2200** red / skip | 900 / skip | skip / skip | 800 / 720 | skip / skip |
+| 36 | skip / 740 | 760 / 1180 | **2120** red / skip | skip / 680 | 780 / skip |
+| 37.2 | 1220 / 680 | **1880** / 980 | 1060 / 960 | 700 / 740 | 940 / 700 |
+
+Before #304 the early probe reached 1.6 to 2.2 s in four of eleven measured probes, each time with
+the player 1.2 to 1.9 s ahead; with #304 no early probe was over 940 ms. The load right after boot
+was 10 to 16 on both sides. The bound stays at 2 s, with no retry; a settle rule for the early probe
+would be the owner's decision.
+
+What the probe measures: since review round 4 of #275 it first waits until the speaker plays the
+test's own tone steadily and starts the app while that tone still holds the output open, so the
+app's sound goes into an output that is already open and working. A cold output (the first sound
+after the output went to standby) is not what this probe measures; it measures how far the app's
+sound is behind once it plays.
 
 Cost: each probe takes about half a minute (the start, 15 s of settling, the hold and the stop),
 two per run, so about 3 minutes for the three runs of that job on each Android version, 12 runner

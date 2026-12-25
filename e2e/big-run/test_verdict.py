@@ -80,6 +80,9 @@ with tempfile.TemporaryDirectory() as folder:
     (root / "rep-1" / "connectivity.txt").write_text(UNVALIDATED, encoding="utf-8")
     (root / "rep-1" / "wifi-path.txt").write_text(NO_PATH_LINE, encoding="utf-8")
     (root / "rep-1" / "logcat.txt").write_text("E TestRunner: connect failed: ENETUNREACH (Network is unreachable)\n", encoding="utf-8")
+    (root / "rep-1" / "evidence").mkdir()
+    (root / "rep-1" / "evidence" / "B.b.diagnostic.txt").write_text("failed to connect to /10.0.2.2 (port 8554): ENETUNREACH\n",
+                                                                    encoding="utf-8")
     (root / "rep-2" / "connectivity.txt").write_text(VALIDATED, encoding="utf-8")
     (root / "rep-2" / "wifi-path.txt").write_text(PATH_LINE, encoding="utf-8")
     read = verdict.read_runs(root, 2)
@@ -92,6 +95,15 @@ with tempfile.TemporaryDirectory() as folder:
           and report["wifi_no_path"] == ["run 1"] and report["wifi_not_validated"] == ["run 1 (default network MOBILE)"])
     check("the job's summary names the environment", verdict.NO_PATH in "\n".join(verdict.job_markdown(
         {"name": "x", "runs": 2}, report)))
+    # ENETUNREACH in another test's part of the run names nothing (review of #275, round 4, nit).
+    (root / "rep-1" / "evidence" / "B.b.diagnostic.txt").rename(root / "rep-1" / "evidence" / "A.a.diagnostic.txt")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
+    check("ENETUNREACH only in the whole logcat or another test's log names no failure after the environment",
+          report["no_path_failures"] == [] and report["wifi_no_path"] == ["run 1"])
+    logs = root / "rep-1" / "results" / "logcat-io.example.B-b.txt"
+    logs.write_text("W Monitor: connect failed: ENETUNREACH\n", encoding="utf-8")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
+    check("ENETUNREACH in the test's own logcat names it after the environment", report["no_path_failures"] == ["B.b"])
     (root / "rep-1" / "wifi-path.txt").write_text(PATH_LINE, encoding="utf-8")
     report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
     check("not validated alone names no failure after the environment",
