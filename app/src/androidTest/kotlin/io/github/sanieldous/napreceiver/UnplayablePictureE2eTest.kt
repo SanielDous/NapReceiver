@@ -56,7 +56,7 @@ class UnplayablePictureE2eTest {
     }
 
     @Test
-    fun aPictureNoDecoderTakesSaysThatTheCameraSendsNone() {
+    fun aPictureNoDecoderTakesSaysThatThisPhoneCannotShowIt() {
         flow.note("video decoders of this image: ${videoDecoders()}")
         flow.prepare(VarietyFlow.SHORT)
         MonitorService.noVideoDecoderForTests = true

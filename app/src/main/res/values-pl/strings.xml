@@ -204,7 +204,7 @@
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Ten strumień nie ma dźwięku, a monitorowanie potrzebuje dźwięku. Włącz mikrofon kamery w aplikacji jej producenta albo wybierz inny strumień.</string>
     <string name="camera_test_unplayable_picture">Ten telefon nie może pokazać obrazu z tego strumienia.</string>
-    <string name="camera_test_other_stream_hint">Jeśli kamera ma inny strumień, może on pokaże obraz. Wybierz go powyżej w polu „Strumień główny”.</string>
+    <string name="camera_test_other_stream_hint">Jeśli kamera ma inny strumień, może on pokaże obraz. Wybierz go powyżej w wierszu „Strumień główny”.</string>
     <string name="camera_test_unreadable">Kamera odpowiada, ale nie da się odczytać strumienia. Sprawdź część adresu po ostatnim ukośniku albo spróbuj innego strumienia kamery.</string>
     <string name="camera_test_auth_failed">Kamera odrzuca nazwę użytkownika lub hasło. Chodzi o własne konto kamery, a nie o twoje konto u producenta (Tapo: „Konto kamery” w aplikacji Tapo).</string>
     <string name="camera_test_not_found">Kamera odpowiada, ale pod tym adresem nie oferuje żadnego strumienia. Sprawdź część adresu po ostatnim ukośniku albo dotknij „Strumień główny”, aby zapytać kamerę o jej strumienie.</string>

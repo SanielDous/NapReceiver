@@ -48,7 +48,7 @@ class CheckVerdictTest {
 
     /**
      * F1, F8, issue #323: a picture track no decoder of the phone takes is no picture, as in
-     * monitoring: "Ton ja, aber kein Bild", and the page does not name it. One a decoder takes
+     * monitoring: SOUND_ONLY (issue #356: "Ton ja, aber dieses Handy kann das Bild nicht zeigen"), and the page does not name it. One a decoder takes
      * beyond its stated capabilities counts as a picture (it is tried).
      */
     @Test

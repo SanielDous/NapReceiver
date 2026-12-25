@@ -204,7 +204,7 @@
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Questo stream non ha audio, e il monitoraggio ha bisogno dell\'audio. Attiva il microfono della telecamera nell\'app del produttore o scegli un altro stream.</string>
     <string name="camera_test_unplayable_picture">Questo telefono non può mostrare l\'immagine di questo stream.</string>
-    <string name="camera_test_other_stream_hint">Se la telecamera ha un altro stream, forse mostra un\'immagine. Sceglilo sopra in «Stream principale».</string>
+    <string name="camera_test_other_stream_hint">Se la telecamera ha un altro stream, forse quello mostra un\'immagine. Sceglilo qui sopra in «Stream principale».</string>
     <string name="camera_test_unreadable">La telecamera risponde, ma lo stream non si può leggere. Controlla la parte dell\'indirizzo dopo l\'ultima barra o prova un altro stream della telecamera.</string>
     <string name="camera_test_auth_failed">La telecamera rifiuta il nome utente o la password. Si tratta dell\'account proprio della telecamera, non del tuo account presso il produttore (Tapo: «Account Telecamera» nell\'app Tapo).</string>
     <string name="camera_test_not_found">La telecamera risponde, ma non offre nessuno stream a questo indirizzo. Controlla la parte dell\'indirizzo dopo l\'ultima barra o tocca «Stream principale» per chiedere alla telecamera i suoi stream.</string>
