@@ -106,7 +106,7 @@ internal object NotificationGroups {
         val channel = notification.channelId ?: NotificationChannels.NOTICES
         synchronized(lock) {
             val now = SystemClock.elapsedRealtime()
-            if (!summaryStands(notifications, now)) {
+            if (!summaryStands(notifications)) {
                 runCatching { notifications.notify(SUMMARY_ID, summary(app, channel)) }
                 summaryChannel = channel
                 summaryPostedAt = now
@@ -121,15 +121,14 @@ internal object NotificationGroups {
      * Under [lock]: whether the summary stands, so that [post] need not post it again. Android drops
      * the updates of an app that posts more than five times a second (`mMaxPackageEnqueueRate`;
      * CI 51806440177: the quiet update of "Überwachung beendet" after the acknowledge was lost when
-     * every notice brought its summary), so the summary is posted only when it is missing. By the
-     * app's own word: [tidy] did not cancel it since its last post ([summaryChannel] is set), and
-     * Android lists it, unless it was posted so recently that Android may not list it yet. A summary
-     * that SystemUI took away with the last notice, or Android with its switched-off channel, is
-     * no longer listed and is posted again.
+     * every notice brought its summary), so the summary is posted only when it is missing: when
+     * [tidy] cancelled it since its last post ([summaryChannel] is null), or Android does not list
+     * it. A summary just posted and not listed yet is posted once more, which costs one post; a
+     * summary taken away without the app (SystemUI with the last notice, "clear all", Android with
+     * its switched-off channel) must never be counted as standing (CI 51812874553).
      */
-    private fun summaryStands(notifications: NotificationManager, now: Long): Boolean {
+    private fun summaryStands(notifications: NotificationManager): Boolean {
         if (summaryChannel == null) return false
-        if (now - summaryPostedAt < FRESH_MS) return true
         return runCatching { notifications.activeNotifications.any { it.id == SUMMARY_ID } }.getOrDefault(false)
     }
 
