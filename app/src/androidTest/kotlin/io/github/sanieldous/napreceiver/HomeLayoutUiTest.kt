@@ -821,13 +821,16 @@ class HomeLayoutUiTest {
     }
 
     /**
-     * F8, F23, #284 (review of PR #344, S4): the fullest home screen of an alarm, a real alarm under
-     * a mode that silences alarms. On the card the sentence naming the mode, below it the note of
-     * #284 with its button. In every language, on the store phone at the normal font and on a small
-     * phone at twice the font, the picture stays at half its height at least (or keeps its size
-     * where even that is not enough), the first line of the state stays in view above "Acknowledge
-     * alarm", which takes a tap, and the sentence, the note and its button can be reached. All
-     * cases are looked at before the test fails.
+     * F8, F23, F27, #284 (review of PR #344, S4; owner decision of 24.12.2026): the fullest home
+     * screen of an alarm, a real alarm under a mode that silences alarms while monitoring runs.
+     * Before the alarm, the note of #284 stands with its button. During the alarm the card names
+     * the mode and only the button stays below it: the note is left out. After the acknowledge,
+     * with the outage going on, the note is back beside the button. In every language, on the
+     * store phone at the normal font and on a small phone at twice the font; during the alarm the
+     * picture stays at half its height at least (or keeps its size where even that is not
+     * enough), the first line of the state stays in view above "Acknowledge alarm", which takes a
+     * tap, and the sentence and the button can be scrolled into view. All cases are looked at
+     * before the test fails.
      */
     @Test
     fun anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge() {
@@ -846,6 +849,14 @@ class HomeLayoutUiTest {
                 val words = resources(locale)
                 for (case in cases) {
                     val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale}"
+                    // Before the alarm, during monitoring under the mode: the note with its button.
+                    compose.runOnIdle {
+                        ui = connected.copy(stateText = words.getString(R.string.watchdog_connected), alarmSilencedByDnd = true)
+                    }
+                    show(look(case, locale))
+                    for (tag in listOf("home_dnd_hint", "home_open_dnd")) {
+                        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag outside an alarm"
+                    }
                     compose.runOnIdle { ui = connected.copy(stateText = words.getString(R.string.watchdog_connected)) }
                     show(look(case, locale))
                     val full = unclipped("video")
@@ -860,13 +871,22 @@ class HomeLayoutUiTest {
                     save("alarm-under-mode-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
                     val picture = unclipped("video")
                     if (picture.height < full.height * MIN_PICTURE_SHARE - 1f) failures += "$what: the picture $picture is below half its height $full"
-                    for (tag in listOf("home_alarm_tone_missing", "home_dnd_hint", "home_open_dnd")) {
+                    for (tag in listOf("home_alarm_tone_missing", "home_open_dnd")) {
                         if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag"
                     }
+                    // Owner decision of 24.12.2026: during the alarm the card says it; the note is left out.
+                    if (compose.onAllNodesWithTag("home_dnd_hint").fetchSemanticsNodes().isNotEmpty()) failures += "$what: the note on the mode stands beside the card's sentence"
                     runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
-                    for (tag in listOf("home_alarm_tone_missing", "home_dnd_hint", "home_open_dnd")) {
+                    for (tag in listOf("home_alarm_tone_missing", "home_open_dnd")) {
                         runCatching { compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed() }
                             .onFailure { failures += "$what: $tag cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
+                    }
+                    // Acknowledged, the outage goes on (the watchdog stays in ALARM, without sound):
+                    // the card no longer says the sentence, and the note is back with its button.
+                    compose.runOnIdle { ui = ui.copy(alarmSounding = false) }
+                    compose.waitForIdle()
+                    for (tag in listOf("home_dnd_hint", "home_open_dnd")) {
+                        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag after the acknowledge"
                     }
                 }
             }
