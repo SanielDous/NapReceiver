@@ -1,7 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -74,13 +73,14 @@ object RestartNotice {
             false
         }
         if (!due) return
-        val notifications = context.getSystemService(NotificationManager::class.java)
         // A hint that matters for safety: it is shown on top and makes the sound of a notification.
         NotificationChannels.ensure(context)
         val text = context.getString(R.string.notice_restart_text)
-        notifications.notify(
+        NotificationGroups.post(
+            context,
             NOTIFICATION_ID,
             Notification.Builder(context, CHANNEL)
+                .notice()
                 .setSmallIcon(R.drawable.ic_stat_monitor)
                 .setColor(context.getColor(R.color.notification_warning))
                 .setContentTitle(context.getString(R.string.notice_restart_title))
@@ -117,6 +117,6 @@ object RestartNotice {
 
     /** Monitoring runs again, or the user has the app in front of them: the hint has done its job. */
     fun cancel(context: Context) {
-        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        NotificationGroups.cancel(context, NOTIFICATION_ID)
     }
 }

@@ -246,6 +246,8 @@ class OutageE2eTest {
             assertEquals(NotificationChannels.NOTICES, back.notification.channelId)
             assertEquals(context.getString(R.string.notice_back_title), back.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
             assertFalse("no notification left under the id of the alarm", notifications.activeNotifications.any { it.id == NOTIFICATION_ALARM_ID })
+            // "Connection is back" and the notification of monitoring each stand in a group of the app.
+            AppGroups.assertOnlyTheAlarmUngrouped(notifications)
 
             waitUntil("the card says that sound arrives", UI_MS) { card.title == context.getString(R.string.watchdog_connected) }
             waitUntil("the buttons come back", CARD_LOCK_MS + SLOW_MARGIN_MS) { card.buttons == NORMAL }
@@ -631,6 +633,7 @@ class OutageE2eTest {
                     context.getString(R.string.notice_start_failed_text, cause)
             }
         }
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
     }
 
     /**
