@@ -58,31 +58,49 @@ object AppGroups {
     }
 
     /**
-     * The app's summary of the notices stands exactly while a notice stands, and never alerts. It
-     * follows a post or a cancel on a thread of its own, so a moment is allowed.
+     * The app's summary of the notices: no notice is ever listed without it (the app posts it in
+     * front of every notice, so this holds at every look, without a grace), it never stands alone
+     * longer than [SUMMARY_ALONE_MS] (the app takes it away after the last notice), it never
+     * alerts, shows the app's name only on the lock screen, and a tap on it takes nothing away.
      */
     fun assertSummaryStandsWithTheNotices(notifications: NotificationManager) {
-        val deadline = SystemClock.elapsedRealtime() + SUMMARY_MS
-        while (!summaryMatchesNotices(notifications) && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(POLL_MS)
-        assertTrue("the app's summary stands exactly while a notice stands:\n${shown(notifications)}", summaryMatchesNotices(notifications))
+        assertNoNoticeWithoutSummary(notifications)
+        val deadline = SystemClock.elapsedRealtime() + SUMMARY_ALONE_MS
+        while (summaryAlone(notifications) && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(POLL_MS)
+        assertTrue("the app's summary does not stand alone:\n${shown(notifications)}", !summaryAlone(notifications))
         summary(notifications)?.notification?.let {
             assertTrue("the summary is the group's: ${it.group}", it.group == NotificationGroups.NOTICES && it.flags and Notification.FLAG_GROUP_SUMMARY != 0)
             assertTrue("the summary never alerts", it.groupAlertBehavior == Notification.GROUP_ALERT_CHILDREN)
+            assertTrue("the summary shows on the lock screen with the app's name only", it.visibility == Notification.VISIBILITY_PUBLIC)
+            assertTrue("a tap on the summary takes no notice away", it.flags and Notification.FLAG_AUTO_CANCEL == 0)
         }
     }
 
-    private fun summaryMatchesNotices(notifications: NotificationManager): Boolean {
-        val notices = notifications.activeNotifications.count {
-            it.notification.group == NotificationGroups.NOTICES && it.id != NotificationGroups.SUMMARY_ID
-        }
-        return (notices > 0) == (summary(notifications) != null)
+    /** At this look: a notice of the app is listed only with the app's summary. */
+    fun assertNoNoticeWithoutSummary(notifications: NotificationManager) {
+        val problem = noticeWithoutSummary(notifications)
+        assertTrue("a notice stands without the app's summary:\n$problem", problem == null)
+    }
+
+    /** What the app's notifications look like if a notice is listed without the summary, else null. */
+    fun noticeWithoutSummary(notifications: NotificationManager): String? {
+        val active = notifications.activeNotifications
+        val notice = active.any { it.notification.group == NotificationGroups.NOTICES && it.id != NotificationGroups.SUMMARY_ID }
+        return if (notice && active.none { it.id == NotificationGroups.SUMMARY_ID }) describe(active) else null
+    }
+
+    private fun summaryAlone(notifications: NotificationManager): Boolean {
+        val active = notifications.activeNotifications
+        return active.any { it.id == NotificationGroups.SUMMARY_ID } &&
+            active.none { it.notification.group == NotificationGroups.NOTICES && it.id != NotificationGroups.SUMMARY_ID }
     }
 
     /** The app's own summary of the notices, if it stands. */
     fun summary(notifications: NotificationManager): StatusBarNotification? =
         notifications.activeNotifications.firstOrNull { it.id == NotificationGroups.SUMMARY_ID }
 
-    private const val SUMMARY_MS = 3_000L
+    /** The app looks again [NotificationGroups.FRESH_MS] after a post it could not see yet; a margin on top. */
+    const val SUMMARY_ALONE_MS = NotificationGroups.FRESH_MS * 2 + 1_000L
     private const val POLL_MS = 100L
 
     /**
@@ -127,7 +145,9 @@ object AppGroups {
     private val RECORD_FIELDS = listOf("NotificationRecord(", "key=", "groupKey=", "flags=", "mId=", "channel", "importance=")
 
     /** Every notification of the app, for messages. */
-    fun shown(notifications: NotificationManager): String = notifications.activeNotifications.joinToString("\n") {
+    fun shown(notifications: NotificationManager): String = describe(notifications.activeNotifications)
+
+    private fun describe(active: Array<StatusBarNotification>): String = active.joinToString("\n") {
         "id ${it.id} tag ${it.tag} channel ${it.notification.channelId} flags 0x${Integer.toHexString(it.notification.flags)} " +
             "group ${it.notification.group} groupKey ${it.groupKey} isGroup ${it.isGroup}"
     }

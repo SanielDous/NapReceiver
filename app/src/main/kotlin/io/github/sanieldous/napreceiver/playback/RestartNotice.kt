@@ -98,8 +98,6 @@ object RestartNotice {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .build(),
-            // From the receiver of the phone's start, without the service: the process may end soon.
-            now = true,
         )
     }
 

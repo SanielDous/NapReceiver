@@ -10,6 +10,7 @@ import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * The groups of the app's notifications, so that Android never bundles the alarm with them.
@@ -20,30 +21,50 @@ import java.util.concurrent.Executors
  *   0.2 s later (535 ms instead of 277 to 356 ms from the alarm to its screen, API 36).
  * - The notification of monitoring (id 1) stands in a group of its own, without a summary.
  * - Every notice (start failure 3, battery 4, camera moved 5, restart 6, interruption 7, connection
- *   back 8, "Bitte nicht stören" 9) stands in the one group [NOTICES], which has a summary of the
- *   app ([SUMMARY_ID]) for as long as one of them stands. Post and cancel them through [post] and
- *   [cancel], which keep the summary.
+ *   back 8, "Bitte nicht stören" 9) stands in the one group [NOTICES], under a summary of the app
+ *   ([SUMMARY_ID]). Post and cancel them only through [post] and [cancel].
  *
  * Why, by Android's source and seen in the emulator:
  * - Android 13 to 15 group an app's notifications under a summary of their own as soon as two are
  *   in no group (`config_autoGroupAtCount` is 2). With the alarm the only one, they never do.
  * - Android 16 does that per section (alerting, silent), never for a media notification such as
- *   the one of monitoring, and it also counts a member of a group without a summary 3 s after its
- *   post (`GroupHelper.onNotificationPostedWithDelay`). It marks every notification it bundles
- *   silent (`FLAG_SILENT`), and while its summary stands it bundles a newly posted notification of
- *   that section before SystemUI sees it. Seen on API 36 (big run 51793924493): beside the battery
- *   warning, the alarm was bundled and marked silent, and the next alarm and the repeat (F26)
- *   opened no alarm screen. A member of a group that has its summary is never counted
- *   (`isGroupChildWithoutSummary`), and one group is no "sparse groups" (6 are needed), so with the
- *   notices under the app's own summary the alarm stays the only notification of its section
- *   Android could bundle, and the count never reaches two.
+ *   the one of monitoring. It also counts, 3 s after its post, a member of a group without its
+ *   summary, and a summary without members (`GroupHelper.onNotificationPostedWithDelay`). It marks
+ *   every notification it bundles silent (`FLAG_SILENT`), and while its summary stands it bundles a
+ *   newly posted notification of that section before SystemUI sees it. Seen on API 36 (big run
+ *   51793924493): beside the battery warning, the alarm was bundled and marked silent, and the next
+ *   alarm and the repeat (F26) opened no alarm screen. A member whose summary stands is never
+ *   counted, and one group is no "sparse groups" (6 are needed), so with every notice under the
+ *   app's summary the alarm stays the only notification Android could bundle, and the count never
+ *   reaches two. Each half alone would be counted, so the two must stand together:
+ *
+ * The rules that keep them together:
+ * - [post] posts the summary first and then the notice, every time, in the caller's thread and
+ *   under [lock]. No notice is ever posted without its summary in front of it in Android's queue.
+ * - The summary goes on the channel of the notice it is posted for, so a channel the user switched
+ *   off ("Hinweise", say) never takes it while a notice on another channel (the battery warning)
+ *   stands. If the channel it stands on is switched off later, Android takes it away; [tidy] posts
+ *   it again on the channel of a notice that still stands. If every channel of the standing notices
+ *   is off, nothing of the app stands that Android could bundle.
+ * - [cancel] cancels without [lock]: it is on the alarm's path and must never wait. The summary
+ *   goes later, in [tidy], which decides under [lock] from what Android lists and from what was
+ *   posted in the last [FRESH_MS] (Android lists a post up to 200 ms late), and cancels the summary
+ *   when nothing stands. Android cancels every member with a summary, so a decision and its cancel
+ *   must not let a post fall between them: [lock] keeps them apart, and a post after the cancel
+ *   brings its own summary. When a decision rested on a post not yet listed, [tidy] looks again
+ *   after [FRESH_MS].
+ *
+ * The alarm never takes [lock]. [post] holds it across two posts; [tidy] reads Android's list and
+ * the channels before it takes [lock] and holds it across one post or cancel only. So a [post] on
+ * the main thread waits at most for one such call of [tidy].
  *
  * The summary never alerts ([Notification.GROUP_ALERT_CHILDREN]); each notice alerts as before
  * ([Notification.GROUP_ALERT_ALL]: being in a group silences nothing, nor a heads-up or a full
  * screen intent). SystemUI shows a group with one member as that member alone; two or more stand
- * under one header of the app. When the user swipes away the last notice, SystemUI takes the
- * summary with it (`NotifCollection.fetchSummaryToDismiss`); the app takes it away when it cancels
- * the last one itself, and [tidy] catches any summary left without notices.
+ * under one header of the app. A tap on the header opens the app and takes nothing away. When the
+ * user swipes away or taps the last notice, SystemUI takes the summary with it
+ * (`NotifCollection.fetchSummaryToDismiss`); otherwise [tidy] takes it: after a cancel of the app,
+ * when the app comes to the front, and every 30 s while monitoring runs.
  */
 internal object NotificationGroups {
     const val MONITORING = "napreceiver.monitoring"
@@ -52,69 +73,106 @@ internal object NotificationGroups {
     /** The app's summary of [NOTICES]; no other notification of the app has this id. */
     const val SUMMARY_ID = 20
 
+    /** How long a post counts as standing although Android may not list it yet. */
+    const val FRESH_MS = 2_000L
+
     private const val REQUEST_OPEN = 20
 
-    /**
-     * The summary is looked after on a thread of its own, in the order of the posts and cancels:
-     * reading the active notifications is a call into Android, and the posts that come right before
-     * an alarm (the notice of F41, the cancel of "connection is back") must not hold it up.
-     */
-    private val summaryThread = Executors.newSingleThreadExecutor()
+    private val lock = Any()
 
-    /**
-     * Notices posted in the last [FRESH_MS]: Android lists a post only once it has handled it, so
-     * a notice just posted counts as standing even where the list does not show it yet.
-     */
+    /** Notices posted in the last [FRESH_MS], with the time of their post. */
     private val fresh = ConcurrentHashMap<Int, Long>()
-    private const val FRESH_MS = 2_000L
 
-    /**
-     * Posts the notice [notification] (built with [notice]) as [id]; the summary follows. [now]: in
-     * this call, for a caller whose process may end right after it (a receiver without the service).
-     */
-    fun post(context: Context, id: Int, notification: Notification, now: Boolean = false) {
-        fresh[id] = SystemClock.elapsedRealtime()
-        context.getSystemService(NotificationManager::class.java).notify(id, notification)
+    /** The channel of each notice the app posted and has not cancelled. */
+    private val channelOf = ConcurrentHashMap<Int, String>()
+
+    /** Under [lock]: the channel of the summary's last post by the app, and when. */
+    private var summaryChannel: String? = null
+    private var summaryPostedAt = 0L
+
+    /** [tidy] runs here, in the order of the cancels, apart from the caller. */
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+
+    /** Posts the summary on the notice's channel, then the notice [notification] (built with [notice]) as [id]. */
+    fun post(context: Context, id: Int, notification: Notification) {
+        val notifications = context.getSystemService(NotificationManager::class.java)
         val app = context.applicationContext
-        if (now) tidy(app) else summaryThread.execute { tidy(app) }
+        val channel = notification.channelId ?: NotificationChannels.NOTICES
+        synchronized(lock) {
+            // An update of a standing summary is silent: GROUP_ALERT_CHILDREN, only alert once.
+            runCatching { notifications.notify(SUMMARY_ID, summary(app, channel)) }
+            summaryChannel = channel
+            val now = SystemClock.elapsedRealtime()
+            summaryPostedAt = now
+            fresh[id] = now
+            channelOf[id] = channel
+            notifications.notify(id, notification)
+        }
     }
 
-    /** Cancels the notices [ids]; the summary goes after them if no other notice stands. */
+    /** Cancels the notices [ids], without waiting; the summary goes after them if no other notice stands. */
     fun cancel(context: Context, vararg ids: Int) {
-        ids.forEach { fresh.remove(it) }
+        ids.forEach {
+            fresh.remove(it)
+            channelOf.remove(it)
+        }
         val notifications = context.getSystemService(NotificationManager::class.java)
         ids.forEach { notifications.cancel(it) }
         val app = context.applicationContext
         val gone = ids.toSet()
-        summaryThread.execute { tidy(app, gone) }
+        worker.execute { tidy(app, gone) }
     }
 
-    /** [tidy] on the summary's own thread; for a check now and then. */
+    /** [tidy] on its own thread; when the app comes to the front and now and then. */
     fun tidyLater(context: Context) {
         val app = context.applicationContext
-        summaryThread.execute { tidy(app) }
+        worker.execute { tidy(app, emptySet()) }
     }
 
     /**
-     * The summary stands exactly while a notice stands: it goes when none is left, and comes back
-     * if a notice stands without it. [gone] were just cancelled and may still be listed.
+     * The summary stands exactly while a notice stands, on the channel of one of them that is not
+     * switched off. [gone] were just cancelled and may still be listed.
      */
-    private fun tidy(context: Context, gone: Set<Int> = emptySet()) {
+    private fun tidy(context: Context, gone: Set<Int>) {
         val notifications = context.getSystemService(NotificationManager::class.java)
-        val active = runCatching { notifications.activeNotifications }.getOrNull() ?: return
-        val now = SystemClock.elapsedRealtime()
-        val standing = active.filter { it.notification.group == NOTICES && it.id != SUMMARY_ID }.map { it.id }.toSet() +
-            fresh.filterValues { now - it < FRESH_MS }.keys - gone
-        val hasSummary = active.any { it.id == SUMMARY_ID }
-        when {
-            standing.isEmpty() && hasSummary -> notifications.cancel(SUMMARY_ID)
-            standing.isNotEmpty() && !hasSummary -> runCatching { notifications.notify(SUMMARY_ID, summary(context)) }
+        // Calls into Android before the lock, so that a post waits for one call at most.
+        val listed = runCatching { notifications.activeNotifications }.getOrNull() ?: return
+        val listedNotices = listed.filter { it.notification.group == NOTICES && it.id != SUMMARY_ID }
+            .associate { it.id to it.notification.channelId }
+        val summaryListed = listed.any { it.id == SUMMARY_ID }
+        val channels = (listedNotices.values + channelOf.values + listOfNotNull(synchronized(lock) { summaryChannel })).toSet()
+        val open = channels.filter { channel ->
+            runCatching { notifications.getNotificationChannel(channel) }.getOrNull()
+                ?.let { it.importance != NotificationManager.IMPORTANCE_NONE } == true
+        }.toSet()
+        var again = false
+        synchronized(lock) {
+            val now = SystemClock.elapsedRealtime()
+            val freshIds = fresh.filterValues { now - it < FRESH_MS }.keys.toSet()
+            val listedIds = listedNotices.keys - gone
+            val standing = listedIds + freshIds
+            again = (freshIds - listedIds).isNotEmpty()
+            if (standing.isEmpty()) {
+                // Also a summary not listed yet: a cancel of nothing does no harm.
+                notifications.cancel(SUMMARY_ID)
+                summaryChannel = null
+                return@synchronized
+            }
+            val postedJustNow = now - summaryPostedAt < FRESH_MS
+            val onOpenChannel = summaryChannel?.let { it in open } == true
+            if ((summaryListed || postedJustNow) && onOpenChannel) return@synchronized
+            val channel = standing.firstNotNullOfOrNull { id -> (listedNotices[id] ?: channelOf[id])?.takeIf { it in open } }
+                // Every channel of the standing notices is off: nothing stands that Android could bundle.
+                ?: return@synchronized
+            runCatching { notifications.notify(SUMMARY_ID, summary(context, channel)) }
+            summaryChannel = channel
+            summaryPostedAt = now
         }
+        if (again) worker.schedule({ tidy(context, emptySet()) }, FRESH_MS, TimeUnit.MILLISECONDS)
     }
 
-    private fun summary(context: Context): Notification {
-        NotificationChannels.ensure(context)
-        return Notification.Builder(context, NotificationChannels.NOTICES)
+    private fun summary(context: Context, channel: String): Notification =
+        Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(context.getColor(R.color.notification_accent))
             .setContentTitle(context.getString(R.string.app_name))
@@ -123,12 +181,13 @@ internal object NotificationGroups {
             // The summary never makes a sound, a vibration or a heads-up of its own.
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(true)
+            // It says the app's name only; the notices decide what the lock screen shows of them.
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            // No auto cancel: a tap on the header would take every notice with the summary.
             .setContentIntent(
                 PendingIntent.getActivity(context, REQUEST_OPEN, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
             )
-            .setAutoCancel(true)
             .build()
-    }
 }
 
 /** The notification of monitoring: alone in its group, which has no summary. */

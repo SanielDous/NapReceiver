@@ -64,6 +64,7 @@ class AlarmBesideBundleE2eTest {
     private var scenario: ActivityScenario<MainActivity>? = null
     private var fullScreenAllowedByTest = false
     private var lockScreenOnByTest = false
+    private var noticesChannelDeletedByTest = false
     private var callback: ActivityLifecycleCallback? = null
 
     @Before
@@ -93,6 +94,8 @@ class AlarmBesideBundleE2eTest {
             Phone.screenOnAndUnlocked()
         } finally {
             Phone.shell("dumpsys battery reset")
+            // The channel of the notices comes back with the settings it had (it is restored, not new).
+            if (noticesChannelDeletedByTest) NotificationChannels.ensure(context)
             callback?.let { cb -> instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(cb) } }
             try {
                 Cleanup.stopMonitoring(context)
@@ -145,6 +148,43 @@ class AlarmBesideBundleE2eTest {
     }
 
     /**
+     * Review of #366: the channel "Hinweise" switched off. The summary stands on the channel of the
+     * notice it was posted for (here the battery warning's), so it stays, Android bundles nothing,
+     * and the second alarm opens its screen. The emulator cannot switch a channel off as the user
+     * does; the test deletes it, which takes what stands on it away and drops every later post on it
+     * as a switched-off channel does (`NotificationManagerService` finds no channel). With the
+     * summary on "Hinweise", the battery warning would stand without it and be bundled with the
+     * alarm after 3 s (issue #365). The channel is restored in the tear-down.
+     */
+    @Test
+    fun aSecondAlarmOpensItsScreenWhileTheNoticesChannelIsOff() {
+        firstAlarmBesideTheBatteryWarningAcknowledged {
+            notifications.deleteNotificationChannel(NotificationChannels.NOTICES)
+            noticesChannelDeletedByTest = true
+            assertTrue("the channel of the notices is gone", notifications.getNotificationChannel(NotificationChannels.NOTICES) == null)
+            val summary = AppGroups.summary(notifications)
+            assertTrue(
+                "the summary stands on the battery warning's channel:\n${AppGroups.shown(notifications)}",
+                summary?.notification?.channelId == NotificationChannels.WARNING,
+            )
+        }
+
+        relay().pass()
+        waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        record("camera back, before the second alarm, channel of the notices off")
+        darkAndLocked()
+        val created = watchCreation()
+
+        relay().cut()
+        waitUntil("the second alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+        expectTheScreenOverTheLock("the second alarm with the channel of the notices off", created)
+        assertTrue(
+            "the channel of the notices stayed off for the whole test",
+            notifications.getNotificationChannel(NotificationChannels.NOTICES) == null,
+        )
+    }
+
+    /**
      * F26 with the shortest repeat (1 minute): the first alarm beside the battery warning,
      * acknowledged; Android 16 bundles them. The camera stays away, the phone goes dark and locked:
      * the repeat must open its screen over the lock screen by itself and sound.
@@ -160,14 +200,16 @@ class AlarmBesideBundleE2eTest {
         expectTheScreenOverTheLock("the repeat", created)
     }
 
-    /** Returns when the alarm was acknowledged (elapsed realtime). */
-    private fun firstAlarmBesideTheBatteryWarningAcknowledged(): Long {
+    /** Returns when the alarm was acknowledged (elapsed realtime). [beforeAlarm] runs once the battery warning stands. */
+    private fun firstAlarmBesideTheBatteryWarningAcknowledged(beforeAlarm: () -> Unit = {}): Long {
         allowFullScreen()
         Phone.shell("dumpsys battery unplug")
         Phone.shell("dumpsys battery set level $LOW_BATTERY")
         startConnected()
         waitUntil("the battery warning", BATTERY_MS) { "$LOW_BATTERY %" in MonitorMode.batteryText }
         waitUntil("the battery warning is posted", UI_MS) { warning() != null }
+        AppGroups.assertNoNoticeWithoutSummary(notifications)
+        beforeAlarm()
 
         relay().cut()
         waitUntil("the first alarm sounds", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.alarmSounding }
@@ -220,6 +262,7 @@ class AlarmBesideBundleE2eTest {
     private fun record(moment: String) {
         Log.i(TAG, "$moment (API ${Build.VERSION.SDK_INT}):\n${AppGroups.shown(notifications)}")
         Log.i(TAG, "$moment, dumpsys notification:\n${appRecords()}")
+        AppGroups.assertNoNoticeWithoutSummary(notifications)
     }
 
     /**
