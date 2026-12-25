@@ -1111,6 +1111,8 @@ class MonitorService : MediaSessionService() {
             }
             tickBuffers = buffers
             if (debuggable()) hangPlaybackThreadForTests()
+            // Issue #312: whether the player holds sound it does not play, for every format.
+            feed(WatchdogEvent.PlayerHeld(playerHeldSinceMs()))
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updatePicture()
@@ -1133,6 +1135,43 @@ class MonitorService : MediaSessionService() {
      * no data; the bytes received before the tracks were known count with the first tick after.
      */
     private var sessionReady = false
+
+    /**
+     * Issue #312: since when the player's sound renderer is ready, 0 while it is not. Ready means it
+     * has sound in hand: decoded sound waiting for the output, or samples of the camera's sound
+     * packets at its input. A camera that sends no sound packets in a quiet room (F19a) leaves it
+     * not ready once the output has played what it had, within a fraction of a second. Media3 tells
+     * every change on the playback thread, a disabled renderer (a stop) as not ready.
+     */
+    private var audioRendererReadySinceMs = 0L
+
+    /** Issue #312: when the probe of the playback thread that is under way was sent; 0 while none is. */
+    private var probeSentAtMs = 0L
+
+    /** Issue #312: the probe the playback thread carried out last, by the time it was sent. */
+    @Volatile
+    private var probeAnsweredMs = 0L
+
+    /**
+     * Issue #312 (decision of 23.12.2026): since when the player holds sound it does not play, for
+     * [WatchdogEvent.PlayerHeld]; null while it does not, or should not play. It holds sound while
+     * its sound renderer is ready, and while its playback thread has not carried out a message for
+     * [PROBE_LATE_MS] (the thread that decodes and plays stands still, whatever the camera sends).
+     * The watchdog counts it only while the stream is connected, and from the later of this and
+     * the last decoded sound: a player that plays its sound holds nothing.
+     */
+    private fun playerHeldSinceMs(): Long? {
+        val now = clock()
+        if (probeSentAtMs != 0L && probeAnsweredMs == probeSentAtMs) probeSentAtMs = 0
+        val late = probeSentAtMs.takeIf { it != 0L && now - it >= PROBE_LATE_MS }
+        if (probeSentAtMs == 0L) {
+            val sent = now
+            probeSentAtMs = sent
+            player.createMessage { _, _ -> probeAnsweredMs = sent }.send()
+        }
+        if (!player.playWhenReady) return null
+        return listOfNotNull(audioRendererReadySinceMs.takeIf { it > 0 }, late).minOrNull()
+    }
 
     /** Debug builds: a message that holds the playback thread is under way ([playbackThreadHangsForTests]). */
     @Volatile
@@ -3189,6 +3228,11 @@ class MonitorService : MediaSessionService() {
                     rendererTrackType: Int,
                     isRendererReady: Boolean,
                 ) {
+                    // Issue #312: since when the sound renderer has sound in hand; also while
+                    // monitoring is off, so that a run never starts with the word of an earlier one.
+                    if (rendererTrackType == C.TRACK_TYPE_AUDIO) {
+                        audioRendererReadySinceMs = if (isRendererReady) audioRendererReadySinceMs.takeIf { it > 0 } ?: clock() else 0L
+                    }
                     if (!monitoring) return
                     val renderer = when (rendererTrackType) {
                         C.TRACK_TYPE_AUDIO -> "audio"
@@ -4852,6 +4896,13 @@ class MonitorService : MediaSessionService() {
         private const val LOG_WATCHDOG = "Watchdog"
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private const val TICK_MS = 1_000L
+
+        /**
+         * Issue #312: a probe the playback thread has not carried out after this long says that it
+         * stands still. More than a tick, so that a probe sent just before a tick is not late at it;
+         * the watchdog then needs the detection time (3 s or more) on top of the last sound.
+         */
+        private const val PROBE_LATE_MS = 1_500L
 
         /** Debug builds: how often a playback thread held for tests looks whether it may go on. */
         private const val HANG_POLL_MS = 20L
