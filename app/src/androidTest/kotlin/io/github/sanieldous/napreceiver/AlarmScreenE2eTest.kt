@@ -53,6 +53,10 @@ import java.util.concurrent.atomic.AtomicReference
 @RunWith(AndroidJUnit4::class)
 class AlarmScreenE2eTest {
 
+    /** Outermost: a failed tear-down never hides the test's own failure in the report. */
+    @get:Rule(order = Int.MIN_VALUE)
+    val firstFailure = FirstFailureFirst()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
     private val cameraUrl: String =

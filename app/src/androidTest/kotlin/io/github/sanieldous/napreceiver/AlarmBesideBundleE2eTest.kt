@@ -1,0 +1,335 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.Duration
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * F24, F24a, F26 on Android 16 (review of #362, round 2): Android 16 bundles the alarm with another
+ * notification of the app that alerts (here the battery warning, F28) under a summary of its own
+ * and marks every bundled notification silent (`Notification.FLAG_SILENT`, 0x20000). By SystemUI's
+ * source a notification with that mark gets no full screen intent and no heads-up, and while
+ * Android's summary stands, a new notification of that section is bundled before SystemUI sees it.
+ * So the question is whether a later alarm still opens its screen over the dark lock screen: a
+ * second alarm after the camera came back, and the repeat of an acknowledged alarm (F26).
+ *
+ * The tests run on every image; on Android 13 to 15 nothing is bundled (the alarm is the app's only
+ * notification in no group), and the same must hold. They write the second alarm's flags, group
+ * key, the time to its screen and what `dumpsys notification` says of the app's notifications into
+ * the log. Every test leaves the screen on and unlocked.
+ */
+@RunWith(AndroidJUnit4::class)
+class AlarmBesideBundleE2eTest {
+
+    /** Outermost: a failed tear-down never hides the test's own failure in the report. */
+    @get:Rule(order = Int.MIN_VALUE)
+    val firstFailure = FirstFailureFirst()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private var relay: TcpRelay? = null
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private var fullScreenAllowedByTest = false
+    private var lockScreenOnByTest = false
+    private var callback: ActivityLifecycleCallback? = null
+
+    @Before
+    fun setUp() {
+        Phone.screenOnAndUnlocked()
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        Cleanup.clearStores(context)
+        SettingsStore(context).save(SHORT)
+        SetupMarker(context).finished = true
+        val camera = Uri.parse(cameraUrl)
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
+        notifications.cancelAll()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        MonitorMode.notice = ""
+        DiagnosticLog.clear()
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            // The lock screen the test switched on goes first, so that unlocking cannot wait on it.
+            if (lockScreenOnByTest) Phone.shell("locksettings set-disabled true")
+            Phone.screenOnAndUnlocked()
+        } finally {
+            Phone.shell("dumpsys battery reset")
+            callback?.let { cb -> instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(cb) } }
+            try {
+                Cleanup.stopMonitoring(context)
+            } finally {
+                try {
+                    relay?.close()
+                } finally {
+                    try {
+                        Phone.finishAll(AlarmActivity::class.java)
+                        scenario?.close()
+                        Phone.finishAll(MainActivity::class.java)
+                        if (fullScreenAllowedByTest) Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP default")
+                    } finally {
+                        Cleanup.clearStores(context)
+                        notifications.cancelAll()
+                        MonitorMode.notice = ""
+                    }
+                }
+            }
+        }
+        Cleanup.waitUntilServiceIsGone(context)
+    }
+
+    /**
+     * The first alarm beside the battery warning, acknowledged; Android 16 bundles them. The camera
+     * comes back, the phone goes dark and locked, the camera goes away again: the second alarm
+     * must open its screen over the lock screen by itself and sound.
+     */
+    @Test
+    fun aSecondAlarmOpensItsScreenWhileAndroidsBundleStands() {
+        firstAlarmBesideTheBatteryWarningAcknowledged()
+
+        relay().pass()
+        waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        record("camera back, before the second alarm")
+        darkAndLocked()
+        val created = watchCreation()
+
+        relay().cut()
+        waitUntil("the second alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+        expectTheScreenOverTheLock("the second alarm", created)
+    }
+
+    /**
+     * F26 with the shortest repeat (1 minute): the first alarm beside the battery warning,
+     * acknowledged; Android 16 bundles them. The camera stays away, the phone goes dark and locked:
+     * the repeat must open its screen over the lock screen by itself and sound.
+     */
+    @Test
+    fun theRepeatOpensItsScreenWhileAndroidsBundleStands() {
+        val acknowledgedAt = firstAlarmBesideTheBatteryWarningAcknowledged()
+        darkAndLocked()
+        val created = watchCreation()
+
+        val wait = REPEAT_MS - (SystemClock.elapsedRealtime() - acknowledgedAt) + REPEAT_MARGIN_MS
+        waitUntil("the repeat sounds", wait) { MonitorMode.alarmSounding }
+        expectTheScreenOverTheLock("the repeat", created)
+    }
+
+    /** Returns when the alarm was acknowledged (elapsed realtime). */
+    private fun firstAlarmBesideTheBatteryWarningAcknowledged(): Long {
+        allowFullScreen()
+        Phone.shell("dumpsys battery unplug")
+        Phone.shell("dumpsys battery set level $LOW_BATTERY")
+        startConnected()
+        waitUntil("the battery warning", BATTERY_MS) { "$LOW_BATTERY %" in MonitorMode.batteryText }
+        waitUntil("the battery warning is posted", UI_MS) { warning() != null }
+
+        relay().cut()
+        waitUntil("the first alarm sounds", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.alarmSounding }
+        waitUntil("the first alarm is posted", UI_MS) { alarm() != null }
+        record("first alarm, at once")
+        // Android 16 bundles them some seconds after the post (3 s by its source; within 5 s seen).
+        val bundled = waitFor(BUNDLE_MS) { androidsSummary() != null }
+        record("first alarm, after waiting up to $BUNDLE_MS ms for Android's bundle: bundled=$bundled")
+        if (Build.VERSION.SDK_INT < ANDROID_16) {
+            assertTrue("Android 13 to 15 bundle nothing:\n${AppGroups.shown(notifications)}", AppGroups.autoGrouped(notifications).isEmpty())
+        }
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        val acknowledgedAt = SystemClock.elapsedRealtime()
+        waitUntil("the first alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() && !MonitorMode.alarmSounding }
+        waitUntil("the first alarm notification goes", UI_MS) { alarm() == null }
+        SystemClock.sleep(SETTLE_MS)
+        record("first alarm acknowledged: Android's summary stands=${androidsSummary() != null}")
+        return acknowledgedAt
+    }
+
+    private fun expectTheScreenOverTheLock(which: String, created: AtomicReference<LocalTime?>) {
+        // At first sight, before anything else can change it.
+        val first = waitFor(UI_MS) { alarm() != null }
+        record("$which, at first sight (posted=$first)")
+        val opened = waitFor(UI_MS) { Phone.interactive() && Phone.resumed<AlarmActivity>() != null }
+        record("$which, after waiting for its screen (opened=$opened)")
+        assertTrue(
+            "$which opens its screen over the lock screen by itself while Android's bundle stood " +
+                "(API ${Build.VERSION.SDK_INT}):\n${AppGroups.shown(notifications)}\n${appRecords()}",
+            opened,
+        )
+        assertTrue("$which's screen stands over the lock screen", Phone.keyguardLocked())
+        val screenAt = checkNotNull(created.get()) { "the alarm screen was created" }
+        Log.i(TAG, "$which to its screen over the lock screen: ${msBetween(alarmLineTime(), screenAt)} ms")
+        waitUntil("$which sounds on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
+    }
+
+    private fun darkAndLocked() {
+        useLockScreen()
+        Phone.screenOff()
+        waitUntil("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
+        assertTrue("no alarm screen before the alarm", Phone.resumed<AlarmActivity>() == null)
+    }
+
+    /** Writes what the app's notifications look like, by the app's view and by `dumpsys notification`. */
+    private fun record(moment: String) {
+        Log.i(TAG, "$moment (API ${Build.VERSION.SDK_INT}):\n${AppGroups.shown(notifications)}")
+        Log.i(TAG, "$moment, dumpsys notification:\n${appRecords()}")
+    }
+
+    /**
+     * The lines of `dumpsys notification` about the app's notifications: Android's record of a
+     * summary carries the channel Android moved it to, which the posted notification does not say.
+     */
+    private fun appRecords(): String {
+        val out = StringBuilder()
+        var inApp = false
+        for (line in Phone.shell("dumpsys notification --noredact").lines()) {
+            if ("NotificationRecord(" in line) inApp = context.packageName in line
+            if (inApp && RECORD_FIELDS.any { it in line }) out.append(line.trim()).append('\n')
+        }
+        return out.toString().ifEmpty { "(no record of the app)" }
+    }
+
+    private fun alarm(): StatusBarNotification? = notifications.activeNotifications.firstOrNull { AppGroups.isTheAlarm(it) }
+
+    private fun warning(): StatusBarNotification? =
+        notifications.activeNotifications.firstOrNull { it.notification.channelId == NotificationChannels.WARNING }
+
+    private fun androidsSummary(): StatusBarNotification? =
+        notifications.activeNotifications.firstOrNull { it.notification.flags and FLAG_AUTOGROUP_SUMMARY != 0 }
+
+    private fun watchCreation(): AtomicReference<LocalTime?> {
+        val created = AtomicReference<LocalTime?>(null)
+        val cb = ActivityLifecycleCallback { activity, stage ->
+            if (activity is AlarmActivity && stage == Stage.PRE_ON_CREATE) created.compareAndSet(null, LocalTime.now())
+        }
+        instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(cb) }
+        callback = cb
+        return created
+    }
+
+    private fun alarmLineTime(): LocalTime {
+        val line = DiagnosticLog.text().lines().lastOrNull { "alarm, cause " in it }
+            ?: throw AssertionError("no alarm in the log:\n${DiagnosticLog.text()}")
+        return LocalTime.parse(line.substringBefore(' '), LOG_TIME)
+    }
+
+    private fun msBetween(from: LocalTime, to: LocalTime): Long {
+        val ms = Duration.between(from, to).toMillis()
+        return if (ms < -Duration.ofHours(12).toMillis()) ms + Duration.ofDays(1).toMillis() else ms
+    }
+
+    private fun relay(): TcpRelay = checkNotNull(relay)
+
+    private fun startConnected() {
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+        waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
+
+    private fun allowFullScreen() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()) return
+        Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP allow")
+        fullScreenAllowedByTest = true
+        waitUntil("the full screen intent is allowed", UI_MS) { notifications.canUseFullScreenIntent() }
+    }
+
+    private fun useLockScreen() {
+        if (lockScreenOnByTest || Phone.shell("locksettings get-disabled").trim() != "true") return
+        Phone.shell("locksettings set-disabled false")
+        lockScreenOnByTest = true
+    }
+
+    /** Whether [condition] became true within [timeoutMs]; no failure of its own. */
+    private fun waitFor(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return true
+            SystemClock.sleep(POLL_MS)
+        }
+        return condition()
+    }
+
+    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        if (waitFor(timeoutMs, condition)) return
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
+                "sounding ${MonitorMode.alarmSounding}, interactive ${Phone.interactive()}, locked ${Phone.keyguardLocked()}\n" +
+                AppGroups.shown(notifications) + "\n" +
+                DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n"),
+        )
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val RTSP_PORT = 554
+        const val ANDROID_16 = 36
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
+        const val TAG = "AlarmBesideBundleE2eTest"
+        val LOG_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+
+        /** Android's own, hidden: `Notification.FLAG_AUTOGROUP_SUMMARY`. */
+        const val FLAG_AUTOGROUP_SUMMARY = 0x400
+
+        /** What `dumpsys notification` says of a record that matters here. */
+        val RECORD_FIELDS = listOf("NotificationRecord(", "key=", "groupKey=", "flags=", "mId=", "channel", "importance=", "mSound")
+
+        /** T3: the shortest times the settings allow, and the shortest repeat (F26). */
+        val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5, alarmRepeatMinutes = 1)
+        const val DETECTION_MS = 3_000L
+        const val GRACE_MS = 10_000L
+        const val CONNECT_MS = 30_000L
+        const val RECONNECT_MS = 60_000L
+        const val SLOW_MARGIN_MS = 15_000L
+        const val REPEAT_MS = 60_000L
+        const val REPEAT_MARGIN_MS = 15_000L
+
+        /** F28: off the charger, below the default threshold of the battery warning. */
+        const val LOW_BATTERY = 12
+        const val BATTERY_MS = 45_000L
+
+        /** Android 16 bundles 3 s after the post by its source; seen within 5 s. */
+        const val BUNDLE_MS = 10_000L
+        const val SETTLE_MS = 2_000L
+        const val LOCK_MS = 5_000L
+        const val UI_MS = 15_000L
+        const val POLL_MS = 100L
+        const val LOG_LINES = 40
+    }
+}
