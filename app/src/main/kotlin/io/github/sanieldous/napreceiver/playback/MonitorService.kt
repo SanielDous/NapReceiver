@@ -1110,6 +1110,7 @@ class MonitorService : MediaSessionService() {
                 feed(WatchdogEvent.AudioDecoded)
             }
             tickBuffers = buffers
+            if (debuggable()) hangPlaybackThreadForTests()
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updatePicture()
@@ -1132,6 +1133,21 @@ class MonitorService : MediaSessionService() {
      * no data; the bytes received before the tracks were known count with the first tick after.
      */
     private var sessionReady = false
+
+    /** Debug builds: a message that holds the playback thread is under way ([playbackThreadHangsForTests]). */
+    @Volatile
+    private var playbackHangSent = false
+
+    /** Debug builds, issue #312: makes the playback thread stand still while the tests want it to. */
+    private fun hangPlaybackThreadForTests() {
+        if (!playbackThreadHangsForTests || playbackHangSent) return
+        playbackHangSent = true
+        DiagnosticLog.add(LOG_TAG, "the playback thread stands still for tests")
+        player.createMessage { _, _ ->
+            while (playbackThreadHangsForTests) SystemClock.sleep(HANG_POLL_MS)
+            playbackHangSent = false
+        }.send()
+    }
 
     /** F19: hands the data of the current session to the watchdog. */
     private fun countSessionData() {
@@ -4823,6 +4839,9 @@ class MonitorService : MediaSessionService() {
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private const val TICK_MS = 1_000L
 
+        /** Debug builds: how often a playback thread held for tests looks whether it may go on. */
+        private const val HANG_POLL_MS = 20L
+
         /** Issue #190: a picture that waits this long for the video size is said in the log. */
         private const val SIZE_WAIT_LOG_MS = 3_000L
         /**
@@ -4972,6 +4991,16 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var videoHoldsPlayerForTests = false
+
+        /**
+         * Issue #312: while true, the playback thread of the player stands still from the next tick
+         * on, as one that hangs in a decoder would: nothing is decoded or played, a stop waits, and
+         * the camera's packets still arrive on Media3's own reading thread. False lets it go on.
+         * Debug builds only: a release build never sends the message that waits.
+         */
+        @Volatile
+        @VisibleForTesting
+        var playbackThreadHangsForTests = false
 
         /**
          * F5a, issue #180: tests make every new video decoder fail at its setup, as a real one can
