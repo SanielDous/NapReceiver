@@ -44,8 +44,11 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
      */
     fun measureMs(): Long {
         if (positionReportedLate) {
-            return checkNotNull(measureTapMedianMs()) { "the level tap does not count the sound of this stream" }
-                .also { Log.i(TAG, "live lag $it ms from the level tap: this image reports its position late (issue #348)") }
+            val beforeTapMs = checkNotNull(measureTapMedianMs()) { "the level tap does not count the sound of this stream" }
+            val trackMs = trackBufferMs()
+            return (beforeTapMs + trackMs).also {
+                Log.i(TAG, "live lag $it ms: $beforeTapMs ms before the level tap and the audio track's buffer of $trackMs ms; this image reports its position late (issue #348)")
+            }
         }
         if (!fromPlayer) {
             return measureControllerMs().also { Log.i(TAG, "live lag $it ms from the controller's estimate: a release build has no probe of the player") }
@@ -53,17 +56,28 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         return measurePlayerMs()
     }
 
+    /**
+     * The size of the session's audio track buffer in ms, from its sink ([PlayerProbe], debug
+     * builds). It lies after the level tap, so on an image that reports its position late
+     * [measureMs] adds it to the sound before the tap: the track holds at most this much, so the
+     * sum never reads less than the player holds (review of #309: without it the controlling hold
+     * of [ShortHoldE2eTest] was 400 ms against a track of 4000 frames of the decoder's 8 kHz, about
+     * 500 ms, and did not run the output dry on API 33, big run 51656579230). Fails without a track.
+     */
+    fun trackBufferMs(): Long =
+        checkNotNull(PlayerProbe.trackBufferMs()) { "the session has no audio track to read the buffer of (a release build cannot read it)" }
+
     /** Whether [measureMs] reads the service player's own position: in debug builds, which have the probe. */
     val fromPlayer: Boolean get() = BuildConfig.DEBUG && !positionReportedLate
 
     /**
      * Issue #348: the instrumentation argument `positionReportedLate=true` names an image whose
      * sound output reports its position late while the sound is on time (e2e/README.md lists them
-     * and why). There [measureMs] reads the sound waiting before the level tap instead of the
-     * position. Off unless the argument says so.
+     * and why). There [measureMs] reads the sound waiting before the level tap and adds the audio
+     * track's buffer ([trackBufferMs]) instead of reading the position. Off unless the argument
+     * says so.
      */
-    private val positionReportedLate: Boolean =
-        InstrumentationRegistry.getArguments().getString(POSITION_REPORTED_LATE) == "true"
+    private val positionReportedLate: Boolean = reportedLate()
 
     /** The median of [READINGS] readings of [measureTapMs], or null where the tap does not count. */
     private fun measureTapMedianMs(): Long? {
@@ -109,7 +123,7 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
      * Review of #309: the same lag from the level tap instead of the position, logged only: the
      * time since the session's first sound packet less the sound of the session that passed the
      * tap, that is what waits before the output. It leaves out the audio track's buffer after the
-     * tap. Where it is much smaller than [measureMs], the output reports its position late or holds
+     * tap ([trackBufferMs]). Where it is much smaller than [measureMs], the output reports its position late or holds
      * sound after the decoder; which of the two oracles is right on the API 33 image is decided
      * with a measurement by ear. Null where the tap does not count.
      */
@@ -143,5 +157,8 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         private const val CONTROLLER_S = 10L
         private const val TAG = "LiveLag"
         private const val POSITION_REPORTED_LATE = "positionReportedLate"
+
+        /** Whether this run names its image as one that reports the position late (issue #348). */
+        fun reportedLate(): Boolean = InstrumentationRegistry.getArguments().getString(POSITION_REPORTED_LATE) == "true"
     }
 }

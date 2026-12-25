@@ -92,11 +92,14 @@ action's default options without `-noaudio` and `-no-window`.
   the argument, that test waits up to 10 s instead of 5 s for the returning picture, which
   follows the reported position (the largest lag measured at a return was 3.15 s, probe run
   51443274695, plus up to 2 s for the next key frame). With the argument, too, `LiveLag` reads
-  the sound that waits before the level tap instead of the position (#309: what the app catches
-  up, N3 "nur Ton, der vor der Ausgabe wartet"; it leaves out the audio track's buffer after the
-  tap, some 250 ms), so every assertion on the lag (`NotificationPictureE2eTest`'s start and "at
-  most 2 s after the picture's return", `ShortHoldE2eTest`'s held sound) applies there too; the
-  station lines log the player, the controller and the tap side by side. The owner decided so on
+  the sound that waits before the level tap (#309: what the app catches up, N3 "nur Ton, der vor
+  der Ausgabe wartet") and adds the size of the audio track's buffer after the tap, as the
+  session's sink reports it (debug builds; 4000 frames of 8 kHz, about 500 ms, on API 33 in big
+  run 51656579230), instead of reading the position. The track holds at most its size, so the
+  figure never reads less than the player holds, and every assertion on the lag
+  (`NotificationPictureE2eTest`'s start and "at most 2 s after the picture's return",
+  `ShortHoldE2eTest`'s held sound and its controlling hold) applies there too; the station lines
+  log the player, the controller and the tap side by side. The owner decided so on
   24.12.2026 (issue #348); the other images keep the bound by the position. Every other
   assertion stays. The big run's `suite.sh` passes the argument from `e2e/big-run/images.txt`
   (`position-late 33`) on the branch `ci/big-run`. This list is the one place for such images.

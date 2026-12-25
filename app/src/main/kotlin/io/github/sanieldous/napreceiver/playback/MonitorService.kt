@@ -3041,6 +3041,7 @@ class MonitorService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
         // The level meter taps the decoded audio on its way to the speaker (F30).
+        var audioSink: AudioSink? = null
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -3050,7 +3051,7 @@ class MonitorService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                     .build(),
-            )
+            ).also { audioSink = it }
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.
             override fun buildVideoRenderers(
@@ -3151,7 +3152,7 @@ class MonitorService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, false)
             .build()
         // Debug builds only: the probe of the player's own position (does nothing in release).
-        PlayerProbe.attach(player) { levelMeter.sessionSoundMs() }
+        PlayerProbe.attach(player, audioSink) { levelMeter.sessionSoundMs() }
         // F11a, detailed log: where the first frame of each new decoder or output went.
         player.addAnalyticsListener(
             object : AnalyticsListener {
