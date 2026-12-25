@@ -26,6 +26,7 @@ import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.Duration
@@ -49,6 +50,10 @@ import java.util.concurrent.atomic.AtomicReference
  */
 @RunWith(AndroidJUnit4::class)
 class AlarmBesideBundleE2eTest {
+
+    /** Outermost: a failed tear-down never hides the test's own failure in the report. */
+    @get:Rule(order = Int.MIN_VALUE)
+    val firstFailure = FirstFailureFirst()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
@@ -83,9 +88,10 @@ class AlarmBesideBundleE2eTest {
     @After
     fun tearDown() {
         try {
+            // The lock screen the test switched on goes first, so that unlocking cannot wait on it.
+            if (lockScreenOnByTest) Phone.shell("locksettings set-disabled true")
             Phone.screenOnAndUnlocked()
         } finally {
-            if (lockScreenOnByTest) Phone.shell("locksettings set-disabled true")
             Phone.shell("dumpsys battery reset")
             callback?.let { cb -> instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(cb) } }
             try {
