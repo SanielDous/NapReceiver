@@ -108,6 +108,7 @@ import io.github.sanieldous.napreceiver.core.stream.CameraTls
 import io.github.sanieldous.napreceiver.core.stream.CertificateFingerprint
 import io.github.sanieldous.napreceiver.core.stream.FailedAttempt
 import io.github.sanieldous.napreceiver.core.stream.FallbackStep
+import io.github.sanieldous.napreceiver.core.stream.LagControl
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.RenewalStep
@@ -115,6 +116,7 @@ import io.github.sanieldous.napreceiver.core.stream.RtpInfoEffect
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
+import io.github.sanieldous.napreceiver.core.stream.SoundLag
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.stream.TlsPeer
@@ -891,6 +893,131 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_TAG, "connection renewed: $sound, $end after ${clock() - since} ms")
     }
 
+    // --- N3, issue #301: sound that fell behind catches up, or the connection is renewed ---------
+
+    /** N3: how far the sound of the current session is behind; a new one with every session ([connect]). */
+    private var soundLag = SoundLag()
+
+    /** N3: catching up, reconnecting for lag and its bound, and the notice; for the whole run. */
+    private var lagControl = LagControl()
+
+    /** N3: the speed the player was last set to. */
+    private var playbackSpeed = LagControl.NORMAL_SPEED
+
+    /**
+     * N3, decision of the owner of 24.12.2026 (issue #348): the short form of the delay notice in
+     * the line below the state of the ongoing notification and the media card, empty without it.
+     * Said quietly: that notification's channel makes no sound and it alerts only once.
+     */
+    private var delayShort = ""
+
+    /** N3: the session whose measure was written to the log once ([logSessionLag]). */
+    private var lagLoggedSession = -1
+
+    /**
+     * N3, decision of 23.12.2026 (issue #301): once a tick, after the watchdog. While the stream is
+     * connected and the player plays, the lag is measured ([SoundLag]); sound the player holds is
+     * caught up by playing 10 % faster, pitch kept; a lag that stays is left behind by a new
+     * connection, made as a renewal (F5b): no outage, it is shown as the connection it renews, and
+     * an outage that began unseen before it keeps its beginning, so it never raises or delays an
+     * alarm. Never during an alarm, its sound or the test alarm, never while a change, a renewal,
+     * a reconnect or a move is under way. A link that stays too slow is reconnected at most
+     * [LagControl.MAX_RECONNECTS] times in 30 min; then the home screen says the sound is delayed.
+     */
+    private fun controlLag() {
+        val now = clock()
+        val snapshot = watchdog.snapshot
+        val standing = monitoring && snapshot.state == WatchdogState.CONNECTED && sessionAlive &&
+            renewingSinceMs == null && switchingToForeground == null
+        val tapSoundMs = levelMeter.sessionSoundMs().takeIf { levelMeter.session == sessionId }
+        val measure = if (standing && player.isPlaying) {
+            soundLag.measure(now, player.currentPosition, player.totalBufferedDuration, tapSoundMs)
+        } else {
+            null
+        }
+        val mayReconnect = standing && !snapshot.alarmSounding && !MonitorMode.alarm && !MonitorMode.alarmSounding &&
+            !testAlarm && !reconnectPending && pendingMove == null
+        // Review of #309: as F5b's renewal, a reconnect for lag waits for a tick at which data and
+        // packets of the sound arrived. Packets, not decoded sound: the player plays what it holds
+        // while nothing arrives. The new session must bring its sound within the detection time, so
+        // it does not replace one that stalls for a moment, nor one of a camera that sends no sound
+        // in silence (F19a), where it would end as an outage and alarm.
+        val soundPacketAt = soundLag.lastSoundPacketAtMs()
+        val flowing = now - lastSessionDataAtMs < TICK_MS && soundPacketAt != null && now - soundPacketAt < TICK_MS
+        if (measure != null) logSessionLag(measure)
+        val step = lagControl.update(now, measure, standing, mayReconnect, flowing)
+        // A new connection starts at normal speed by itself (connect).
+        if (step.speed != playbackSpeed && !step.reconnect) {
+            playbackSpeed = step.speed
+            player.setPlaybackSpeed(step.speed)
+            DiagnosticLog.add(
+                LOG_TAG,
+                when {
+                    step.speed > LagControl.NORMAL_SPEED -> "the sound is behind (${lagText(measure)}), catching up at ${step.speed}x"
+                    standing -> "sound caught up (${lagText(measure)}), normal speed"
+                    else -> "normal speed again, the connection does not stand"
+                },
+            )
+        }
+        val delayed = step.delayed && standing
+        val text = if (delayed) getString(R.string.home_sound_delayed) else ""
+        if (text != MonitorMode.delayText) {
+            MonitorMode.delayText = text
+            delayShort = if (delayed) getString(R.string.notification_sound_delayed) else ""
+            DiagnosticLog.add(
+                LOG_TAG,
+                if (delayed) "sound delayed (${lagText(measure)}), no reconnect left for it in 30 min" else "sound delay hint ended",
+            )
+            // The notification is rewritten only when something in it changes (the level only when
+            // its bar does), so the delay is written into it here.
+            if (monitoring) showState(watchdog.snapshot)
+        }
+        if (!step.reconnect) return
+        DiagnosticLog.add(
+            LOG_TAG,
+            "the sound is behind (${lagText(measure)}); reconnecting to the live stream, " +
+                "${lagControl.reconnectsLeft} more for this in 30 min",
+        )
+        // As a renewal (F5b): a change of mode to the same stream, no outage.
+        renewingSinceMs = clock()
+        feed(WatchdogEvent.RenewalStarted)
+        renewalSessionId = sessionId + 1
+        connect()
+    }
+
+    private fun lagText(measure: SoundLag.Measure?): String =
+        measure?.let { "${it.totalMs} ms: ${it.heldMs} ms held by the player, ${it.networkMs} ms by the network" } ?: "not measured"
+
+    /**
+     * N3, review of #309: once a session, [SoundLag.ANCHOR_MS] after its first measure, the lag by
+     * the player's position beside the sound that waits before the output (the level tap). Where
+     * the first is much larger, the output holds or reports sound after the decoder, which playing
+     * faster cannot win back (an output whose timestamp lags, or a queue in it).
+     */
+    private fun logSessionLag(measure: SoundLag.Measure) {
+        if (lagLoggedSession == sessionId || measure.ageMs < SoundLag.ANCHOR_MS) return
+        lagLoggedSession = sessionId
+        val tap = measure.byTapMs
+        DiagnosticLog.add(
+            LOG_TAG,
+            "sound lag of the session: ${measure.byPositionMs} ms by the player's position, " +
+                (if (tap != null) "$tap ms waiting before the output (level tap), so ${measure.byPositionMs - tap} ms after it, " else "not counted at the level tap, ") +
+                "${measure.networkMs} ms in the network",
+        )
+    }
+
+    /**
+     * N3, review of #309: the player began to wait while it caught up. If the data kept coming,
+     * its queue ran dry and what the position counted as held was not ([SoundLag.playerRanDry]);
+     * the measure then counts only what comes on top, and catching up ends at the next tick.
+     */
+    private fun waitedWhileCatchingUp() {
+        if (!monitoring || playbackSpeed <= LagControl.NORMAL_SPEED) return
+        if (soundLag.playerRanDry(SystemClock.elapsedRealtime())) {
+            DiagnosticLog.add(LOG_TAG, "catching up ran the player dry while the data kept coming: the lag by its position was not real, it is not counted for this session")
+        }
+    }
+
     /**
      * F5b: the camera's answer to PLAY announced an `rtptime` for [channel] other than the
      * timestamp of its first packet. Media3's readers of sound may count from the announced value,
@@ -991,6 +1118,7 @@ class MonitorService : MediaSessionService() {
             checkBattery()
             reconnectIfStuck()
             renewIfDue()
+            controlLag()
             writeHeartbeat()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -2385,6 +2513,7 @@ class MonitorService : MediaSessionService() {
                 picture = if (shownPicture != null) pictureTime else "",
                 stream = streamShort,
                 connected = snapshot.state == WatchdogState.CONNECTED,
+                delay = delayShort,
                 notes = notes.map {
                     getString(
                         when (it) {
@@ -2913,6 +3042,7 @@ class MonitorService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
         // The level meter taps the decoded audio on its way to the speaker (F30).
+        var audioSink: AudioSink? = null
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -2922,7 +3052,7 @@ class MonitorService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                     .build(),
-            )
+            ).also { audioSink = it }
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.
             override fun buildVideoRenderers(
@@ -3022,6 +3152,8 @@ class MonitorService : MediaSessionService() {
             // F33: other apps must never stop the monitor, so no automatic audio focus handling.
             .setAudioAttributes(audioAttributes, false)
             .build()
+        // Debug builds only: the probe of the player's own position (does nothing in release).
+        PlayerProbe.attach(player, audioSink) { levelMeter.sessionSoundMs() }
         // F11a, detailed log: where the first frame of each new decoder or output went.
         player.addAnalyticsListener(
             object : AnalyticsListener {
@@ -3153,6 +3285,7 @@ class MonitorService : MediaSessionService() {
                     if (rebuffer) {
                         rebuffers++
                         rebuffersTotal++
+                        waitedWhileCatchingUp()
                     }
                     val routine = rebuffer || (playbackState == Player.STATE_READY && everReady)
                     if (playbackState == Player.STATE_READY) {
@@ -3824,6 +3957,10 @@ class MonitorService : MediaSessionService() {
         streamShort = ""
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
+        // N3, issue #301: the bound of reconnects for lag and its notice belong to the run.
+        lagControl = LagControl()
+        MonitorMode.delayText = ""
+        delayShort = ""
         startedAtMs = SystemClock.elapsedRealtime()
         firstSoundTickAtMs = 0
         // The home screen shows the battery from the start on (issue #114), from this reading.
@@ -3979,6 +4116,8 @@ class MonitorService : MediaSessionService() {
         streamShort = ""
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
+        MonitorMode.delayText = ""
+        delayShort = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
         MonitorMode.alarmSilencedByDnd = false
@@ -4184,6 +4323,8 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
+        // N3, issue #301: the lag of the new session is its own, measured from its own packets.
+        val lag = SoundLag().also { soundLag = it }
         // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
         // refused to tell about home networks before, it is asked again now.
         followHomeNetworks()
@@ -4208,6 +4349,8 @@ class MonitorService : MediaSessionService() {
                         DiagnosticLog.add(LOG_TAG, "RTP-Info could not be read on this connection, nothing compared: ${e.javaClass.simpleName}")
                     }
                 },
+                // N3, issue #301: on the thread that reads the connection, as each packet arrives.
+                onAudioPacket = { timestamp, clockHz -> lag.audioPacket(SystemClock.elapsedRealtime(), timestamp, clockHz) },
                 // F4b: an rtsps:// stream is encrypted over the socket of the way (N4a), with the
                 // remembered certificate or one Android trusts for the host.
                 tls = currentTlsPin?.let { pin ->
@@ -4271,6 +4414,11 @@ class MonitorService : MediaSessionService() {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, activeAudioOnly)
             .build()
+        // N3: a new session starts at the live edge, at normal speed.
+        if (playbackSpeed != LagControl.NORMAL_SPEED) {
+            playbackSpeed = LagControl.NORMAL_SPEED
+            player.setPlaybackSpeed(LagControl.NORMAL_SPEED)
+        }
         player.setMediaItem(item, true)
         player.prepare()
         player.playWhenReady = true
@@ -4337,6 +4485,7 @@ class MonitorService : MediaSessionService() {
         RtspOrigins.listener = null
         session?.release()
         session = null
+        PlayerProbe.attach(null)
         player.release()
         // F11a: the player handed the release of its decoder to the decoders' worker, and may not
         // have waited for it (issue #217); the picture surface closes behind it there.
