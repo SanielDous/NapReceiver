@@ -1528,14 +1528,19 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
 private fun DeviceNoteHints(ui: MonitorUi, onOpenDoNotDisturb: () -> Unit) {
     if (!ui.running) return
     if (ui.alarmSilencedByDnd) {
-        Text(
-            stringResource(R.string.home_dnd_hint),
-            color = NapTheme.extended.warning,
-            // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
-            modifier = Modifier
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .testTag("home_dnd_hint"),
-        )
+        // F23, F27 (owner decision of 24.12.2026 on PR #344): while an alarm sounds, the card says
+        // already that the mode silences it (AlarmToneMissingNote); the note, which speaks of an
+        // outage still to come, is left out, and only its way out stays, as on the alarm screen.
+        if (!ui.alarmSounding) {
+            Text(
+                stringResource(R.string.home_dnd_hint),
+                color = NapTheme.extended.warning,
+                // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("home_dnd_hint"),
+            )
+        }
         OutlinedButton(
             onClick = onOpenDoNotDisturb,
             modifier = Modifier
