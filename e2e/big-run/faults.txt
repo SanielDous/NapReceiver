@@ -3,7 +3,9 @@
 # app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt and exist only in debug builds.
 #
 # fault              where it runs        tests that must fail (Class.method or Class.*), at least these,
-#                                         then " | " and a text each of them must fail with
+#                                         then " | " and a text each of them must fail with, or one
+#                                         " | " text per test in their order; a text is a regular
+#                                         expression (verdict.py, read_faults)
 #                    suite: the shards of the whole suite on API 36, once
 #                    soak: the soak of block 2, 10 minutes
 #                    lifecycle: the steps of block 3
@@ -16,9 +18,12 @@
 # The text is looked for in the first lines of the failure (junit-summary.py keeps only those), so
 # it must stand in the assertion's message, not in the diagnostic log appended to it. no-grace-period:
 # the short hang became an alarm, so the outage never ended as INTERRUPTED -> CONNECTED.
+# no-reconnect and no-audio-watchdog name the wait that timed out, not only the state: "State ALARM"
+# stands in every wait that times out during an alarm, "State CONNECTED" also in "the test tone
+# arrives" (review of #275, round 4, S6; texts of run 51656579230).
 alarm-silent         suite                OutageE2eTest.aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt AlarmRepeatE2eTest.anAcknowledgedAlarmSoundsAgainWhileTheCameraStaysAway AlarmPlayerTest.aPlayingToneIsLeftAloneOverSeveralChecks | alarm sound
-no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | State ALARM
-no-audio-watchdog    suite                CameraSoundE2eTest.aCameraWhoseSoundDiesWhileThePictureGoesOnRaisesTheAlarm | State CONNECTED
+no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | waiting until the camera is back without a tap\. State ALARM | waiting until back to connected after .*\. State ALARM
+no-audio-watchdog    suite                CameraSoundE2eTest.aCameraWhoseSoundDiesWhileThePictureGoesOnRaisesTheAlarm | waiting until the outage is seen\. State CONNECTED
 no-wake-lock         suite,soak           SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | monitoring runs without its wake lock
 no-grace-period      suite                OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm | its end is logged
 not-sticky           lifecycle            Lifecycle.kill | did not start the app's service again

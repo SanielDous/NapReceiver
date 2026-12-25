@@ -86,6 +86,33 @@ def allowed_skips(path=HERE / "allowed-skips.txt"):
 # The beginning of a reason in allowed-skips.txt for a test that may skip in some runs and run in others.
 AT_TIMES = "at times:"
 
+# The ear probe (EarDelayProbeTest early in shard 1, EarDelayProbeLastTest late): a probe that
+# measured passed; a skip (the image's audio driver failed, "at times:") measured nothing. Review
+# of #275, round 4, S1: say per job how many probes measured, and over the whole run each Android
+# version that ran the probe needs at least one measured early and one measured late probe.
+EAR_PROBES = (("early", "EarDelayProbeTest."), ("late", "EarDelayProbeLastTest."))
+
+
+def ear_counts(tests):
+    """{"early": [measured, probes], "late": [...]} of a job's tests; empty without probes."""
+    counts = {}
+    for name, test in tests.items():
+        for kind, prefix in EAR_PROBES:
+            if name.startswith(prefix):
+                outcomes = [o for o in test["outcomes"] if o != "missing"]
+                count = counts.setdefault(kind, [0, 0])
+                count[0] += outcomes.count("passed")
+                count[1] += len(outcomes)
+    return counts
+
+
+def ear_line(counts):
+    measured = sum(c[0] for c in counts.values())
+    probes = sum(c[1] for c in counts.values())
+    parts = ", ".join(f"{kind} {counts[kind][0]} of {counts[kind][1]}" for kind, _ in EAR_PROBES if kind in counts)
+    text = f"ear probe measured in {measured} of {probes} probes ({parts})"
+    return f"**{text}**" if measured == 0 else text
+
 
 def matches(entry, scope, test):
     return fnmatch.fnmatchcase(scope, entry["scope"]) and fnmatch.fnmatchcase(test, entry["test"])
@@ -385,6 +412,7 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
             report["tap_repeats"].append(f"run {k}: `{tag}` tapped again {count} time(s)")
     red = any(report[key] for key in ("failed", "flaky", "skipped", "incomplete", "problems"))
     red = red or (TAP_REPEATS_FAIL and bool(report["tap_repeats"]))
+    report["ear"] = ear_counts(report["tests"])
     report["verdict"] = ENVIRONMENT_FAILURE if environment_failure else ("red" if red else "green")
     return report
 
@@ -397,6 +425,8 @@ def job_markdown(meta, report):
                  f"known failures {counts['known']}.")
     lines.append("")
     lines += [f"- Problem: {problem}" for problem in report["problems"]]
+    if report.get("ear"):
+        lines.append(f"- The {ear_line(report['ear'])}".replace("The **ear", "**The ear"))
     if report.get("reboots"):
         lines.append(f"- Booted again before the tests (no Wi-Fi path to the host, a precondition): "
                      f"{report['reboots']} time(s): " + "; ".join(report.get("boots", [])))
@@ -471,14 +501,20 @@ def image_limits(jobs, allowed, lines):
 
 
 def caught_by(pattern, text, names, tests):
-    """Whether a test of `names` that matches `pattern` failed with `text` in its message (any text
-    when it is empty)."""
+    """Whether a test of `names` that matches `pattern` failed with a message that the regular
+    expression `text` finds (any message when it is empty)."""
     for name in names:
         if fnmatch.fnmatchcase(name, pattern):
             message = "\n".join(tests.get(name, {}).get("message", []))
-            if not text or text in message:
+            if not text or re.search(text, message):
                 return True
     return False
+
+
+def text_for(text, expected, index):
+    """The expected text of the index-th expected test: one text for all, or one per test."""
+    texts = text if isinstance(text, list) else [text]
+    return texts[index] if len(texts) == len(expected) else texts[0]
 
 
 def counter_proof(jobs, fault_list, narrowed=False):
@@ -510,12 +546,13 @@ def counter_proof(jobs, fault_list, narrowed=False):
         problems = [f"(problem) {problem}" for job in own for problem in job["report"]["problems"]]
         ran = {name for job in own for name in job["report"]["tests"]}
         missing = []
-        for pattern in expected:
+        for index, pattern in enumerate(expected):
+            wanted = text_for(text, expected, index)
             if not any(fnmatch.fnmatchcase(name, pattern) for name in ran):
                 if not narrowed:
                     missing.append(f"{pattern} (no result)")
-            elif not caught_by(pattern, text, real, tests):
-                missing.append(pattern if not text else f"{pattern} (not failed with \"{text}\")")
+            elif not caught_by(pattern, wanted, real, tests):
+                missing.append(pattern if not wanted else f"{pattern} (not failed with \"{wanted}\")")
         if problems:
             verdict = "INCOMPLETE"
         elif not real:
@@ -590,6 +627,32 @@ def command_report(arguments):
             red = True
     lines.append("")
 
+    # The ear probe: per job how many probes measured, and per Android version at least one
+    # measured early and one measured late probe over the whole run, or the run is red.
+    for job in normal:
+        job["report"].setdefault("ear", ear_counts(job["report"]["tests"]))
+    probed = [job for job in sorted(normal, key=lambda j: j["meta"]["name"]) if job["report"]["ear"]]
+    if probed:
+        lines += ["### Ear probe", "",
+                  "The real delay from the camera to the emulator's speaker, heard by the host (N3, bound 2 s). A probe "
+                  "skipped because the image's audio driver failed measured nothing.", "",
+                  "| Job | Measured |", "|---|---|"]
+        per_api = {}
+        for job in probed:
+            lines.append(f"| {job['meta']['name']} | {ear_line(job['report']['ear'])} |")
+            api = job["meta"]["scope"].split("@", 1)[-1]
+            for kind, count in job["report"]["ear"].items():
+                per_api.setdefault(api, {}).setdefault(kind, 0)
+                per_api[api][kind] += count[0]
+        lines.append("")
+        for api, kinds in sorted(per_api.items()):
+            short = [kind for kind, _ in EAR_PROBES if not kinds.get(kind)]
+            if short:
+                lines.append(f"- **Nothing measured on API {api}**: no {' and no '.join(short)} ear probe measured in "
+                             "this run, so the delay to the speaker is unknown there.")
+                red = True
+        lines.append("")
+
     # The environment: boots without a Wi-Fi path to the host (booted again before the tests, per
     # Android version), runs without it, and the failures named after it (reported; red above).
     reboots = {}
@@ -651,7 +714,8 @@ def command_report(arguments):
                 verdict = "caught"
             expected = ", ".join(f"`{e}`" for e in row["expected"])
             if row.get("text"):
-                expected += f" with \"{row['text']}\""
+                texts = row["text"] if isinstance(row["text"], list) else [row["text"]]
+                expected += " with " + " / ".join(f"\"{t}\"" for t in texts)
             missing = ", ".join(f"`{m}`" for m in row["missing"]) or "–"
             lines.append(f"| {row['fault']} | {verdict} | {caught} | {expected} | {missing} |")
             red = red or row["verdict"] != "caught"
@@ -669,13 +733,18 @@ def command_report(arguments):
 
 
 def read_faults(path=HERE / "faults.txt"):
-    """{fault: (targets, expected tests, expected text)}; the text follows a " | " and may be empty."""
+    """{fault: (targets, expected tests, expected text)}. The text follows a " | " and may be empty;
+    several texts, each after its own " | ", go to the expected tests in their order. A text is a
+    regular expression."""
     result = {}
     for fields in read_list(path, 2):
         name, rest = fields
-        rest, _, text = rest.partition(" | ")
+        rest, *texts = rest.split(" | ")
         targets, *expected = rest.split()
-        result[name] = (targets.split(","), expected, text.strip())
+        texts = [text.strip() for text in texts]
+        if len(texts) > 1 and len(texts) != len(expected):
+            raise ValueError(f"faults.txt, {name}: {len(texts)} texts for {len(expected)} tests")
+        result[name] = (targets.split(","), expected, texts if len(texts) > 1 else (texts[0] if texts else ""))
     return result
 
 

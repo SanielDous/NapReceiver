@@ -167,12 +167,18 @@ a socket bound to it, as the app's is: `ip route get 10.0.2.2 mark <explicit bit
 Wi-Fi>`, after up to a minute for the Wi-Fi's address and network and 30 s to settle. In the bad
 boots the Wi-Fi network's own table holds IPv6 routes only, and the lookup ends in "unreachable"
 (big run 51656579230). A ping bound to wlan0 is not the same question: it got replies in that very
-boot, so it is logged beside the result only. If it does not, the emulator is booted again, cold, at most twice more. Every boot and its
+boot, so it is logged beside the result only. If the lookup fails, the emulator is booted again, cold, at most twice more. Every boot and its
 check goes to `boots.txt`, the job's summary and the run's report (re-boots per Android version).
 If the third boot has no path either, no test runs and the job ends as **environment failure**, a
-red of its own, never green and never skipped quietly. Only a lookup that ends in
-"unreachable" counts as no path; a lookup that cannot run or gives nothing to judge is written
-down as "unknown" and boots nothing again.
+red of its own, never green and never skipped quietly. A boot counts as without the path when
+wlan0 got no IPv4 address within a minute or the lookup ends in "unreachable" or "prohibit"; a
+lookup that cannot run (no Wi-Fi network in `dumpsys connectivity`) or gives nothing to judge is
+written down as "unknown" and boots nothing again.
+
+The re-boot is the owner's choice in issue #361. `REBOOT_ON_NO_ROUTE` in the env of the matrix job
+of `big-run.yml` (default `true`) switches it: with `false` there is one boot, and a boot without
+the path is an environment failure at once. It is an env and not an input because
+`workflow_dispatch` takes at most ten inputs.
 
 This is a precondition of the device, not a retry of a test: it is taken before the first test,
 on a fresh emulator, and no test has run or is run again. A boot without the path cannot show
@@ -212,6 +218,18 @@ A skip that only one image forces is allowed with a reason that begins with `ima
 `allowed-skips.txt`. Such a test must still pass in another job of the same run; if it passed in
 none, the run is red ("Skipped everywhere"), so that an allowed skip never hides a test for good.
 
+The ear probe (`EarDelayProbeTest`, `EarDelayProbeLastTest`, shard 1 of the versions block) may skip
+"at times" on the API 35 and 36 images, when their audio driver fails; a skipped probe measured
+nothing. Each job says "ear probe measured in k of n probes" (bold at none), the run report lists
+it per job under "Ear probe", and each Android version that ran the probe needs at least one
+measured early and one measured late probe over the whole run, or the run is red ("Nothing
+measured on API x"). Before it measures, the probe waits until the speaker plays the test's own
+tone steadily and starts the app while that tone holds the output open, as block 7 does.
+
+The counter-proof's expected texts in `faults.txt` are regular expressions, one for all expected
+tests or one per test in their order; each names the wait that timed out, not only the state
+("State ALARM" stands in every wait that times out during an alarm).
+
 Some images decode an H.265 picture and some do not (the decoder of the API 33, 35 and 36 images
 fails at its set-up, #180; the API 37.2 image decodes it). `StreamFormatsE2eTest` finds out at test
 time and logs `H.265 picture branch: decodes|rests (<format>)`; the summary shows it per job under
@@ -228,7 +246,15 @@ Each job keeps the artifact `big-run-<n>-<block>-<api>[-shard-<s>][-<fault>]` fo
   process; the soak's samples (`soak-samples.csv`, `soak-events.txt`);
 - `rep-<k>/recordings/`: the screen in pieces of three minutes, only for a run with a failure
   (`suite.sh` records all the time and keeps the last eight pieces on the device);
-- `rep-<k>/connectivity.txt`: the networks of the device before the run (`dumpsys connectivity`);
+- `rep-<k>/connectivity.txt`, `rep-<k>/connectivity-after.txt`: the networks of the device before
+  and after the run (`dumpsys connectivity`, `ip addr`, `ip rule`, `ip route show table all`);
+- `rep-<k>/wifi-path.txt`, `rep-<k>/wifi-path-after.txt`: the Wi-Fi network's route to the host
+  before and after the run (`emulator.sh wifi-path`, "ok", "failed" or "unknown", with the ping
+  beside it);
+- `boots.txt`: each boot of the job with its check of the route; `environment-failure`, only when
+  the last boot had no route either and no test ran;
+- `ear/` (versions block, shard 1): the host ear's stretches around each ear probe
+  (`tonestop-<n>.wav`), its marks (`marks.txt`) and its log (`host-ear.log`);
 - `camera.log`, `emulator.log`, `device.txt` (emulator version, navigation and build fingerprint).
 
 ## Pinned emulator
