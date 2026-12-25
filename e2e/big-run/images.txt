@@ -17,8 +17,8 @@ image       37.2   8         x86_64-37.2_r08.zip                 3bb0633af633263
 # in run 51579623294, e2e/README.md, "Images that report their play position late"). On
 # them suite.sh passes the instrumentation argument positionReportedLate=true; the tests that
 # measure the sound's lag through LiveLag (#309) then take the sound still waiting before the level
-# tap instead of the player's position, and NotificationPictureE2eTest gives the picture's return
-# a longer wait.
+# tap plus the size of the audio track's buffer instead of the player's position, and
+# NotificationPictureE2eTest gives the picture's return a longer wait.
 # A line stands for the image pinned above for that API; a new image is measured again before its
 # line stays.
 #
