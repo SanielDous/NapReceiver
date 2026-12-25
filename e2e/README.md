@@ -141,6 +141,35 @@ action's default options without `-noaudio` and `-no-window`.
   an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
   packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
 
+## The alarm screen over the lock screen
+
+`AlarmScreenE2eTest` lets Android open the alarm screen over the dark, locked phone and
+acknowledges it there. `AlarmScreenCloseE2eTest` (issue #350, shard 6) does the same six times in a
+row and ends each alarm in one of three ways: before the screen is even created (four tries; the
+first is the first alarm screen of the test, the others come with a warm process), with the
+notification's acknowledge 500 ms after the screen resumed, and by opening the way to the camera as
+the screen resumes; the alarm falls silent some seconds later, when the camera is back. For the early tries the test clears `MonitorMode.alarmSounding` in the callback
+before `onCreate` and sends the acknowledge: the service's command alone reaches the main thread
+behind the launch and may come after the first frame, and then the try would not test the case.
+That the service took the acknowledge is read from its log line "alarm acknowledged".
+
+Each try records the first draw of the screen's window (an `OnDrawListener`: the start of the first
+draw pass on the main thread, not the frame the system counts as shown), whether the alarm
+was silent and the screen already finishing then, and when the screen paused and was destroyed;
+"finishing seen" is read every 5 ms on the busy main thread and comes a little late. A try fails
+when the screen was finished before its first draw, when an early try's alarm still sounded at the
+first draw (the case was not tested), or when the screen is not gone 4 s after the silence without
+unlocking. The logcat lines (tag `AlarmScreenCloseE2eTest`) list every try.
+
+Why: in run 51588141339 a test's own `finish()` about 50 ms after the resume, before the first
+frame, stayed without effect until the phone was unlocked. Why it hung is not known, and that is
+the only sample. The app finishes the screen only in its loop, whose first check comes with the
+first composition. In run 51621972965 that earliest close came 36 to 100 ms after the first draw
+began (360 ms in the cold first try), within some tens of ms of the system's `Displayed`, once
+before `Displayed` was logged at all, and before or while the lock screen moved aside; the screen
+closed in four of four tries. So "after `Displayed`" is not the boundary: the stale screen of
+51588141339 needed a finish earlier than anything the app did.
+
 ## Screens: sizes, fonts, languages
 
 `ScreenMatrixTest` (issue #264) shows every screen of the app with made-up states (no camera, no
