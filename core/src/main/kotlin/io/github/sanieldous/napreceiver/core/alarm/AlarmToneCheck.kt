@@ -28,6 +28,14 @@ public class AlarmToneCheck {
     public var missing: Boolean = false
         private set
 
+    /**
+     * A check has seen the tone play since the alarm began. Starting a tone does not count: only a
+     * check knows whether it plays. Tells a test alarm whose tone never played from one whose tone
+     * stopped (O12).
+     */
+    public var playedOnce: Boolean = false
+        private set
+
     private var attempts = 0
     private var lastAttemptMs = 0L
     private var checks = 0
@@ -42,6 +50,7 @@ public class AlarmToneCheck {
         checks = 0
         lastAttemptMs = nowMs
         missing = !playing
+        playedOnce = false
         val log = when {
             playing -> null
             volumeZero -> "alarm sound did not start: the alarm volume is 0, vibrating; trying again in ${CONFIRM_MS / 1000} s"
@@ -58,6 +67,7 @@ public class AlarmToneCheck {
     public fun checked(playing: Boolean, nowMs: Long, newChance: Boolean = false, volumeZero: Boolean = false): Verdict {
         checks++
         if (playing) {
+            playedOnce = true
             val log = if (missing) "alarm sound plays again (after $attempts new start${if (attempts == 1) "" else "s"})" else null
             missing = false
             attempts = 0

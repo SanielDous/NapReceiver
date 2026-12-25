@@ -14,6 +14,7 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 /**
@@ -160,6 +161,18 @@ class TcpRelay(
         }
 
     /**
+     * Review of #309: the sound is the payload type that the camera's session description names
+     * for its `m=audio`, also a dynamic one (L16 at 8 kHz, Opus), instead of the static one alone.
+     * Set before the connection. Needs [filtering].
+     */
+    @Volatile
+    var soundByDescription: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot tell the sound" }
+            field = value
+        }
+
+    /**
      * How long after it was opened a connection drops its video: a camera whose first key frame
      * comes late, while its sound flows from the start (issue #179). A connection takes the value
      * it finds when it opens. Needs [filtering].
@@ -170,6 +183,30 @@ class TcpRelay(
             check(filtering) { "a relay without filtering cannot hold back the video" }
             field = value
         }
+
+    /**
+     * How long after it was opened a connection drops the key frames of its video (H.264 IDR, with
+     * the parameter sets) and passes the frames between them: a camera whose first key frame comes
+     * late, while its picture's packets flow from the start with its sound. Media3 counts the
+     * picture's time from its first packet, so, unlike with [videoDelayMs], the picture's times
+     * agree with the sound's when it joins (issue #280); it drops the frames before the first key
+     * frame itself. A connection takes the value it finds when it opens. Needs [filtering].
+     */
+    @Volatile
+    var keyFrameDelayMs: Long = 0
+        set(value) {
+            check(filtering) { "a relay without filtering cannot hold back key frames" }
+            field = value
+        }
+
+    /**
+     * With [filtering]: when the latest connection passed its first RTP packet of sound to the app,
+     * in [SystemClock.elapsedRealtime]; 0 before. The beginning of the sound's time in the player,
+     * so that a test can tell how far behind the camera the sound plays (N3).
+     */
+    @Volatile
+    var firstSoundAtMs: Long = 0
+        private set
 
     /**
      * Passes only the key frames of the video (H.264 IDR, with the parameter sets) and drops the
@@ -194,6 +231,21 @@ class TcpRelay(
             check(filtering) { "a relay without filtering cannot end its connections" }
             field = value
         }
+
+    /**
+     * Issue #301: the most bytes a second the relay passes from the camera to the app, 0 for no
+     * limit: a link that carries less than the camera sends. What it cannot pass waits in the
+     * camera's queue, as the relay then reads no more than it passes. Needs [filtering].
+     */
+    @Volatile
+    var cameraBytesPerSecond: Long = 0
+        set(value) {
+            check(filtering) { "a relay without filtering cannot limit its rate" }
+            field = value
+        }
+
+    /** Issue #301: the bytes passed from the camera to the app with [filtering], over all connections. */
+    val bytesToApp = AtomicLong()
 
     /** The connections the relay ended because their [mediaLifetimeMs] was over. */
     val endedConnections = AtomicInteger()
@@ -505,6 +557,11 @@ class TcpRelay(
         val lifetimeMs = mediaLifetimeMs
         val fallBackAfterMs = videoTimesFallBackAfterMs
         val videoLateMs = videoDelayMs
+        val keyFramesLateMs = keyFrameDelayMs
+        var keyFramesHeld = keyFramesLateMs > 0
+        // The RTP timestamp of the video packet before, to see where a picture (access unit) begins.
+        var heldVideoTimestamp = -1L
+        var soundPassed = false
         // The video's first timestamp and the one of its last packet, and what is taken off once its times fell back.
         var videoFirstTimestamp = -1L
         var videoLastTimestamp = -1L
@@ -516,6 +573,12 @@ class TcpRelay(
         // Video packets dropped so far; the ones passed on are numbered without the gap, as a
         // camera that sends fewer would number them.
         var droppedVideo = 0
+        // Issue #301: the rate this connection is held to, since when, and what it passed since.
+        var limitedRate = 0L
+        var limitedSinceMs = 0L
+        var limitedBytes = 0L
+        // Review of #309: the payload type of the sound as the session description names it, or -1.
+        var soundType = -1
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -542,13 +605,24 @@ class TcpRelay(
                         withheldFrames.incrementAndGet()
                         continue
                     }
-                    val isVideo = rtp && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES
+                    val payloadType = if (rtp && length >= RTP_HEADER) packet[1].toInt() and 0x7F else -1
+                    val isVideo = payloadType >= DYNAMIC_PAYLOAD_TYPES && payloadType != soundType
                     if (rtp && length >= RTP_HEADER && !isVideo && !audio) {
                         withheldFrames.incrementAndGet()
                         continue
                     }
                     val videoHeld = videoLateMs > 0 && System.currentTimeMillis() - openedAt < videoLateMs
-                    if (isVideo && (!video || videoHeld || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
+                    // The hold ends at the first packet of a picture (its RTP timestamp differs from
+                    // the packet before), never inside one: the test cameras send several slices per
+                    // picture (-tune zerolatency), and a key frame without its first slice would pass.
+                    if (isVideo && keyFramesHeld) {
+                        val timestamp = readTimestamp(packet)
+                        val newPicture = heldVideoTimestamp >= 0 && timestamp != heldVideoTimestamp
+                        heldVideoTimestamp = timestamp
+                        if (newPicture && System.currentTimeMillis() - openedAt >= keyFramesLateMs) keyFramesHeld = false
+                    }
+                    val keyFrameHeld = isVideo && keyFramesHeld && !betweenKeyFrames(packet)
+                    if (isVideo && (!video || videoHeld || keyFrameHeld || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
                         withheldFrames.incrementAndGet()
                         droppedVideo++
                         continue
@@ -586,17 +660,41 @@ class TcpRelay(
                         videoLastTimestamp = timestamp
                         if (videoTimestampShift >= 0) writeTimestamp(packet, (timestamp - videoTimestampShift) and TIMESTAMP_MASK)
                     }
+                    if (rtp && length >= RTP_HEADER && !isVideo && !soundPassed) {
+                        soundPassed = true
+                        firstSoundAtMs = SystemClock.elapsedRealtime()
+                    }
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
                     answers.incrementAndGet()
                     rtspMessage(first, input).also {
                         if (recording) rtsp += RtspMessage(connection, fromApp = false, it.toString(Charsets.UTF_8))
+                        if (soundByDescription) {
+                            SOUND_MEDIA.find(it.toString(Charsets.UTF_8))?.let { media -> soundType = media.groupValues[1].toInt() }
+                        }
                     }
                 }
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                // Issue #301: at most the rate, counted from when it was set; the bytes wait meanwhile.
+                val rate = cameraBytesPerSecond
+                if (rate > 0) {
+                    if (rate != limitedRate) {
+                        limitedRate = rate
+                        limitedSinceMs = SystemClock.elapsedRealtime()
+                        limitedBytes = 0
+                    }
+                    limitedBytes += message.size
+                    val dueMs = limitedSinceMs + limitedBytes * 1_000 / rate
+                    while (SystemClock.elapsedRealtime() < dueMs && !closed && !from.isClosed) {
+                        Thread.sleep(minOf(HANG_POLL_MS, dueMs - SystemClock.elapsedRealtime()).coerceAtLeast(1))
+                    }
+                } else {
+                    limitedRate = 0
+                }
                 if (from.isClosed || to.isClosed) break
                 output.write(message)
                 output.flush()
+                bytesToApp.addAndGet(message.size.toLong())
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
@@ -804,6 +902,9 @@ class TcpRelay(
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
         private const val DYNAMIC_PAYLOAD_TYPES = 96
+
+        /** The first payload type of the sound in a session description. */
+        private val SOUND_MEDIA = Regex("""(?m)^m=audio \d+ \S+ (\d+)""")
 
         /** The states of [PacketCounter]. */
         private const val START = 0

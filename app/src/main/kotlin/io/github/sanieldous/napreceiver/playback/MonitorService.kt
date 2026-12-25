@@ -64,6 +64,7 @@ import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.BuildConfig
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.DeviceNote
@@ -106,6 +107,7 @@ import io.github.sanieldous.napreceiver.core.stream.CameraTls
 import io.github.sanieldous.napreceiver.core.stream.CertificateFingerprint
 import io.github.sanieldous.napreceiver.core.stream.FailedAttempt
 import io.github.sanieldous.napreceiver.core.stream.FallbackStep
+import io.github.sanieldous.napreceiver.core.stream.LagControl
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.RenewalStep
@@ -113,6 +115,7 @@ import io.github.sanieldous.napreceiver.core.stream.RtpInfoEffect
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
+import io.github.sanieldous.napreceiver.core.stream.SoundLag
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.stream.TlsPeer
@@ -124,6 +127,7 @@ import io.github.sanieldous.napreceiver.core.stream.refusedCertificate
 import io.github.sanieldous.napreceiver.core.stream.tlsProblem
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
+import io.github.sanieldous.napreceiver.core.video.SessionFirstFrame
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.NotificationPacer
 import io.github.sanieldous.napreceiver.core.view.StateWords
@@ -694,10 +698,26 @@ class MonitorService : MediaSessionService() {
     /** Issue #179: why the session of [sessionId] began, for the log; see [sessionPlays]. */
     private var sessionKind = "start"
 
-    /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
+    /**
+     * Issue #280, F5b: the session of [sessionId] renews one that showed a picture, whose last
+     * picture stays on the screen until the new first frame; read on the playback thread.
+     */
+    @Volatile
+    private var renewalKeepsPicture = false
+
+    /**
+     * Issue #179: when the renderers of the session were first ready; 0 if not. The same race as
+     * [firstFrame]'s: a "ready" of the old session's renderer that reaches the main thread after the
+     * next session was set up would count for it. Not guarded: a renderer turns ready at a session's
+     * start and again after every wait, so the race is possible whenever a change begins right
+     * after the old session waited; worst case one wrong number in the log line "… plays", or a
+     * false red in the tests' assertPlayedSoonAfterSound. Nothing else reads these times.
+     */
     private var audioReadyAtMs = 0L
     private var videoReadyAtMs = 0L
-    private var firstFrameAtMs = 0L
+
+    /** Review of PR #304: the first frame of each session, never one the old session drew before its stop. */
+    private val firstFrame = SessionFirstFrame()
 
     /**
      * Issue #179: once per session, how long it took from its beginning to the first sound and to
@@ -712,7 +732,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(
             LOG_TAG,
             "$sessionKind plays: first sound after ${after(sound)}, plays after ${after(clock())}; ready: audio after " +
-                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrameAtMs)}",
+                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrame.firstAtMs)}",
         )
     }
     private var batteryAtStart = 0
@@ -873,6 +893,131 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_TAG, "connection renewed: $sound, $end after ${clock() - since} ms")
     }
 
+    // --- N3, issue #301: sound that fell behind catches up, or the connection is renewed ---------
+
+    /** N3: how far the sound of the current session is behind; a new one with every session ([connect]). */
+    private var soundLag = SoundLag()
+
+    /** N3: catching up, reconnecting for lag and its bound, and the notice; for the whole run. */
+    private var lagControl = LagControl()
+
+    /** N3: the speed the player was last set to. */
+    private var playbackSpeed = LagControl.NORMAL_SPEED
+
+    /**
+     * N3, decision of the owner of 24.12.2026 (issue #348): the short form of the delay notice in
+     * the line below the state of the ongoing notification and the media card, empty without it.
+     * Said quietly: that notification's channel makes no sound and it alerts only once.
+     */
+    private var delayShort = ""
+
+    /** N3: the session whose measure was written to the log once ([logSessionLag]). */
+    private var lagLoggedSession = -1
+
+    /**
+     * N3, decision of 23.12.2026 (issue #301): once a tick, after the watchdog. While the stream is
+     * connected and the player plays, the lag is measured ([SoundLag]); sound the player holds is
+     * caught up by playing 10 % faster, pitch kept; a lag that stays is left behind by a new
+     * connection, made as a renewal (F5b): no outage, it is shown as the connection it renews, and
+     * an outage that began unseen before it keeps its beginning, so it never raises or delays an
+     * alarm. Never during an alarm, its sound or the test alarm, never while a change, a renewal,
+     * a reconnect or a move is under way. A link that stays too slow is reconnected at most
+     * [LagControl.MAX_RECONNECTS] times in 30 min; then the home screen says the sound is delayed.
+     */
+    private fun controlLag() {
+        val now = clock()
+        val snapshot = watchdog.snapshot
+        val standing = monitoring && snapshot.state == WatchdogState.CONNECTED && sessionAlive &&
+            renewingSinceMs == null && switchingToForeground == null
+        val tapSoundMs = levelMeter.sessionSoundMs().takeIf { levelMeter.session == sessionId }
+        val measure = if (standing && player.isPlaying) {
+            soundLag.measure(now, player.currentPosition, player.totalBufferedDuration, tapSoundMs)
+        } else {
+            null
+        }
+        val mayReconnect = standing && !snapshot.alarmSounding && !MonitorMode.alarm && !MonitorMode.alarmSounding &&
+            !testAlarm && !reconnectPending && pendingMove == null
+        // Review of #309: as F5b's renewal, a reconnect for lag waits for a tick at which data and
+        // packets of the sound arrived. Packets, not decoded sound: the player plays what it holds
+        // while nothing arrives. The new session must bring its sound within the detection time, so
+        // it does not replace one that stalls for a moment, nor one of a camera that sends no sound
+        // in silence (F19a), where it would end as an outage and alarm.
+        val soundPacketAt = soundLag.lastSoundPacketAtMs()
+        val flowing = now - lastSessionDataAtMs < TICK_MS && soundPacketAt != null && now - soundPacketAt < TICK_MS
+        if (measure != null) logSessionLag(measure)
+        val step = lagControl.update(now, measure, standing, mayReconnect, flowing)
+        // A new connection starts at normal speed by itself (connect).
+        if (step.speed != playbackSpeed && !step.reconnect) {
+            playbackSpeed = step.speed
+            player.setPlaybackSpeed(step.speed)
+            DiagnosticLog.add(
+                LOG_TAG,
+                when {
+                    step.speed > LagControl.NORMAL_SPEED -> "the sound is behind (${lagText(measure)}), catching up at ${step.speed}x"
+                    standing -> "sound caught up (${lagText(measure)}), normal speed"
+                    else -> "normal speed again, the connection does not stand"
+                },
+            )
+        }
+        val delayed = step.delayed && standing
+        val text = if (delayed) getString(R.string.home_sound_delayed) else ""
+        if (text != MonitorMode.delayText) {
+            MonitorMode.delayText = text
+            delayShort = if (delayed) getString(R.string.notification_sound_delayed) else ""
+            DiagnosticLog.add(
+                LOG_TAG,
+                if (delayed) "sound delayed (${lagText(measure)}), no reconnect left for it in 30 min" else "sound delay hint ended",
+            )
+            // The notification is rewritten only when something in it changes (the level only when
+            // its bar does), so the delay is written into it here.
+            if (monitoring) showState(watchdog.snapshot)
+        }
+        if (!step.reconnect) return
+        DiagnosticLog.add(
+            LOG_TAG,
+            "the sound is behind (${lagText(measure)}); reconnecting to the live stream, " +
+                "${lagControl.reconnectsLeft} more for this in 30 min",
+        )
+        // As a renewal (F5b): a change of mode to the same stream, no outage.
+        renewingSinceMs = clock()
+        feed(WatchdogEvent.RenewalStarted)
+        renewalSessionId = sessionId + 1
+        connect()
+    }
+
+    private fun lagText(measure: SoundLag.Measure?): String =
+        measure?.let { "${it.totalMs} ms: ${it.heldMs} ms held by the player, ${it.networkMs} ms by the network" } ?: "not measured"
+
+    /**
+     * N3, review of #309: once a session, [SoundLag.ANCHOR_MS] after its first measure, the lag by
+     * the player's position beside the sound that waits before the output (the level tap). Where
+     * the first is much larger, the output holds or reports sound after the decoder, which playing
+     * faster cannot win back (an output whose timestamp lags, or a queue in it).
+     */
+    private fun logSessionLag(measure: SoundLag.Measure) {
+        if (lagLoggedSession == sessionId || measure.ageMs < SoundLag.ANCHOR_MS) return
+        lagLoggedSession = sessionId
+        val tap = measure.byTapMs
+        DiagnosticLog.add(
+            LOG_TAG,
+            "sound lag of the session: ${measure.byPositionMs} ms by the player's position, " +
+                (if (tap != null) "$tap ms waiting before the output (level tap), so ${measure.byPositionMs - tap} ms after it, " else "not counted at the level tap, ") +
+                "${measure.networkMs} ms in the network",
+        )
+    }
+
+    /**
+     * N3, review of #309: the player began to wait while it caught up. If the data kept coming,
+     * its queue ran dry and what the position counted as held was not ([SoundLag.playerRanDry]);
+     * the measure then counts only what comes on top, and catching up ends at the next tick.
+     */
+    private fun waitedWhileCatchingUp() {
+        if (!monitoring || playbackSpeed <= LagControl.NORMAL_SPEED) return
+        if (soundLag.playerRanDry(SystemClock.elapsedRealtime())) {
+            DiagnosticLog.add(LOG_TAG, "catching up ran the player dry while the data kept coming: the lag by its position was not real, it is not counted for this session")
+        }
+    }
+
     /**
      * F5b: the camera's answer to PLAY announced an `rtptime` for [channel] other than the
      * timestamp of its first packet. Media3's readers of sound may count from the announced value,
@@ -947,7 +1092,10 @@ class MonitorService : MediaSessionService() {
      * Once per second: tells the watchdog whether data and decoded audio of the current session
      * arrived since the last tick and lets it evaluate its timeouts. Data flow is what the
      * connection of the player received ([SessionTraffic]), audio progress what the level meter in
-     * front of the speaker counted for this session (F19).
+     * front of the speaker counted for this session (F19). The outage "no data" counts from the
+     * data alone, the last packet from the network; the sound the player still holds after it does
+     * not put it off (decision of 23.12.2026, issue #301). The audio progress is the clock of "no
+     * sound" for a format sent continuously.
      */
     private val ticker = object : Runnable {
         override fun run() {
@@ -970,6 +1118,7 @@ class MonitorService : MediaSessionService() {
             checkBattery()
             reconnectIfStuck()
             renewIfDue()
+            controlLag()
             writeHeartbeat()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -1157,7 +1306,7 @@ class MonitorService : MediaSessionService() {
             return
         }
         // It came back at its old address while the question was out, or is just coming back.
-        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < ScheduledAttempt.RECOVERING_MS) return
+        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastSignOfLifeMs() < ScheduledAttempt.RECOVERING_MS) return
         if (PickedAddress.hostOf(mainUrl) != oldHost) return
         DiagnosticLog.add(LOG_TAG, "camera answers at a new address, trying it")
         pendingMove = PendingMove(mainUrl, backgroundUrl, oldHost, result.host, attempt, clock())
@@ -1268,7 +1417,7 @@ class MonitorService : MediaSessionService() {
             sinceAttemptMs = clock() - lastAttemptAtMs,
             gracePeriodSeconds = settings.gracePeriodSeconds,
         )
-        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastAudioAtMs, waitsToPlay)) return@Runnable
+        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastSignOfLifeMs(), waitsToPlay)) return@Runnable
         lookForMovedCamera()
         reconnectsTotal++
         followMode()
@@ -1351,7 +1500,9 @@ class MonitorService : MediaSessionService() {
         counters.ensureUpdated()
         val total = counters.renderedOutputBufferCount + counters.skippedOutputBufferCount +
             counters.droppedBufferCount
-        videoFramesInPeriod += if (total >= lastVideoFrames) total - lastVideoFrames else total
+        val newlyOut = if (total >= lastVideoFrames) total - lastVideoFrames else total
+        videoFramesInPeriod += newlyOut
+        videoFramesOut += newlyOut
         lastVideoFrames = total
         val shown = counters.renderedOutputBufferCount
         val newlyShown = if (shown >= lastShownFrames) shown - lastShownFrames else shown
@@ -2011,7 +2162,10 @@ class MonitorService : MediaSessionService() {
             val detected = after.interruptedSinceMs
             marker.outage(
                 if (since != null && detected != null) {
-                    EarlierOutage(since, detected, after.cause ?: OutageCause.CONNECT_TIMEOUT)
+                    // F22a: a slow start holds back only "no sound" (the watchdog's startCause);
+                    // a process that dies meanwhile resumes with that, as before, and not with
+                    // "does not answer" for a camera that answered.
+                    EarlierOutage(since, detected, after.cause ?: OutageCause.NO_AUDIO)
                 } else {
                     null
                 },
@@ -2359,6 +2513,7 @@ class MonitorService : MediaSessionService() {
                 picture = if (shownPicture != null) pictureTime else "",
                 stream = streamShort,
                 connected = snapshot.state == WatchdogState.CONNECTED,
+                delay = delayShort,
                 notes = notes.map {
                     getString(
                         when (it) {
@@ -2412,6 +2567,9 @@ class MonitorService : MediaSessionService() {
             ),
         )
         WatchdogState.INTERRUPTED -> when {
+            // F22a: still the start, whose attempt still waits for its first sound: nothing more
+            // to say yet (decided by the owner on 23.12.2026).
+            starting(snapshot) && snapshot.cause == null -> StateWords(getString(R.string.watchdog_connecting))
             // F22a: still the start; the cause on its own line, as on the card.
             starting(snapshot) -> causeCalled(
                 R.string.watchdog_connecting,
@@ -2632,11 +2790,16 @@ class MonitorService : MediaSessionService() {
         if (after.state == WatchdogState.INTERRUPTED && before.state != WatchdogState.INTERRUPTED && outage == null) {
             outage = OutageRecord(after.outageSinceMs ?: now, now)
             outageLines = OutageLines()
-            DiagnosticLog.add(
-                LOG_WATCHDOG,
-                "outage began ${(now - (after.outageSinceMs ?: now)) / 1000} s after the last data, " +
-                    outageSignals.wifi(cameraRoutes.homeOfWay).words(),
-            )
+            val sinceS = (now - (after.outageSinceMs ?: now)) / 1000
+            // F22b, round 4 of the review of PR #302: a return whose data stopped again within the
+            // detection time keeps the outage's clock; then this is no late detection.
+            val kept = before.state == WatchdogState.CONNECTED && (after.interruptedSinceMs ?: now) < after.lastTransitionAtMs
+            val began = if (kept) {
+                "outage goes on, the return did not hold, it began $sinceS s ago with the last data, "
+            } else {
+                "outage began $sinceS s after the last data, "
+            }
+            DiagnosticLog.add(LOG_WATCHDOG, began + outageSignals.wifi(cameraRoutes.homeOfWay).words())
             checkGateway(0)
         }
         if (after.state == WatchdogState.ALARM) outage?.alarmCame()
@@ -2732,13 +2895,14 @@ class MonitorService : MediaSessionService() {
      * camera may need several seconds from PLAY to its first sound: at the start, after a change
      * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
      * Only until the first sound of the session: one that played and went silent counts from its
-     * last sound, however young it is ([AttemptTime.boundMs]). Issue #179: sound the player only
+     * last sound, however young it is ([AttemptTime.boundMs]), or from its last packet once its data
+     * stopped for the detection time ([lastSignOfLifeMs], issue #301). Issue #179: sound the player only
      * buffers, while it waits for the first key frame, does not end that wait.
      */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending || sessionId == fellBackFromSession) return
         val now = clock()
-        if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
+        if (now - maxOf(lastAttemptAtMs, lastSignOfLifeMs()) < AttemptTime.USUAL_MS) return
         val soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
         val bound = AttemptTime.boundMs(sessionReady, soundArrived, sessionPlayed, sessionDataFlowing(), settings.gracePeriodSeconds)
         if (now - lastAttemptAtMs < bound) return
@@ -2747,6 +2911,14 @@ class MonitorService : MediaSessionService() {
         if (backgroundStreamFailed(if (sessionReady) AttemptFailure.NO_SOUND else AttemptFailure.NO_ANSWER)) return
         scheduleReconnect()
     }
+
+    /**
+     * Review of PR #302 (issue #301): the last sound, unless the data of the session stopped for
+     * the detection time; then the last packet. The sound the player still holds of a connection
+     * that is gone does not put the next attempt off ([AttemptTime.lastSignOfLifeMs]).
+     */
+    private fun lastSignOfLifeMs(): Long =
+        AttemptTime.lastSignOfLifeMs(lastAudioAtMs, lastSessionDataAtMs, clock(), settings.detectionTimeSeconds * 1000L)
 
     /** Issue #179: data of the current session arrived within the usual time of an attempt; it is not dead. */
     private fun sessionDataFlowing(): Boolean = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < AttemptTime.USUAL_MS
@@ -2844,21 +3016,45 @@ class MonitorService : MediaSessionService() {
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         alarmPlayer = AlarmPlayer(this).apply {
             // Decision of 22.12.2026 (issue #261): the alarm screen says when its tone does not play.
-            onToneMissing = { missing -> MonitorMode.alarmToneMissing = missing }
+            // So do the home screen, the test alarm in the setup and the settings (they read the
+            // flag), and the alarm notification, which gets the line or loses it here.
+            onToneMissing = { missing ->
+                MonitorMode.alarmToneMissing = missing
+                alarmNotificationToneChanged()
+            }
         }
         MonitorMode.alarmToneMissing = false
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")
             .apply { setReferenceCounted(false) }
-        val loadControl = DefaultLoadControl.Builder()
-            // Live stream: start quickly and keep little buffered (N3).
-            .setBufferDurationsMs(1_000, 3_000, 250, 500)
-            .build()
+        // F5, issue #280 (step B of #179): a new session starts on its sound, without waiting until
+        // the picture has buffered as well; see SoundFirstLoadControl.
+        val loadControl = SoundFirstLoadControl(
+            DefaultLoadControl.Builder()
+                // Live stream: start quickly and keep little buffered (N3). After a rebuffer the
+                // player goes on as soon as its renderers are ready, without waiting for buffered
+                // media (issue #290): Media3 counts the buffer as the minimum over all tracks, and
+                // its H.264/H.265 readers ignore the rtptime of RTP-Info while the sound readers use
+                // it, so when the timestamp of a session's first sound packet is later than the
+                // announced rtptime (first packets lost, or an imprecise rtptime; a packet that
+                // merely arrives late carries the announced time), the picture's timeline lags the
+                // sound's by the difference. The buffer then never reached the half second, and a
+                // short stall of the stream became an outage while the sound kept arriving. The
+                // sound decides (F11a). SoundFirstLoadControl relies on this 0: it hands every
+                // rebuffer to this rule, and a session without a picture (none buffered) would
+                // otherwise never end its first rebuffer (review of PR #304, finding 1).
+                .setBufferDurationsMs(1_000, 3_000, 250, 0)
+                .build(),
+            startedWithoutPicture = { bufferedMs ->
+                DiagnosticLog.add(LOG_TAG, "the session starts on its sound, without the picture's buffer (buffered $bufferedMs ms over every track)")
+            },
+        )
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
         // The level meter taps the decoded audio on its way to the speaker (F30).
+        var audioSink: AudioSink? = null
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -2868,7 +3064,7 @@ class MonitorService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                     .build(),
-            )
+            ).also { audioSink = it }
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.
             override fun buildVideoRenderers(
@@ -2908,9 +3104,12 @@ class MonitorService : MediaSessionService() {
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     releaseDelayForTests = { if (debuggable()) videoDecoderReleaseDelayForTestsMs else null },
                 )
+                // Issue #323: the same decoders as the camera check; in debug builds tests may take
+                // every decoder away from the picture, as on a phone that has none for its format.
+                val selector = PictureDecoders.selector(debuggable(), mediaCodecSelector)
                 val builder = MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(setup)
-                    .setMediaCodecSelector(mediaCodecSelector)
+                    .setMediaCodecSelector(selector)
                     // Issue #180: no fallback to another decoder. A set-up that goes on off the
                     // playback thread tells Media3 "not yet" by failing (OffThreadCodecFactory);
                     // with a fallback Media3 would try the next decoder at once, on this thread.
@@ -2929,6 +3128,9 @@ class MonitorService : MediaSessionService() {
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     failingChanged = { failing -> MonitorMode.videoDecoderFailing = failing },
                     pictureOldChanged = { old -> MonitorMode.pictureOld = old },
+                    // F5b: a renewal goes unnoticed; its first key frame replaces the last picture,
+                    // which stays until then instead of "no picture yet".
+                    pictureAwaitedChanged = { awaited -> MonitorMode.pictureAwaited = awaited && !renewalKeepsPicture },
                     codecSetup = setup,
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
@@ -2965,12 +3167,14 @@ class MonitorService : MediaSessionService() {
             // F33: other apps must never stop the monitor, so no automatic audio focus handling.
             .setAudioAttributes(audioAttributes, false)
             .build()
+        // Debug builds only: the probe of the player's own position (does nothing in release).
+        PlayerProbe.attach(player, audioSink) { levelMeter.sessionSoundMs() }
         // F11a, detailed log: where the first frame of each new decoder or output went.
         player.addAnalyticsListener(
             object : AnalyticsListener {
                 override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                     if (!monitoring) return
-                    if (firstFrameAtMs == 0L) firstFrameAtMs = clock()
+                    if (!firstFrame.rendered(renderTimeMs, clock())) return
                     val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
                     DiagnosticLog.add(LOG_TAG, "first video frame on $where")
                 }
@@ -3096,6 +3300,7 @@ class MonitorService : MediaSessionService() {
                     if (rebuffer) {
                         rebuffers++
                         rebuffersTotal++
+                        waitedWhileCatchingUp()
                     }
                     val routine = rebuffer || (playbackState == Player.STATE_READY && everReady)
                     if (playbackState == Player.STATE_READY) {
@@ -3116,13 +3321,27 @@ class MonitorService : MediaSessionService() {
 
                 override fun onTracksChanged(tracks: Tracks) {
                     val summary = tracks.groups.joinToString { group ->
-                        "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
+                        "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected} playable=${group.isSupported(true)}"
                     }
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
                     // F19: the camera described its stream; see sessionReady.
                     if (!tracks.groups.isEmpty()) sessionReady = true
                     // F5b: the fastest clock decides when the session is renewed.
                     renewal?.tracks(rtpClocks(tracks))
+                    // F8, issue #323: no picture track this phone can play, so no picture can come:
+                    // none at all, or one in a format no decoder of the phone takes, which Media3
+                    // then leaves unselected and no decoder is ever tried. A format a decoder takes
+                    // beyond its stated capabilities is tried (exceeding is allowed), and a decoder
+                    // that fails then keeps the words of F5a. The camera check judges the same way
+                    // (ConnectionTester.read). Between two sessions the tracks are empty: the last
+                    // word stays until the next session's.
+                    if (!tracks.groups.isEmpty()) {
+                        val noPicture = monitoring && !activeAudioOnly &&
+                            tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO && it.isSupported(/* allowExceedsCapabilities = */ true) }
+                        // Issue #356: told apart, a picture track described but no decoder for it.
+                        MonitorMode.pictureUnplayable = noPicture && tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+                        MonitorMode.noPictureTrack = noPicture
+                    }
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
                     val move = pendingMove
@@ -3583,16 +3802,49 @@ class MonitorService : MediaSessionService() {
         if (!testAlarm) return
         testAlarm = false
         handler.removeCallbacks(testAlarmOver)
+        val tone = testAlarmTone()
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         MonitorMode.testAlarmSounding = false
-        testAlarmEnded(how)
+        testAlarmEnded(how, tone)
         DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
         NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (leaveFront) leaveFront()
     }
 
-    private fun testAlarmEnded(how: TestAlarm.End) = MonitorMode.testAlarmEndedNow(how)
+    private fun testAlarmEnded(how: TestAlarm.End, tone: TestAlarm.ToneAtEnd = TestAlarm.ToneAtEnd.PLAYING) =
+        MonitorMode.testAlarmEndedNow(how, tone)
+
+    /**
+     * F23, O12: what the tone of the test alarm did, read before the player stops (which forgets it
+     * and puts a raised alarm volume back).
+     */
+    private fun testAlarmTone(): TestAlarm.ToneAtEnd = TestAlarm.toneAtEnd(
+        missing = alarmPlayer.toneMissing,
+        playedOnce = alarmPlayer.tonePlayedOnce,
+        volumeZero = alarmVolumeIsZero(),
+        // Review of PR #284, S1: under such a mode neither tone nor vibration came through.
+        silencedByMode = alarmsSilencedByModeNow(),
+    )
+
+    /**
+     * F23: whether a mode such as "Do not disturb" silences alarms now. Only this reading may fail
+     * on some phone; it then counts as no such mode, so that a missing tone is still said (review
+     * of PR #344, S1). Logged once per service, without the reason's text.
+     */
+    private fun alarmsSilencedByModeNow(): Boolean = runCatching { DeviceChecks(this).alarmsSilencedByDnd() }
+        .onFailure {
+            if (!modeReadingFailureLogged) {
+                modeReadingFailureLogged = true
+                DiagnosticLog.add(LOG_TAG, "mode for alarms not readable: ${it.javaClass.simpleName}")
+            }
+        }
+        .getOrDefault(false)
+
+    private var modeReadingFailureLogged = false
+
+    private fun alarmVolumeIsZero(): Boolean =
+        runCatching { getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0 }.getOrDefault(false)
 
     /**
      * O12: "acknowledge" of the test alarm. It never resumes anything: a tap that comes after the
@@ -3730,6 +3982,10 @@ class MonitorService : MediaSessionService() {
         streamShort = ""
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
+        // N3, issue #301: the bound of reconnects for lag and its notice belong to the run.
+        lagControl = LagControl()
+        MonitorMode.delayText = ""
+        delayShort = ""
         startedAtMs = SystemClock.elapsedRealtime()
         firstSoundTickAtMs = 0
         // The home screen shows the battery from the start on (issue #114), from this reading.
@@ -3878,11 +4134,16 @@ class MonitorService : MediaSessionService() {
         MonitorMode.silenceText = ""
         MonitorMode.videoDecoderFailing = false
         MonitorMode.pictureOld = false
+        MonitorMode.noPictureTrack = false
+        MonitorMode.pictureAwaited = false
+        MonitorMode.pictureUnplayable = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
+        MonitorMode.delayText = ""
+        delayShort = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
         MonitorMode.alarmSilencedByDnd = false
@@ -4035,6 +4296,9 @@ class MonitorService : MediaSessionService() {
     private fun useStream(target: String, audioOnly: Boolean) {
         activeUrl = target
         activeAudioOnly = audioOnly
+        // F8, issue #323: what the last stream had says nothing about this one, whose tracks follow.
+        MonitorMode.noPictureTrack = false
+        MonitorMode.pictureUnplayable = false
         currentTlsPin = if (RtspUrl.isSecure(target)) (if (target == mainUrl) mainPin else backgroundPin) else null
         // The card shows the state from the session player (SessionPlayer). The item has no
         // metadata of its own: the player would report it, and the session would put it on the
@@ -4086,6 +4350,8 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
+        // N3, issue #301: the lag of the new session is its own, measured from its own packets.
+        val lag = SoundLag().also { soundLag = it }
         // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
         // refused to tell about home networks before, it is asked again now.
         followHomeNetworks()
@@ -4110,6 +4376,8 @@ class MonitorService : MediaSessionService() {
                         DiagnosticLog.add(LOG_TAG, "RTP-Info could not be read on this connection, nothing compared: ${e.javaClass.simpleName}")
                     }
                 },
+                // N3, issue #301: on the thread that reads the connection, as each packet arrives.
+                onAudioPacket = { timestamp, clockHz -> lag.audioPacket(SystemClock.elapsedRealtime(), timestamp, clockHz) },
                 // F4b: an rtsps:// stream is encrypted over the socket of the way (N4a), with the
                 // remembered certificate or one Android trusts for the host.
                 tls = currentTlsPin?.let { pin ->
@@ -4142,9 +4410,11 @@ class MonitorService : MediaSessionService() {
             !watchdog.snapshot.connectedOnce -> "start"
             else -> "reconnect"
         }
+        // A renewal of a session that showed a picture; read before the times of the new session.
+        renewalKeepsPicture = renewingSinceMs != null && firstFrame.firstAtMs != 0L
         audioReadyAtMs = 0
         videoReadyAtMs = 0
-        firstFrameAtMs = 0
+        firstFrame.sessionBegins()
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
         player.stop()
@@ -4154,13 +4424,28 @@ class MonitorService : MediaSessionService() {
         // session may still decode a buffer until then. The level meter starts counting for the
         // new session on that thread, behind the stop, so only sound of the new session is proof
         // of it: of the first connection, of a change of mode and of a return.
-        player.createMessage { _, _ -> levelMeter.beginSession(id) }.send()
+        // Review of PR #304: the first frame is judged by the same line between the sessions. The
+        // message runs behind the stop, when the old session can draw no more frames, and before
+        // the prepare below, before the new one can draw any; a frame drawn before it is the old
+        // session's, even if the main thread hears of it after this call ([SessionFirstFrame]).
+        // The only emulator test that met this race (a change to the picture surface 0.8 s after
+        // the start, before the first frame, big run 51523643807) now waits for the first frame;
+        // the rule is covered by SessionFirstFrameTest.
+        player.createMessage { _, _ ->
+            levelMeter.beginSession(id)
+            firstFrame.playbackBegins(clock())
+        }.send()
         tickBuffers = 0
         // F10b: set between two sessions. On a running session the player would ask the camera to
         // change its tracks, and cameras refuse that (F10a).
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, activeAudioOnly)
             .build()
+        // N3: a new session starts at the live edge, at normal speed.
+        if (playbackSpeed != LagControl.NORMAL_SPEED) {
+            playbackSpeed = LagControl.NORMAL_SPEED
+            player.setPlaybackSpeed(LagControl.NORMAL_SPEED)
+        }
         player.setMediaItem(item, true)
         player.prepare()
         player.playWhenReady = true
@@ -4216,18 +4501,20 @@ class MonitorService : MediaSessionService() {
         if (testAlarm) {
             testAlarm = false
             MonitorMode.testAlarmSounding = false
-            testAlarmEnded(TestAlarm.End.STOPPED)
+            testAlarmEnded(TestAlarm.End.STOPPED, testAlarmTone())
         }
         stopWatching()
         monitoring = false
         handler.removeCallbacks(resetCard)
         forgetPendingOngoing()
+        handler.removeCallbacks(alarmToneNoteTick)
         alarmPlayer.stop()
         worker.shutdownNow()
         knocker.shutdownNow()
         RtspOrigins.listener = null
         session?.release()
         session = null
+        PlayerProbe.attach(null)
         player.release()
         // F11a: the player handed the release of its decoder to the decoders' worker, and may not
         // have waited for it (issue #217); the picture surface closes behind it there.
@@ -4258,6 +4545,18 @@ class MonitorService : MediaSessionService() {
         update: Boolean = false,
         test: Boolean = false,
     ): Notification {
+        // F23 (issue #326): while the tone of the alarm is not heard, the notification says so with
+        // the sentence of the alarm screen, for whoever sees it in place of that screen (phone in
+        // use, full screen not allowed). Kept with the words, to write the same notification again
+        // when the sentence changes (alarmNotificationToneChanged).
+        val note = alarmToneNoteNow()
+        alarmNotificationShown = AlarmNotificationText(title, text, outageSinceMs, test, note)
+        // The first post of an alarm: a refusal of an earlier alarm does not count for this one.
+        if (!update) inFrontRewriteRefused = false
+        val shown = if (note != null) text + "\n" + getString(alarmToneNoteText(note)) else text
+        // Follows the sentence while this alarm runs; ends by itself once none runs (see there).
+        handler.removeCallbacks(alarmToneNoteTick)
+        handler.postDelayed(alarmToneNoteTick, ALARM_TONE_NOTE_TICK_MS)
         // O12: the test alarm has an acknowledge of its own, which never resumes monitoring.
         val acknowledge = PendingIntent.getService(
             this,
@@ -4270,8 +4569,8 @@ class MonitorService : MediaSessionService() {
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentText(shown)
+            .setStyle(Notification.BigTextStyle().bigText(shown))
             .setContentIntent(openApp())
             .setCategory(Notification.CATEGORY_ALARM)
             // A new text for an alarm that goes on does not alert again.
@@ -4299,6 +4598,100 @@ class MonitorService : MediaSessionService() {
                 Notification.Action.Builder(null, getString(R.string.action_acknowledge), acknowledge).build(),
             )
             .build()
+    }
+
+    /**
+     * The words of the alarm notification last built, and the sentence about the tone it carries
+     * ([note]), to write it again when only that sentence changes.
+     */
+    private class AlarmNotificationText(
+        val title: String,
+        val text: String,
+        val outageSinceMs: Long?,
+        val test: Boolean,
+        val note: AlarmToneNote?,
+        /** False after a rewrite that did not reach Android: the next tick tries again. */
+        val posted: Boolean = true,
+    ) {
+        fun notPosted() = AlarmNotificationText(title, text, outageSinceMs, test, note, posted = false)
+    }
+
+    private var alarmNotificationShown: AlarmNotificationText? = null
+
+    /** Android refused a rewrite through startForeground during this alarm; cleared by its first post. */
+    private var inFrontRewriteRefused = false
+
+    /**
+     * F23: the sentence about the tone of the alarm that sounds now, chosen as on the alarm screen
+     * ([AlarmToneNote]); null while no alarm of this service runs. Never throws.
+     */
+    private fun alarmToneNoteNow(): AlarmToneNote? {
+        if (!alarmRunsWithNotification()) return null
+        val missing = MonitorMode.alarmToneMissing
+        // Neither reading throws (both fall back): a missing tone is said whatever else fails.
+        return AlarmToneNote.of(
+            toneMissing = missing,
+            volumeZero = missing && alarmVolumeIsZero(),
+            silencedByMode = alarmsSilencedByModeNow(),
+        )
+    }
+
+    /**
+     * An alarm of this service runs and its notification stands: the alarm of an outage, "monitoring
+     * ended" (F41) or the test alarm. Each of them clears its mark when it ends, and the player is
+     * stopped then as well.
+     */
+    private fun alarmRunsWithNotification(): Boolean =
+        alarmPlayer.isActive && (MonitorMode.alarmSounding || testAlarm || endedAlarm != null)
+
+    /**
+     * F23 (issue #326): the sentence about the tone may have changed: the tone went missing or plays
+     * again (told by the alarm player), the alarm volume left zero, or a mode such as "Do not
+     * disturb" came or went (looked at once a second by [alarmToneNoteTick]). If it did, the alarm
+     * notification that stands is written again with the same words and the new sentence, or
+     * without one. It alerts not again (setOnlyAlertOnce): no sound, no vibration, no full screen
+     * once more. Only while an alarm runs: a notification that was taken away (acknowledged, ended)
+     * never comes back from here, since each alarm clears its mark and stops the player first. Not
+     * read from Android's list of active notifications: a notification posted a moment ago may not
+     * be listed yet. Never throws: it runs inside the check of the alarm tone, whose next check
+     * must still be planned.
+     *
+     * The test alarm and the alarm that says monitoring ended (F41) stand in front with this
+     * notification, posted through startForeground, which Android hands on later on a way of its
+     * own. A plain notify straight after it could arrive first and be overwritten by the older
+     * post (review of PR #344, S2). Their rewrite takes the same way, so the two arrive in order.
+     * The sentence counts as shown only once the post that carries it went out.
+     */
+    private fun alarmNotificationToneChanged() {
+        runCatching {
+            val shown = alarmNotificationShown ?: return
+            if (!alarmRunsWithNotification()) return
+            if (shown.posted && alarmToneNoteNow() == shown.note) return
+            val notification =
+                buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test)
+            // In front already, so going in front again only replaces the notification; should
+            // Android refuse it all the same, the plain way still carries the sentence, and for the
+            // rest of this alarm it is the only way tried (goInFront logs the refusal once).
+            val inFront = (testAlarm || endedAlarm != null) && !inFrontRewriteRefused &&
+                goInFront(NOTIFICATION_ALARM, notification).also { if (!it) inFrontRewriteRefused = true }
+            if (!inFront) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ALARM, notification)
+        }.onFailure {
+            alarmNotificationShown = alarmNotificationShown?.notPosted()
+            DiagnosticLog.add(LOG_TAG, "alarm notification not rewritten: ${it.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Once a second while an alarm runs: [alarmNotificationToneChanged]. Ends with the alarm. The
+     * next one is planned first: a rewrite plans it anew (buildAlarmNotification), and there is
+     * only ever one.
+     */
+    private val alarmToneNoteTick = object : Runnable {
+        override fun run() {
+            if (!alarmRunsWithNotification()) return
+            handler.postDelayed(this, ALARM_TONE_NOTE_TICK_MS)
+            alarmNotificationToneChanged()
+        }
     }
 
     /**
@@ -4520,6 +4913,9 @@ class MonitorService : MediaSessionService() {
 
         private const val CARD_LOCK_MS = 8_000L
         private const val TEST_ALARM_LOCK_MARGIN_MS = 10_000L
+
+        /** F23: how often the alarm notification looks whether its sentence about the tone changed. */
+        private const val ALARM_TONE_NOTE_TICK_MS = 1_000L
         private const val LEVEL_SECONDS = 5
 
         /** F11a: lines about waits of the player in the background, at most this many a run. */
@@ -4658,6 +5054,11 @@ class MonitorService : MediaSessionService() {
         @VisibleForTesting
         var shownVideoFrames: Long = 0
 
+        /** Issue #280: the frames that left the video decoder, shown, skipped or dropped late, since the process began, for tests. */
+        @Volatile
+        @VisibleForTesting
+        var videoFramesOut: Long = 0
+
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile
         @VisibleForTesting
@@ -4713,6 +5114,15 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var newVideoDecoderFailsForTests = false
+
+        /**
+         * F8, issue #323: tests give the picture no decoder at all, as on a phone without one for
+         * the camera's format: Media3 then names the picture track unplayable and selects it not.
+         * Read when Media3 selects the tracks of a session. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var noVideoDecoderForTests = false
 
         /**
          * Issue #180: tests make every running video decoder fail, as [failVideoDecoderForTests]

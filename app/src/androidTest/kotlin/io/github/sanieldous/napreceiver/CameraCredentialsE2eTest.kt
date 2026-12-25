@@ -49,7 +49,8 @@ import org.junit.runners.Parameterized
  *   reads over the break, as the test camera does, and counts such requests for the report. Whether
  *   a real camera reads them is for the device test (spec 13.5).
  *
- * Without `cameraVariety=all` only [Entry.FIELDS] runs (the pull request's sample).
+ * Without `cameraVariety=all` only [Entry.FIELDS] and [Entry.PASTED] run (the pull request's sample;
+ * PASTED is in it since it waited for a tag that does not exist from #299 on, unseen in pull requests).
  */
 @RunWith(Parameterized::class)
 class CameraCredentialsE2eTest(private val entry: Entry) {
@@ -132,7 +133,7 @@ class CameraCredentialsE2eTest(private val entry: Entry) {
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(NAME)
         val withCredentials = address.replaceFirst("://", "://${pasted(entry.user)}:${pasted(entry.password, keep = "@:")}@")
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(withCredentials)
-        flow.waitForTag("camera_url_credentials_moved")
+        flow.waitForTag("camera_credentials_moved")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
     }
 
@@ -198,6 +199,6 @@ class CameraCredentialsE2eTest(private val entry: Entry) {
 
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun entries(): List<Entry> = if (VarietyFlow.fullSet) Entry.values().toList() else listOf(Entry.FIELDS)
+        fun entries(): List<Entry> = if (VarietyFlow.fullSet) Entry.values().toList() else listOf(Entry.FIELDS, Entry.PASTED)
     }
 }

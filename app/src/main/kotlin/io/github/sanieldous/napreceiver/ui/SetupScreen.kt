@@ -566,6 +566,12 @@ private fun SetupPage(
                                 .semantics { liveRegion = LiveRegionMode.Polite }
                                 .testTag("setup_alarm_sounding"),
                         )
+                        // F23: the same sentence as on the alarm screen while the tone does not play.
+                        AlarmToneMissingNote(
+                            tag = "setup_alarm_tone_missing",
+                            color = NapTheme.extended.warning,
+                            textAlign = TextAlign.Center,
+                        )
                         Small(stringResource(R.string.setup_alarm_how_to_stop, settings.alarmRepeatMinutes))
                     } else {
                         Why(R.string.setup_alarm_why)
@@ -576,6 +582,11 @@ private fun SetupPage(
                                 if (end.how in ENDED_WELL) StateKind.DONE else StateKind.OPEN,
                                 tag = "setup_alarm_note",
                             )
+                            // F23: a test whose tone did not play when it ended says so, with a
+                            // warning symbol (never red, issue #114).
+                            toneEndText(end.tone)?.let { text ->
+                                StateLine(stringResource(text), StateKind.REFUSED, tag = "setup_alarm_tone_note")
+                            }
                         }
                         Small(R.string.setup_alarm_detail)
                     }
@@ -1185,7 +1196,12 @@ private fun StateLine(text: String, kind: StateKind, tag: String = "setup_state"
         Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Text(
             text,
-            style = MaterialTheme.typography.titleMedium,
+            // Long words ("Batterijoptimalisatie") break at a syllable with a large font, by the
+            // rules of the language shown (screens check, Dutch at font 2.0 on a 320 dp phone).
+            style = MaterialTheme.typography.titleMedium.copy(
+                hyphens = Hyphens.Auto,
+                localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+            ),
             modifier = Modifier
                 .weight(1f, fill = false)
                 .semantics { liveRegion = LiveRegionMode.Polite }

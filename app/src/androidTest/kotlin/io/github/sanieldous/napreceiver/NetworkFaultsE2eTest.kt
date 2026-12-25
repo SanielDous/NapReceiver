@@ -51,9 +51,9 @@ import org.junit.runners.Parameterized
  *   `WifiLossE2eTest` (scenario 9). A new address of the phone cannot be played: the emulator's
  *   DHCP gives the same address again, and changing it needs root.
  *
- * Every test watches the sound and the state with [FaultWatch]: no outage before the sound was
- * missing for the detection time (F19), none missed, the alarm no sooner than the grace period and
- * not later than it allows (F22). Besides, per case:
+ * Every test watches the sound and the state with [FaultWatch]: no outage before the sound or the
+ * data was missing for the detection time (F19, issue #301), none missed, the alarm no sooner than
+ * the grace period and not later than it allows (F22). Besides, per case:
  * - an outage, and an alarm, where the fault is longer than the detection time, and the grace
  *   period ([Expect.REQUIRED]); none where it is shorter ([Expect.NONE]);
  * - N8: where the fault caused no outage, the app adds less than [N8_MS] to the longest gap in the
@@ -62,10 +62,11 @@ import org.junit.runners.Parameterized
  *   [RETURN_MS] once the link is back after an outage, with the test tone;
  * - F16: every wait before an attempt is 1, 2, 4 s and then the longest of the settings, and there
  *   are no more attempts than one a second.
- * The lag of the sound behind the camera (N3) is written to the log, not judged: see the report of
- * the pull request.
+ * - N3: where the link stops, the sound runs on for at most [MAX_BUFFERED_MS] (#309); the lag
+ *   under and after a poor link is written to the log.
  *
- * Without arguments a sample of [SAMPLE] runs, in every pull request (shard 4), in about 41 s (measured).
+ * Without arguments a sample of [SAMPLE] runs, in every pull request (shard 4), in about 65 s (41 s
+ * measured before `stall-5s` joined it, about 25 s estimated for that case).
  * With the instrumentation argument `networkFaults=all` every case runs (block 4 of the big run),
  * with a comma-separated list of [Case.id]s those.
  */
@@ -236,8 +237,9 @@ class NetworkFaultsE2eTest(private val case: Case) {
             measured += "next connection ${attemptAt - begin} ms after the connection died"
             val back = backWithTone(attemptAt, RETURN_MS)
             SystemClock.sleep(OBSERVE_MS)
-            // F16, issue #116: a session that went silent gets its attempt 5 s after its last sound,
-            // after the first wait of 1 s; it does not hang on the dead connection.
+            // F16, issue #116, issue #301: a session whose data stopped gets its attempt 5 s after
+            // its last packet (no longer after the sound the player still held), after the first
+            // wait of 1 s; it does not hang on the dead connection.
             val latest = ATTEMPT_LIMIT_MS + FIRST_WAIT_MS + DETECTION_TOLERANCE_MS
             val late = if (attemptAt - begin > latest) listOf("F16: the next connection came ${attemptAt - begin} ms after the connection died, later than $latest ms") else emptyList()
             judge(watch, begin, begin, back, soundBackMs = RETURN_MS, more = late)
@@ -247,7 +249,7 @@ class NetworkFaultsE2eTest(private val case: Case) {
     /** The Wi-Fi goes off for [Case.faultMs] and comes back. */
     private fun wifiBlip() {
         startConnected(cameraUrl)
-        watch(sessionEndsAllowed = true) { watch ->
+        watch(sessionEndsAllowed = true, throughRelay = false) { watch ->
             val begin = SystemClock.elapsedRealtime()
             try {
                 Phone.shell("cmd wifi set-wifi-enabled disabled")
@@ -270,7 +272,7 @@ class NetworkFaultsE2eTest(private val case: Case) {
     /** Airplane mode, longer than detection time and grace period; then off again. */
     private fun airplane() {
         startConnected(cameraUrl)
-        watch(sessionEndsAllowed = true) { watch ->
+        watch(sessionEndsAllowed = true, throughRelay = false) { watch ->
             val begin = SystemClock.elapsedRealtime()
             val problems = mutableListOf<String>()
             try {
@@ -290,7 +292,7 @@ class NetworkFaultsE2eTest(private val case: Case) {
             val end = SystemClock.elapsedRealtime()
             measured += "Wi-Fi back ${end - begin} ms after airplane mode went on"
             val back = backWithTone(end, AT_ONCE_MS)
-            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.anyAlarmPlayer() }
             SystemClock.sleep(OBSERVE_MS)
             if ("network available, reconnecting at once" !in DiagnosticLog.text()) problems += "F17: no attempt at once when the Wi-Fi came back"
             judge(watch, begin, end, back, soundBackMs = AT_ONCE_MS, more = problems)
@@ -318,32 +320,40 @@ class NetworkFaultsE2eTest(private val case: Case) {
         outage?.let { measured += "outage ${it.atMs - begin} ms after the fault began (${it.to}, sound missing ${it.silentForMs} ms)" }
         alarm?.let { measured += "alarm ${it.atMs - begin} ms after the fault began" }
         measured += if (backMs >= 0) "sound back $backMs ms after the link" else "sound not back"
-        // F19, audio progress: the clock starts with the last sound heard, not with the fault. The
-        // player plays what it holds after the link stops (about 1.5 s on the emulator), and the
-        // watchdog counts that sound as data too (Watchdog: AudioDecoded sets lastDataAtMs), so a
-        // stall is told the detection time after the sound ran out. A sound that runs on for longer
-        // than the player's buffer is no excuse: [MAX_BUFFERED_MS] bounds it. A connection that ends
-        // (reset, network gone) is an outage at once (F19, end of the session; F21): from the fault.
-        val silent = case.kind == Kind.QUALITY || case.kind == Kind.STALL || case.kind == Kind.HALF_OPEN
-        val silenceFrom = outage?.takeIf { silent }?.let { maxOf(begin, it.atMs - it.silentForMs) } ?: begin
-        if (outage != null && silenceFrom > begin) measured += "sound ran out ${silenceFrom - begin} ms after the fault began"
+        // F19, decision of 23.12.2026 (issue #301): the outage "no data" counts from the last packet,
+        // that is from the fault, where the link stops (a stall, a half-open connection), not from
+        // the last sound heard: the player still plays what it holds (0.5 to 1.5 s on the emulator,
+        // more after a shortage), and that is no sign of life. So the outage comes the detection
+        // time after the fault, at most a tick to see the data and a tick to decide later (the
+        // tolerance), and no sooner (FaultWatch: no outage before the data or the sound was missing
+        // for the detection time). A connection that ends (reset, network gone) is an outage at once
+        // (F19, end of the session; F21). How long the sound ran on is logged and bounded (N3).
+        outage?.let { measured += "sound ran out ${maxOf(0, it.atMs - it.silentForMs - begin)} ms after the fault began" }
+        // N3 (#309): where the link stops, what the player still plays is what it was behind, at
+        // most [MAX_BUFFERED_MS]; the app catches up from 1.5 s held. Sound still playing when the
+        // outage is seen counts as running out then (the outage comes the detection time after the
+        // fault, so that is past the bound anyway).
+        if (outage != null && (case.kind == Kind.STALL || case.kind == Kind.HALF_OPEN)) {
+            val ranOutMs = outage.atMs - outage.silentForMs - begin
+            if (ranOutMs > MAX_BUFFERED_MS) problems += "N3: the sound ran on for $ranOutMs ms after the link stopped, more than $MAX_BUFFERED_MS ms"
+        }
         when (case.outage) {
             Expect.NONE -> if (outage != null) problems += "F19: an outage (${outage.to}) ${outage.atMs - begin} ms into a fault the watchdog must ride out"
             Expect.REQUIRED -> when {
                 outage == null -> problems += "F19: no outage after the fault"
-                silenceFrom - begin > MAX_BUFFERED_MS ->
-                    problems += "F19: the sound ran on for ${silenceFrom - begin} ms after the link stopped, more than $MAX_BUFFERED_MS ms"
-                outage.atMs - silenceFrom > outageWithinMs ->
-                    problems += "F19: no outage within $outageWithinMs ms of the last sound, only after ${outage.atMs - silenceFrom} ms"
+                outage.atMs - begin > outageWithinMs ->
+                    problems += "F19: no outage within $outageWithinMs ms of the fault, only after ${outage.atMs - begin} ms"
             }
             Expect.ANY -> Unit
         }
         when (case.alarm) {
             Expect.NONE -> if (alarm != null) problems += "F22: an alarm ${alarm.atMs - begin} ms into a fault shorter than the grace period of $graceMs ms"
             Expect.REQUIRED -> {
+                // F22: the grace period after the outage; FaultWatch bounds the alarm after the
+                // outage itself, the hold of a running recovery included (F22b).
                 val latest = outageWithinMs + graceMs + ALARM_TOLERANCE_MS
-                if (alarm == null || alarm.atMs - silenceFrom > latest) {
-                    problems += "F22: no alarm within $latest ms of the last sound" + (alarm?.let { ", only after ${it.atMs - silenceFrom} ms" } ?: "")
+                if (alarm == null || alarm.atMs - begin > latest) {
+                    problems += "F22: no alarm within $latest ms of the fault" + (alarm?.let { ", only after ${it.atMs - begin} ms" } ?: "")
                 }
             }
             Expect.ANY -> Unit
@@ -377,9 +387,20 @@ class NetworkFaultsE2eTest(private val case: Case) {
         return if (attempts.size > seconds) problems + "F16: ${attempts.size} attempts in $seconds s" else problems
     }
 
-    private fun <T> watch(sessionEndsAllowed: Boolean, body: (FaultWatch) -> T): T {
+    /**
+     * Watches the case. [throughRelay]: the camera is reached through the relay, so the watch knows
+     * when data last reached the app (issue #301); not so with the Wi-Fi off or airplane mode.
+     */
+    private fun <T> watch(sessionEndsAllowed: Boolean, throughRelay: Boolean = true, body: (FaultWatch) -> T): T {
         SystemClock.sleep(SETTLE_MS)
-        return FaultWatch(DETECTION_MS, case.graceSeconds * 1_000L, sessionEndsAllowed).use(body)
+        val link = relay().takeIf { throughRelay }
+        return FaultWatch(
+            DETECTION_MS,
+            case.graceSeconds * 1_000L,
+            sessionEndsAllowed,
+            dataSilentForMs = link?.let { it::dataSilentForMs },
+            dataGapsOver = link?.let { it::dataGapsOver },
+        ).use(body)
     }
 
     private fun startConnected(url: String) {
@@ -468,16 +489,23 @@ class NetworkFaultsE2eTest(private val case: Case) {
         private const val MAX_DOUBLINGS = 30
         private const val FIRST_WAIT_MS = 1_000L
 
-        /** F22a, issue #116: an attempt whose session played and went silent ends 5 s after its last sound. */
+        /**
+         * F22a, issue #116, issue #301: an attempt whose session played and went silent ends 5 s
+         * after its last sign of life: its last packet once its data stopped for the detection
+         * time, else its last sound.
+         */
         private const val ATTEMPT_LIMIT_MS = 5_000L
-        private const val DETECTION_TOLERANCE_MS = FaultWatch.DETECTION_TOLERANCE_MS
-        private const val ALARM_TOLERANCE_MS = FaultWatch.ALARM_TOLERANCE_MS
 
         /**
          * N3: what the player still plays after the link stopped is at most 2 s behind reality, and
-         * a second more for the tick of the meter. Measured on the emulator: 0.5 to 1.5 s.
+         * a second more for the tick of the meter. Measured on the emulator: 0.5 to 1.5 s (0.8 s in
+         * `stall-5s` of run 51469078904).
          */
         private const val MAX_BUFFERED_MS = 3_000L
+        private const val DETECTION_TOLERANCE_MS = FaultWatch.DETECTION_TOLERANCE_MS
+        private const val ALARM_TOLERANCE_MS = FaultWatch.ALARM_TOLERANCE_MS
+
+
         private const val CLOCK_TOLERANCE_MS = 100L
 
         /**
@@ -546,8 +574,12 @@ class NetworkFaultsE2eTest(private val case: Case) {
             Case("airplane-mode", Kind.AIRPLANE, 0, outage = Expect.REQUIRED, alarm = Expect.REQUIRED),
         )
 
-        /** The pull requests' sample: one of each family that costs little, 41 s in all (measured: 13, 9.5 and 18 s). */
-        val SAMPLE = listOf("reset", "stall-2s", "rtp-drop-5")
+        /**
+         * The pull requests' sample: one of each family that costs little, 41 s in all (measured: 13,
+         * 9.5 and 18 s), and since PR #302 `stall-5s`, the shortest stall that is an outage (about
+         * 25 s): it is the case that shows when the outage is counted from (issue #301).
+         */
+        val SAMPLE = listOf("reset", "stall-2s", "stall-5s", "rtp-drop-5")
 
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")

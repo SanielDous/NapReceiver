@@ -138,6 +138,8 @@ class MonitoringE2eTest {
         assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
         assertTrue("the tone still arrives, level ${meter.probeDbfs}", meter.probeDbfs in TONE_LEVEL_DBFS)
         assertFalse(MonitorMode.alarm)
+        // F8, issue #323: a camera with a picture track is never told as one without.
+        assertFalse("a picture track is there", MonitorMode.noPictureTrack)
     }
 
     /**
@@ -152,6 +154,10 @@ class MonitoringE2eTest {
 
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         assertTrue("the camera sends AAC: ${DiagnosticLog.text()}", "audio/mp4a-latm" in DiagnosticLog.text())
+        // F8, issue #323: the home screen is told that no picture can come (it says so in place of the picture).
+        assertTrue("no picture track is told: ${DiagnosticLog.text()}", MonitorMode.noPictureTrack)
+        // Issue #356: no picture described at all, not one without a decoder.
+        assertFalse("not told as a picture without a decoder", MonitorMode.pictureUnplayable)
         val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
         meter.probeHz = TEST_TONE_HZ
         waitUntil("the 1000 Hz test tone has its expected level", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
@@ -164,6 +170,9 @@ class MonitoringE2eTest {
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
         assertFalse(MonitorMode.alarm)
+        assertTrue("still no picture track", MonitorMode.noPictureTrack)
+        // Issue #280: without a picture track no first frame is awaited.
+        assertFalse("no picture is awaited", MonitorMode.pictureAwaited)
     }
 
     /**

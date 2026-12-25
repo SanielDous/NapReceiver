@@ -79,6 +79,33 @@ action's default options without `-noaudio` and `-no-window`.
 - The errors sit below Android, in the emulator's sound device (virtio-snd). The app's AudioTrack
   never ran dry; it reports a stall ("device stall time corrected"), and Media3's audio renderer
   is "not ready" for a moment (see "Waits of the player").
+- Images that report the player's position late, for which a run passes the instrumentation
+  argument `positionReportedLate=true`: **API 33** (issue #348, variant A). There, by ear, the
+  sound reached the speaker flat 0.74 to 0.92 s after the camera, and the reported position fell
+  0.41 ms further behind per second of the emulator's uptime (run 51579623294). Beside that, a lag
+  read from the position is larger in later repeats on the same emulator (big run 51523643807:
+  238, 1881 and 2737 ms in three repeats of
+  `NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturn…`; trial 407 alike on two
+  emulators). The drift does not account for the step within one session (307 to 2737 ms in 26 s,
+  at the video decoder's return); it is unexplained, and it was read through the media
+  controller's estimated position, so it may be the estimate's error at a decoder change. With the
+  argument, that test waits up to 10 s instead of 5 s for the returning picture, which follows the
+  reported position (the largest lag measured at a return was 3.15 s, probe run 51443274695, plus
+  up to 2 s for the next key frame). With the argument, too, `LiveLag` reads the sound that waits
+  before the level tap (#309: what the app catches up, N3 "nur Ton, der vor der Ausgabe wartet")
+  and adds the size of the audio track's buffer after the tap, as the session's sink reports it
+  (debug builds; 4000 frames of 8 kHz, about 500 ms, on API 33 in big run 51656579230), instead of
+  reading the position. The track holds at most its size, so the figure counts no less than the
+  lag read from the position on the other images (the tap's own figure can be below zero, -81 ms
+  there, where the camera delivered ahead), and every assertion on the lag
+  (`NotificationPictureE2eTest`'s start and "at most 2 s after the picture's return",
+  `ShortHoldE2eTest`'s held sound and its controlling hold) applies there too; the station lines
+  log the player, the controller and the tap side by side. The owner decided so on 24.12.2026
+  (issue #348); the other images keep the bound by the position. Every other assertion stays. A
+  release build cannot read the track's size (its probe is a stub), so on such an image it fails
+  by design (`LiveLag.trackBufferMs`); the big run's release block runs on API 37.2 only. The big
+  run's `suite.sh` passes the argument from `e2e/big-run/images.txt` (`position-late 33`) on the
+  branch `ci/big-run`. This list is the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
@@ -87,6 +114,69 @@ action's default options without `-noaudio` and `-no-window`.
 - It costs no measurable time: the shards took 1060 to 1199 s with it (the two CIs above) and
   1103 to 1335 s without (six CIs of other pull requests on the same day, 51284818588 to
   51305855715); the release smoke test 340 and 361 s against 261 to 367 s.
+- Its packages come from the runners' apt mirror, which sometimes crawls (25 KB/s, single
+  packages stalling for minutes; the release smoke test of run 51404730916 hit its job limit
+  after 22 minutes in this step, and no test ran). So the step downloads as little as it can:
+  `pulseaudio` depends on `libasound2-plugins`, which pulls in FFmpeg's codecs (about 30 of the
+  40 MB). Nothing of the path uses ALSA (QEMU talks to PulseAudio itself, `host-ear.py` records
+  with `parec`), so an empty package that provides `libasound2-plugins` stands in for it. apt
+  retries a stalled download (`Acquire::Retries=3`, `Acquire::http::Timeout=30`), and the step
+  has a limit of 6 minutes. A mirror that crawls steadily (20 to 30 KB/s, so that no retry starts)
+  still ran out of those 6 minutes in 3 of about 510 jobs with the step over the last 148 runs of
+  CI, the audible block and the big run (CI 51520229647 and 51546370916, big run 51456837247). So the downloaded `.deb` files are cached with
+  `actions/cache`, keyed on the runner image (`ImageOS`, `ImageVersion`) and on
+  `emulator-audio.sh`: with the cache the step installs them without the mirror
+  (`EMULATOR_AUDIO_DEBS`, `dpkg -i` of exactly those files; `apt-get` would resolve them against
+  the image's older package lists and download anyway), and only the first job of a new image
+  downloads them. A job whose cached files do not suffice says so in a warning, "Audio packages
+  from the mirror", and downloads as before. When it fails, `emulator-audio-failed.sh` names the job's failure in
+  an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
+  packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
+
+## Screens: sizes, fonts, languages
+
+`ScreenMatrixTest` (issue #264) shows every screen of the app with made-up states (no camera, no
+network) and checks each with `ScreenChecks`: no text cut off, broken inside a word, overlapped or
+standing half behind a pinned button (the bottom of the home screen); the safety notes, the state
+and "Acknowledge alarm" in view or reachable by scrolling; touch targets of at least 48 x 48 dp;
+a label for TalkBack on whatever can be tapped. All findings of one configuration are listed
+together in one failure. `SetupPicturesTest` and `CameraPicturesTest` run the same checks on each
+picture they take.
+
+The screens: the home screen without a camera, off, connecting, connected, interrupted, during an
+alarm and a test alarm, with the notice that monitoring ended, with the notes about the phone
+("Do not disturb" would silence the alarm, sound on Bluetooth, the media volume at zero under "Do
+not disturb", #284), and its choice of the camera; the
+checks before the start with every problem; the alarm screen (also of the test alarm); every page
+of the setup, also with the test alarm sounding; the list of cameras, also locked during an alarm;
+the assistant's pages find, sign in and check; the camera search and the choice of streams; the
+page of a stored camera, also locked while monitoring runs; the list of the settings, each of its
+pages with "Advanced" open, and its safety note; the log.
+
+The matrix is the eight languages, the font scales 1.0, 1.3 and 2.0, and seven windows:
+`phone-small` 320x640, `phone` 411x891, `store-phone` 411x731 (the phone of the store pictures),
+`foldable-outer` 360x800, `foldable-inner` 673x841, `tablet-landscape` 1280x800 and
+`tablet-upright` 800x1280 dp. The pipeline has one emulator, an upright phone: each window is
+simulated in a box of that size at a density that fits it on the emulator, with the bars of a
+phone (24 dp at the top, 48 dp at the bottom); dialogs keep the width of the emulator's window.
+
+- In every pull request (shard 6) the class runs a sample only, without arguments: the home
+  screen during an alarm on the store phone in Spanish and German at font scale 1.0; the home
+  screen in Spanish on the small phone at 1.3 drawn as before PR 282, without the room the picture
+  makes and without the fade (the counter-proof: the check must find the safety note behind the
+  buttons there); the alarm screen and the safety note of the setup on the small phone in French
+  at 2.0; a page of the settings; a tablet; the notes about the phone of #284 in German at 2.0 and Polish at 1.3 on the small
+  phone, with the check before the start; and the home screen during an alarm on the small phone
+  at 1.3 and 2.0 in all eight languages, where the safety note is reached only by scrolling (the
+  logcat line `at rest:` of `ScreenChecks` says how many of its lines stand in view). On the
+  home screen the check also expects the fade `home_more_below` exactly while more is below.
+- `-Pandroid.testInstrumentationRunnerArguments.screens=all` runs the whole matrix: one test per
+  language, window and font scale (168), each with every screen. Block 6 ("screens") of the big run
+  (PR #275) runs it, with this argument and the class.
+- A slice, to prove a finding cheaply: `screensLanguages=es,it`, `screensSizes=store-phone`,
+  `screensFonts=1.0` and `screensCases=home-alarm` (ids in `ScreenMatrixTest.Case`), each a
+  comma-separated list; any of them alone runs the matrix narrowed to it. For example
+  `./gradlew :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ScreenMatrixTest -Pandroid.testInstrumentationRunnerArguments.screensLanguages=es,it -Pandroid.testInstrumentationRunnerArguments.screensCases=home-alarm`.
 
 ## Audible sound
 
@@ -183,21 +273,36 @@ instrumentation argument `cameraVariety=all` the full set, in block 5 of the big
 
 - `CameraVarietyE2eTest`: the check of the setup, saving, monitoring with tone and picture (size
   from the player, frame rate and bit rate counted in the relay), 10 s without an outage, then
-  the camera switched off and the alarm. Sample: 2K (2560x1440) at 15 fps. Full set: also Full HD
-  at 25 fps with about 6 Mbit/s, 718x404 at 10 fps, upright 360x640 at 30 fps, 320x240 at 5 fps
-  with a key frame every 4 s, sound only ("Save anyway"), picture only (no saving at all). The
-  pictures are the paths `variety-...` of `mediamtx.yml`, started when asked for.
+  the camera switched off and the alarm. Every start plays its sound soon after it is ready and
+  connects within the detection time, without waiting for the picture (issue #280). Sample: 2K
+  (2560x1440) at 15 fps, and 320x240 at 5 fps with a key frame every 4 s (the start that waited
+  longest for its picture). Full set: also Full HD at 25 fps with about 6 Mbit/s, 718x404 at
+  10 fps, upright 360x640 at 30 fps, sound only ("Save anyway", and the home screen says in place
+  of the picture that the camera sends none), picture only (no saving at all). The pictures are
+  the paths `variety-...` of `mediamtx.yml`, started when asked for.
 - `CameraRestartE2eTest`: the camera restarts and comes back with another session description;
   `TrackRelay.servedPath` leads the app's requests to another path. Sample: from H.264 and G.711, AAC and H.264 change
-  places and payload types with another picture size, then H.264 and AAC. Full set: also a restart without
+  places and payload types with another picture size, then H.264 and AAC; and a camera that first
+  sends sound only (the home screen says in place of the picture that it sends none) and comes back
+  with a picture, which takes those words away. Full set: also a restart without
   the sound track (alarm, cause "The stream has no sound") and back.
 - `CameraCredentialsE2eTest`: a long camera name with odd characters, and credentials with a space,
   `+ & @ : / ? # %41` and letters outside ASCII; `TrackRelay.account` plays a camera that asks for
   them (MediaMTX takes only a few characters in a password and its Basic sign-in refuses a colon).
-  Sample: Digest, typed into the fields. Full set: also the whole address pasted with Basic, and a
+  Sample: Digest, typed into the fields, and the whole address pasted with Basic. Full set: also a
   password of 64 characters (Media3 breaks its Basic header into two lines). The check passes, the
   camera is saved as typed, monitoring connects again by itself, and neither name nor credentials
   are in the detailed log.
+
+`UnplayablePictureE2eTest` (in the pull request's shards) plays a picture that no decoder of the
+phone takes: the emulator's images decode every picture format Media3 takes from RTSP, so the test
+takes every decoder away from the picture (`MonitorService.noVideoDecoderForTests`) and expects
+the words of a picture this phone cannot show in place of the picture (F8, issues #323 and #356),
+„Ton ja, aber dieses Handy kann das Bild nicht zeigen“ from the camera check (F1), no hint to
+another stream there (typed by hand, the camera named none), and the same sentence with the hint
+to „Haupt-Stream“ from the connection test in the camera's settings. Its log names the image's
+video decoders. The hint on the check page, with streams the camera named, is in `ScreenMatrixTest`
+(`camera-check-unplayable`); when it shows is decided in core (`StreamChoiceTest`).
 
 ## Store screenshots
 

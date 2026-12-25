@@ -61,6 +61,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -73,6 +74,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
@@ -81,19 +83,25 @@ import io.github.sanieldous.napreceiver.core.view.ZoomSection
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.device.BatteryNow
+import io.github.sanieldous.napreceiver.playback.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.Accessibility
+import io.github.sanieldous.napreceiver.ui.AlarmToneNotes
+import io.github.sanieldous.napreceiver.ui.CameraChoice
 import io.github.sanieldous.napreceiver.ui.HomeChipWarning
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
 import io.github.sanieldous.napreceiver.ui.MIN_PICTURE_SHARE
+import io.github.sanieldous.napreceiver.ui.MIN_PLACEHOLDER_SP
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.PictureZoom
 import io.github.sanieldous.napreceiver.ui.StateTone
+import io.github.sanieldous.napreceiver.ui.nameRowAsBeforeForTests
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -125,6 +133,9 @@ class HomeLayoutUiTest {
 
     /** F8a: the screen is shown in the small window of picture-in-picture. */
     private var pictureInPicture = false
+
+    /** Issue #250, F1a: the stored cameras the state card offers to choose from; none by default. */
+    private var choices by mutableStateOf(emptyList<CameraChoice>())
 
     /**
      * F8a, issue #242: the small window of picture-in-picture, 240 x 135 dp, at twice the font size
@@ -205,6 +216,15 @@ class HomeLayoutUiTest {
                 R.string.home_no_picture_yet,
             ),
             Case("connected", connected, StateTone.CALM, R.string.home_icon_connected, context.getString(R.string.watchdog_connected), null),
+            // Issue #280: the sound plays before the first frame; the picture says that none came yet.
+            Case(
+                "connected, no picture yet",
+                connected.copy(pictureAwaited = true),
+                StateTone.CALM,
+                R.string.home_icon_connected,
+                context.getString(R.string.watchdog_connected),
+                R.string.home_no_picture_yet,
+            ),
             Case(
                 "muted",
                 connected.copy(silent = true, hearingInState = true, stateText = context.getString(R.string.watchdog_connected_muted)),
@@ -257,6 +277,129 @@ class HomeLayoutUiTest {
             if (case.ui.running) compose.onNodeWithTag("home_mute").assertIsEnabled()
             save("portrait-${case.name}")
         }
+    }
+
+    /**
+     * Issue #329: the camera's name and the state read as one. With two cameras and monitoring off
+     * the name is a button whose row is 48 dp high to tap (F1a), more than its words; the state
+     * follows the words, not that row, as it does where the name cannot be tapped. The row stays
+     * 48 dp high and whole inside the card, and the name stays above the state. In every state of
+     * the card, with a short name and one of two lines, at three font sizes, on a small phone, a
+     * phone, a tablet and in a low window. Counter-proof: placed as before the fix
+     * ([nameRowAsBeforeForTests]), the gap at the usual font is too large.
+     */
+    @Test
+    fun theCameraNameAndTheStateStandTogether() {
+        var ui by mutableStateOf(MonitorUi())
+        choices = listOf(
+            CameraChoice(nursery.id, nursery.settings.name, "192.0.2.10"),
+            CameraChoice("home-layout-test-2", "Hallway", "192.0.2.11"),
+        )
+        val connecting = MonitorUi(
+            state = WatchdogState.INTERRUPTED,
+            starting = true,
+            stateText = context.getString(R.string.watchdog_connecting),
+            battery = BatteryNow(64, onCharger = false),
+        )
+        val states = listOf("off" to MonitorUi(), "connecting" to connecting, "connected" to connected, "interrupted" to interrupted, "alarm" to alarm)
+        val twoLines = "Kinderzimmer oben am Fenster links"
+        class Case(val name: String, val look: Look, val cameraName: String, val ui: MonitorUi)
+        val cases = buildList {
+            for ((width, height) in listOf(SMALL_WIDTH_DP to SMALL_HEIGHT_DP, PHONE_WIDTH_DP to PHONE_HEIGHT_DP, TABLET_WIDTH_DP to TABLET_HEIGHT_DP)) {
+                for (font in listOf(1f, 1.3f, 2f)) {
+                    for (cameraName in listOf("Nursery", twoLines)) {
+                        val short = if (cameraName == twoLines) "long" else "short"
+                        add(Case("${width}x$height-font$font-$short-off", Look(width, height, font, Locale.GERMAN), cameraName, MonitorUi()))
+                    }
+                }
+            }
+            for ((state, value) in states.drop(1)) {
+                for (font in listOf(1f, 2f)) add(Case("${PHONE_WIDTH_DP}x$PHONE_HEIGHT_DP-font$font-$state", Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, font, Locale.GERMAN), "Nursery", value))
+            }
+            // A low window in landscape, where the card has its compact padding.
+            add(Case("${LANDSCAPE_WIDTH_DP}x$LOW_NAME_HEIGHT_DP-off", Look(LANDSCAPE_WIDTH_DP, LOW_NAME_HEIGHT_DP, 1f, Locale.GERMAN), "Nursery", MonitorUi()))
+        }
+        screen(cases.first().look) { ui }
+        val failures = mutableListOf<String>()
+        fun gap(what: String): Float {
+            val name = compose.onNodeWithTag("home_title", useUnmergedTree = true).fetchSemanticsNode()
+            val state = unclipped("home_state")
+            val nameBox = Rect(name.positionInRoot, name.size.toSize())
+            if (nameBox.right > state.left && nameBox.bottom > state.top + PIXEL_SLACK) failures += "$what: the name $nameBox reaches into the state $state"
+            return (state.top - nameBox.bottom) / density
+        }
+        for (case in cases) {
+            compose.runOnIdle {
+                camera = nursery.copy(settings = nursery.settings.copy(name = case.cameraName))
+                ui = case.ui
+            }
+            show(case.look)
+            save("name-${case.name}")
+            val gap = gap(case.name)
+            if (gap < -PIXEL_SLACK / density || gap > MAX_NAME_GAP_DP + PIXEL_SLACK / density) {
+                failures += "${case.name}: ${"%.1f".format(gap)} dp between the name and the state, not 0 to $MAX_NAME_GAP_DP dp"
+            }
+            val targets = compose.onAllNodesWithTag("home_choose_camera").fetchSemanticsNodes()
+            if (case.ui.running) {
+                if (targets.isNotEmpty()) failures += "${case.name}: the camera can be chosen while monitoring runs"
+                continue
+            }
+            val target = targets.singleOrNull()
+            if (target == null) {
+                failures += "${case.name}: the name cannot be tapped to choose the camera"
+                continue
+            }
+            val placed = Rect(target.positionInRoot, target.size.toSize())
+            if (placed.height / density < MIN_TOUCH_DP - PIXEL_SLACK / density) failures += "${case.name}: the name's row is ${placed.height / density} dp high, less than $MIN_TOUCH_DP dp"
+            val drawn = target.boundsInRoot
+            if (abs(drawn.top - placed.top) > PIXEL_SLACK || abs(drawn.bottom - placed.bottom) > PIXEL_SLACK) {
+                failures += "${case.name}: the name's row is laid out at $placed but cut to $drawn"
+            }
+        }
+
+        // The row of 48 dp is tapped where it lies over the top of the state and where it reaches
+        // into the card's padding above the name: both open the choice (review of PR 342).
+        compose.runOnIdle {
+            camera = nursery
+            ui = MonitorUi()
+        }
+        show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, Locale.GERMAN))
+        val row = compose.onNodeWithTag("home_choose_camera").fetchSemanticsNode().size
+        for ((where, y) in listOf("over the state" to row.height - EDGE_TAP_PX, "in the card's padding" to EDGE_TAP_PX)) {
+            compose.onNodeWithTag("home_choose_camera").performTouchInput { click(Offset(centerX, y)) }
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("home_camera_chooser").fetchSemanticsNodes().isEmpty()) {
+                failures += "a tap on the name's row $where (${y.toInt()} px of ${row.height}) does not open the choice"
+            } else {
+                compose.onNodeWithTag("home_choose_home-layout-test-2").performClick()
+                compose.waitForIdle()
+            }
+        }
+        // The row held pressed, for the owner's eye: its highlight over the top of the state.
+        savePressed("name-pressed")
+
+        // Counter-proof: the state below the whole row, as before the fix. The flag is no state
+        // Compose watches: it is set while monitoring runs, and the row of the name comes, and its
+        // texts are measured anew, when monitoring is off again.
+        try {
+            nameRowAsBeforeForTests = true
+            compose.runOnIdle {
+                camera = nursery
+                ui = connected
+            }
+            show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, Locale.GERMAN))
+            compose.runOnIdle { ui = MonitorUi() }
+            compose.waitForIdle()
+            save("name-as-before")
+            savePressed("name-pressed-as-before")
+            val old = gap("as before")
+            if (old <= MAX_NAME_GAP_DP) failures += "counter-proof: placed as before the fix the gap is ${"%.1f".format(old)} dp, which the test should find too large"
+        } finally {
+            nameRowAsBeforeForTests = false
+            compose.runOnIdle { camera = nursery }
+            choices = emptyList()
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     /**
@@ -595,6 +738,277 @@ class HomeLayoutUiTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * F23, issue #326: during an alarm whose tone is not heard, the sentence of the alarm screen
+     * stands on the red card below the state, in every language with the longer of its two long
+     * forms (alarm volume zero, a mode such as "Do not disturb"), on the store phone and the phone
+     * at the normal font and on the store phone and a small phone at larger fonts. It is laid out
+     * whole and comes whole into view above "Acknowledge alarm", at rest or scrolled to; the first
+     * line of the state stays in view above the acknowledge, which takes a tap (F8). All cases are
+     * looked at before the test fails.
+     */
+    @Test
+    fun duringAnAlarmWithoutItsToneTheSentenceStandsWholeInEveryLanguage() {
+        class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets)
+        val storeBars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        val cases = listOf(
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, storeBars),
+            Case(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, storeBars),
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1.3f, storeBars),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1.3f, WindowInsets(0)),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, WindowInsets(0)),
+        )
+        var words by mutableStateOf(context.resources)
+        fun longest(resources: Resources): AlarmToneNote =
+            listOf(AlarmToneNote.VOLUME_ZERO, AlarmToneNote.SILENCED_BY_MODE).maxBy { resources.getString(alarmToneNoteText(it)).length }
+        fun look(case: Case, locale: Locale) = Look(case.widthDp, case.heightDp, case.fontScale, locale, case.insets)
+        try {
+            AlarmToneNotes.fixedForTests = longest(resources(Locale.ENGLISH))
+            screen(look(cases.first(), Locale.ENGLISH)) {
+                alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+            }
+            val failures = mutableListOf<String>()
+            for (locale in APP_LOCALES) {
+                val note = longest(resources(locale))
+                for (case in cases) {
+                    // Before the new look: its screen reads the sentence when it is built.
+                    AlarmToneNotes.fixedForTests = note
+                    compose.runOnIdle { words = resources(locale) }
+                    show(look(case, locale))
+                    val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale} $note"
+                    save("alarm-tone-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
+                    val found = compose.onAllNodesWithTag("home_alarm_tone_missing").fetchSemanticsNodes()
+                    if (found.isEmpty()) {
+                        failures += "$what: no sentence on the card"
+                        continue
+                    }
+                    val line = found.single()
+                    val expected = words.getString(alarmToneNoteText(note))
+                    if (line.config.getOrNull(SemanticsProperties.Text)?.joinToString("") != expected) failures += "$what: the sentence says something else"
+                    val text = layout(line)
+                    if ((0 until text.lineCount).any { text.isLineEllipsized(it) } || text.getLineBottom(text.lineCount - 1) > text.size.height + 1f) {
+                        failures += "$what: the sentence is not laid out whole"
+                    }
+                    val card = unclipped("home_state_tone")
+                    val shownLine = unclipped("home_alarm_tone_missing")
+                    if (shownLine.top < card.top - 1f || shownLine.bottom > card.bottom + 1f) failures += "$what: the sentence $shownLine stands outside the card $card"
+                    runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
+                    // At rest, or scrolled to: whole between the top of the view and the acknowledge.
+                    // A sentence higher than that room (twice the font on a small phone) is read
+                    // by scrolling through it: its first line comes to the top of the view, its
+                    // last line above the acknowledge.
+                    scrollBy(-FAR)
+                    val room = unclipped("home_acknowledge").top - viewTop()
+                    fun topInView() = unclipped("home_alarm_tone_missing").top >= viewTop() - 1f
+                    fun bottomInView() = unclipped("home_alarm_tone_missing").bottom <= unclipped("home_acknowledge").top + 1f
+                    if (topInView() && bottomInView()) continue
+                    scrollBy(unclipped("home_alarm_tone_missing").top - viewTop())
+                    if (unclipped("home_alarm_tone_missing").height <= room) {
+                        if (!topInView() || !bottomInView()) failures += "$what: scrolled to, the sentence ${unclipped("home_alarm_tone_missing")} is not whole above the acknowledge ${unclipped("home_acknowledge")}"
+                        continue
+                    }
+                    if (!topInView()) failures += "$what: the start of the sentence ${unclipped("home_alarm_tone_missing")} does not come into view below ${viewTop()}"
+                    scrollBy(unclipped("home_alarm_tone_missing").bottom - unclipped("home_acknowledge").top)
+                    if (!bottomInView()) failures += "$what: the end of the sentence ${unclipped("home_alarm_tone_missing")} does not come into view above ${unclipped("home_acknowledge")}"
+                }
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally {
+            AlarmToneNotes.fixedForTests = null
+        }
+    }
+
+    /**
+     * F8, F23, F27, #284 (review of PR #344, S4; owner decision of 24.12.2026): the fullest home
+     * screen of an alarm, a real alarm under a mode that silences alarms while monitoring runs.
+     * Before the alarm, the note of #284 stands with its button. During the alarm the card names
+     * the mode and only the button stays below it: the note is left out. After the acknowledge,
+     * with the outage going on, the note is back beside the button. In every language, on the
+     * store phone at the normal font and on a small phone at twice the font; during the alarm the
+     * picture stays at half its height at least (or keeps its size where even that is not
+     * enough), the first line of the state stays in view above "Acknowledge alarm", which takes a
+     * tap, and the sentence and the button can be scrolled into view. At every step there is
+     * exactly one way to the mode's page (review of PR #357); the test alarm and the alarm that
+     * says monitoring ended, with monitoring off, have it below the card's sentence instead. All
+     * cases are looked at before the test fails.
+     */
+    @Test
+    fun anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge() {
+        class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets)
+        val cases = listOf(
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, WindowInsets(0)),
+        )
+        fun look(case: Case, locale: Locale) = Look(case.widthDp, case.heightDp, case.fontScale, locale, case.insets)
+        var ui by mutableStateOf(connected)
+        try {
+            AlarmToneNotes.fixedForTests = AlarmToneNote.SILENCED_BY_MODE
+            screen(look(cases.first(), Locale.ENGLISH)) { ui }
+            val failures = mutableListOf<String>()
+            for (locale in APP_LOCALES) {
+                val words = resources(locale)
+                for (case in cases) {
+                    val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale}"
+                    // Before the alarm, during monitoring under the mode: the note with its button.
+                    compose.runOnIdle {
+                        ui = connected.copy(stateText = words.getString(R.string.watchdog_connected), alarmSilencedByDnd = true)
+                    }
+                    show(look(case, locale))
+                    for (tag in listOf("home_dnd_hint", "home_open_dnd")) {
+                        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag outside an alarm"
+                    }
+                    compose.runOnIdle { ui = connected.copy(stateText = words.getString(R.string.watchdog_connected)) }
+                    show(look(case, locale))
+                    val full = unclipped("video")
+                    compose.runOnIdle {
+                        ui = alarm.copy(
+                            stateText = words.getString(R.string.card_alarm),
+                            stateCause = words.getString(R.string.cause_player_error),
+                            alarmSilencedByDnd = true,
+                        )
+                    }
+                    compose.waitForIdle()
+                    save("alarm-under-mode-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
+                    val picture = unclipped("video")
+                    if (picture.height < full.height * MIN_PICTURE_SHARE - 1f) failures += "$what: the picture $picture is below half its height $full"
+                    for (tag in listOf("home_alarm_tone_missing", "home_open_dnd")) {
+                        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag"
+                    }
+                    oneWayToTheMode("$what, during the alarm", "home_open_dnd")?.let { failures += it }
+                    // Owner decision of 24.12.2026: during the alarm the card says it; the note is left out.
+                    if (compose.onAllNodesWithTag("home_dnd_hint").fetchSemanticsNodes().isNotEmpty()) failures += "$what: the note on the mode stands beside the card's sentence"
+                    runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
+                    for (tag in listOf("home_alarm_tone_missing", "home_open_dnd")) {
+                        runCatching { compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed() }
+                            .onFailure { failures += "$what: $tag cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
+                    }
+                    // Acknowledged, the outage goes on (the watchdog stays in ALARM, without sound):
+                    // the card no longer says the sentence, and the note is back with its button.
+                    compose.runOnIdle { ui = ui.copy(alarmSounding = false) }
+                    compose.waitForIdle()
+                    for (tag in listOf("home_dnd_hint", "home_open_dnd")) {
+                        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag after the acknowledge"
+                    }
+                    oneWayToTheMode("$what, acknowledged", "home_open_dnd")?.let { failures += it }
+                    // Monitoring off: the test alarm, and the alarm that says monitoring ended (F41).
+                    val off = listOf(
+                        "test alarm" to MonitorUi(testAlarmSounding = true),
+                        "monitoring ended" to MonitorUi(
+                            alarmSounding = true,
+                            stateText = words.getString(R.string.alarm_title_ended),
+                            stateCause = words.getString(R.string.cause_ended_not_resumed),
+                        ),
+                    )
+                    for ((which, state) in off) {
+                        compose.runOnIdle { ui = state }
+                        compose.waitForIdle()
+                        oneWayToTheMode("$what, $which", "home_alarm_tone_missing_open_dnd")?.let { failures += it }
+                        // Review of PR #358: with the button below the card's sentence, the first
+                        // line of the state still stands above "Acknowledge alarm", which takes a
+                        // tap. Monitoring is off, so the start (or the way to the camera) stands
+                        // where mute and stop stand while monitoring runs.
+                        scrollBy(-FAR)
+                        val main = listOf("home_start", "home_setup_camera")
+                            .filter { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+                        if (main.isEmpty()) failures += "$what, $which: neither home_start nor home_setup_camera"
+                        runCatching { assertAlarmInReach(stateStart = true, what = "$what, $which", buttons = main) }
+                            .onFailure { failures += it.message.orEmpty() }
+                        runCatching { compose.onNodeWithTag("home_alarm_tone_missing_open_dnd").performScrollTo().assertIsDisplayed() }
+                            .onFailure { failures += "$what, $which: the button cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
+                    }
+                }
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally {
+            AlarmToneNotes.fixedForTests = null
+        }
+    }
+
+    /** Review of PR #357: of the two ways to the mode's page, exactly [expected] stands; else what is wrong. */
+    private fun oneWayToTheMode(what: String, expected: String): String? {
+        val counts = listOf("home_open_dnd", "home_alarm_tone_missing_open_dnd")
+            .associateWith { compose.onAllNodesWithTag(it).fetchSemanticsNodes().size }
+        return if (counts[expected] == 1 && counts.values.sum() == 1) null else "$what: the ways to the mode's page are $counts, expected one $expected"
+    }
+
+    /**
+     * F5a, F8, O13: the words in place of the picture stand whole, in one of three forms. With room
+     * ("symbol"): the symbol above them and margins of 16 dp. Without room for the symbol ("tight"):
+     * no symbol, margins of 8 dp, the words at their size. Where even that is too low ("smaller"):
+     * smaller words, down to [MIN_PLACEHOLDER_SP]. "Bild ist alt" and "Bild hängt", the longest of these words, and
+     * "Diese Kamera sendet kein Bild" of a camera with sound only (issue #323), in every language on
+     * the narrowest phone at font 1.0, 1.3 and 2.0, without an alarm. Read from the layout
+     * that is drawn: its font size and whether its lines stand outside its box. Each of the three
+     * forms must turn up, so that both sides of each line are proven.
+     */
+    @Test
+    fun theWordsInPlaceOfThePictureStandWholeInEachOfTheirForms() {
+        var words by mutableStateOf(context.resources)
+        var kind by mutableStateOf("old")
+        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, Locale.ENGLISH)) {
+            connected.copy(
+                stateText = words.getString(R.string.watchdog_connected),
+                pictureOld = kind != "none" && kind != "unplayable",
+                videoOff = kind == "stuck",
+                noPictureTrack = kind == "none" || kind == "unplayable",
+                // Issue #356: a picture track no decoder of this phone takes.
+                pictureUnplayable = kind == "unplayable",
+            )
+        }
+        val forms = mutableMapOf<String, MutableList<String>>()
+        val failures = mutableListOf<String>()
+        var full: Float? = null
+        for (locale in APP_LOCALES) {
+            for (font in listOf(1f, 1.3f, 2f)) {
+                for (form in listOf("old", "stuck", "none", "unplayable")) {
+                    compose.runOnIdle {
+                        words = resources(locale)
+                        kind = form
+                    }
+                    show(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, font, locale))
+                    val expected = words.getString(
+                        when (form) {
+                            "stuck" -> R.string.home_picture_stuck
+                            "none" -> R.string.home_picture_none
+                            "unplayable" -> R.string.home_picture_unplayable
+                            else -> R.string.home_picture_old
+                        },
+                    )
+                    val what = "${locale.toLanguageTag()} font $font $form"
+                    val node = compose.onNode(hasText(expected) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
+                        .fetchSemanticsNode()
+                    val text = layout(node)
+                    // The size auto-sizing chose: the semantics hand over the drawn layout, but with
+                    // the text's own style at its full size (TextAnnotatedStringNode of foundation
+                    // 1.13). The paragraphs are those drawn, so their width on one line, against the
+                    // same words measured at the full size, gives the size drawn.
+                    val input = text.layoutInput
+                    val atFull = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
+                        .measure(input.text, input.style, softWrap = false, skipCache = true)
+                        .multiParagraph.intrinsics.maxIntrinsicWidth
+                    val size = input.style.fontSize.value * text.multiParagraph.intrinsics.maxIntrinsicWidth / atFull
+                    val symbol = compose.onAllNodesWithTag("home_no_picture_symbol", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                    val outside = text.hasVisualOverflow &&
+                        (text.getLineBottom(text.lineCount - 1) > node.size.height + 1f ||
+                            (0 until text.lineCount).any { text.getLineRight(it) - text.getLineLeft(it) > node.size.width + 1f })
+                    Log.i("HomeLayoutUiTest", "no picture: $what: ${"%.2f".format(size)}sp, ${text.lineCount} lines, lines of ${(text.getLineBottom(0) - text.getLineTop(0)).toInt()} px, symbol $symbol, layout ${text.size} in ${node.size}, overflow ${text.hasVisualOverflow}")
+                    if (outside || (0 until text.lineCount).any { text.isLineEllipsized(it) }) failures += "$what: not whole at ${size}sp, ${text.lineCount} lines, layout ${text.size} in ${node.size}"
+                    if (size < MIN_PLACEHOLDER_SP - SIZE_SLACK_SP) failures += "$what: ${size}sp, below the least size"
+                    if (symbol) {
+                        // With the symbol the words have their full size, the same in every case.
+                        if (full == null) full = size
+                        if (abs(size - full!!) > SIZE_SLACK_SP) failures += "$what: ${size}sp beside the symbol, not the full ${full}sp"
+                    }
+                    forms.getOrPut(if (symbol) "symbol" else if (full != null && size >= full!! - SIZE_SLACK_SP) "tight" else "smaller") { mutableListOf() } += what
+                }
+            }
+        }
+        // The first case, English at font 1.0, has the symbol: so the full size was known before any other.
+        assertTrue("the first case has the symbol: $forms", forms["symbol"]?.firstOrNull() == "en font 1.0 old")
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        for (form in listOf("symbol", "tight", "smaller")) assertTrue("form ($form) turns up: $forms", forms[form].orEmpty().isNotEmpty())
     }
 
     /**
@@ -1001,6 +1415,33 @@ class HomeLayoutUiTest {
         val section = checkNotNull(zoomStore.load()).section
         assertTrue("zoomed left of the middle: $section", section.centerX < 0.5f - OFF_MIDDLE)
         assertEquals("at the height of the middle: $section", 0.5f, section.centerY, CENTER_SLACK)
+    }
+
+    /**
+     * F8, F8a, issue #323: a camera with sound only, connected. The place of the picture says that
+     * the camera sends none, before "Bild ist alt" (which cannot come without a picture track, but
+     * the order is pinned here), on the home screen and in the full screen; in the small window
+     * only the symbol, without words, as for every placeholder there.
+     */
+    @Test
+    fun aCameraWithSoundOnlySaysSoInPlaceOfThePicture() {
+        val none = context.getString(R.string.home_picture_none)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected.copy(noPictureTrack = true, pictureOld = true) }
+        fun words() = compose.onAllNodes(hasText(none) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
+        words().assertCountEquals(1)
+        compose.onAllNodes(hasText(context.getString(R.string.home_picture_old)), useUnmergedTree = true).assertCountEquals(0)
+        save("picture-none")
+
+        compose.onNodeWithTag("home_fullscreen").performClick()
+        compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
+        words().assertCountEquals(1)
+        save("picture-none-fullscreen")
+
+        compose.runOnIdle { pictureInPicture = true }
+        show(Look(PIP_WIDTH_DP, PIP_HEIGHT_DP))
+        compose.onAllNodesWithTag("home_no_picture_symbol", useUnmergedTree = true).assertCountEquals(1)
+        words().assertCountEquals(0)
+        save("pip-picture-none")
     }
 
     /**
@@ -1533,10 +1974,16 @@ class HomeLayoutUiTest {
     /**
      * "Acknowledge alarm" stands whole between the top bar and the gesture bar ([bottomDp]) and
      * takes a tap. The state stands above it, whole ([stateWhole]) or with its first line
-     * ([stateStart]). Mute and stop stand below it, or follow the content above it and come into
-     * view by scrolling, uncovered.
+     * ([stateStart]). Mute and stop ([buttons]; with monitoring off, the start) stand below it, or
+     * follow the content above it and come into view by scrolling, uncovered.
      */
-    private fun assertAlarmInReach(bottomDp: Int = 0, stateWhole: Boolean = false, stateStart: Boolean = false, what: String = "") {
+    private fun assertAlarmInReach(
+        bottomDp: Int = 0,
+        stateWhole: Boolean = false,
+        stateStart: Boolean = false,
+        what: String = "",
+        buttons: List<String> = listOf("home_mute", "home_stop"),
+    ) {
         val viewTop = viewTop()
         val viewBottom = bounds(SCREEN_TAG).bottom - bottomDp * density
         // Where it is and how large it is, not only the part that is in view.
@@ -1553,7 +2000,6 @@ class HomeLayoutUiTest {
         compose.onNodeWithTag("home_acknowledge").performClick()
         compose.runOnIdle { assertEquals("$what: the tap acknowledges", before + 1, acknowledged) }
 
-        val buttons = listOf("home_mute", "home_stop")
         val pinned = buttons.all { unclipped(it).top >= acknowledge.bottom - 1f && unclipped(it).bottom <= viewBottom + 1f }
         if (pinned) return
         // Mute and stop scroll with the content: at its end they stand above the acknowledge,
@@ -1737,6 +2183,7 @@ class HomeLayoutUiTest {
             onOpenCamera = { },
             onOpenSettings = { },
             pictureZoom = kept,
+            cameraChoices = choices,
         )
     }
 
@@ -1753,6 +2200,20 @@ class HomeLayoutUiTest {
             file.parentFile?.mkdirs()
             file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
         }.onFailure { Log.w("HomeLayoutUiTest", "picture $name not saved: ${it.javaClass.simpleName}") }
+    }
+
+    /**
+     * Saves the screen while the camera's name is held pressed, its highlight drawn, and lets go
+     * without a tap (the press is cancelled). The press of a row in scrolling content is shown
+     * after a short wait, which the clock passes.
+     */
+    private fun savePressed(name: String) {
+        compose.onNodeWithTag("home_choose_camera").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(PRESS_SHOWN_MS)
+        compose.waitForIdle()
+        save(name)
+        compose.onNodeWithTag("home_choose_camera").performTouchInput { cancel() }
+        compose.waitForIdle()
     }
 
     private fun layout(node: SemanticsNode): TextLayoutResult {
@@ -1970,7 +2431,26 @@ class HomeLayoutUiTest {
         /** The least size of a touch target. */
         const val MIN_TOUCH_DP = 48
 
+        /**
+         * Issue #329: the most room between the box of the camera's name and the box of the state.
+         * The arrow of a choosable name is 24 dp high, 2 dp more than the name at the usual font;
+         * before the fix the row of 48 dp put 14 dp there.
+         */
+        const val MAX_NAME_GAP_DP = 3f
+
+        /** Review of PR 342: a tap this many pixels inside an edge of the name's row. */
+        const val EDGE_TAP_PX = 2f
+
+        /** Past the wait before a press in scrolling content shows, and its highlight grown. */
+        const val PRESS_SHOWN_MS = 1_000L
+
+        /** Issue #329: a window in landscape low enough for the compact state card. */
+        const val LOW_NAME_HEIGHT_DP = 360
+
         const val SMALL_WIDTH_DP = 320
+
+        /** How far a font size read from the drawn words may be off by rounding of their widths. */
+        const val SIZE_SLACK_SP = 0.1f
         const val SMALL_HEIGHT_DP = 640
 
         /** O13: the phone of the store pictures, 1080 x 1920 px at 420 dpi. */

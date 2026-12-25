@@ -21,6 +21,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">strumień w tle nie odpowiada, działa strumień główny</string>
     <string name="home_stream_fallback">Strumień w tle nie odpowiada. Do końca monitorowania również w tle działa strumień główny, co zużywa więcej baterii i danych. Sprawdź strumienie na stronie kamery.</string>
+    <string name="home_sound_delayed">Dźwięk dociera z opóźnieniem kilku sekund. Zwykle połączenie z kamerą jest za wolne dla jej strumienia; wtedy pomaga lepszy zasięg Wi-Fi lub strumień o niższej przepływności danych.</string>
+    <string name="notification_sound_delayed">dźwięk opóźniony o kilka sekund</string>
     <string name="camera_background_stream_failed">Podczas tego monitorowania strumień w tle nie odpowiadał, więc zamiast niego działa strumień główny. Sprawdź strumienie albo nie wybieraj żadnego strumienia dla tła.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Łączenie…</string>
@@ -203,6 +205,8 @@
     <string name="camera_test_ok">Połączenie działa.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Ten strumień nie ma dźwięku, a monitorowanie potrzebuje dźwięku. Włącz mikrofon kamery w aplikacji jej producenta albo wybierz inny strumień.</string>
+    <string name="camera_test_unplayable_picture">Ten telefon nie może pokazać obrazu z tego strumienia.</string>
+    <string name="camera_test_other_stream_hint">Jeśli kamera ma inny strumień, może on pokaże obraz. Wybierz go powyżej w wierszu „Strumień główny”.</string>
     <string name="camera_test_unreadable">Kamera odpowiada, ale nie da się odczytać strumienia. Sprawdź część adresu po ostatnim ukośniku albo spróbuj innego strumienia kamery.</string>
     <string name="camera_test_auth_failed">Kamera odrzuca nazwę użytkownika lub hasło. Chodzi o własne konto kamery, a nie o twoje konto u producenta (Tapo: „Konto kamery” w aplikacji Tapo).</string>
     <string name="camera_test_not_found">Kamera odpowiada, ale pod tym adresem nie oferuje żadnego strumienia. Sprawdź część adresu po ostatnim ukośniku albo dotknij „Strumień główny”, aby zapytać kamerę o jej strumienie.</string>
@@ -529,6 +533,8 @@
     <string name="home_no_picture_lost">Brak obrazu z kamery</string>
     <string name="home_picture_old">Obecnie z kamery nie dociera nowy obraz. Dźwięk gra dalej.</string>
     <string name="home_picture_stuck">Obraz się zawiesił. Aplikacja wciąż próbuje go przywrócić. Dźwięk gra dalej.</string>
+    <string name="home_picture_none">Ta kamera nie przesyła obrazu. Dźwięk gra.</string>
+    <string name="home_picture_unplayable">Ten telefon nie może pokazać obrazu z tej kamery. Dźwięk gra.</string>
     <string name="home_chip_battery_charging">%1$s, ładuje się</string>
     <string name="home_chip_battery_not_charging">%1$s, nie ładuje się</string>
     <string name="start_problem_alarm_volume_fixed_title">Nie można zwiększyć głośności alarmu</string>
@@ -555,6 +561,11 @@
     <string name="test_alarm_text">To tylko test. Monitorowanie jest wyłączone. Prawdziwy alarm brzmi tak samo.</string>
     <string name="test_alarm_ended_monitoring">Alarm testowy się zakończył, bo włączono monitorowanie.</string>
     <string name="test_alarm_not_started">Nie udało się uruchomić alarmu testowego. Alarm testowy jest możliwy tylko przy wyłączonym monitorowaniu i gdy żaden alarm nie dzwoni.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">Alarm testowy tylko wibrował: nie udało się odtworzyć dźwięku alarmu.</string>
+    <string name="test_alarm_tone_stopped">Pod koniec alarmu testowego dźwięk alarmu nie był już odtwarzany. Zamiast tego telefon wibrował.</string>
+    <string name="test_alarm_tone_volume_zero">Dźwięk alarmu testowego nie był odtwarzany, bo głośność alarmu jest ustawiona na zero. Telefon wibrował.</string>
+    <string name="test_alarm_tone_silenced_by_mode">Alarm testowy nie dzwonił ani nie wibrował: tryb taki jak „Nie przeszkadzać” wycisza alarmy.</string>
     <string name="start_problem_alarm_channel_title">Ekran alarmu nie może się pojawić</string>
     <string name="start_problem_alarm_channel_text">W ustawieniach Androida powiadomienia alarmu są wyłączone lub wyciszone. Alarm i tak zabrzmi, ale ekran alarmu się nie pojawi.</string>
     <string name="start_problem_notice_channels_title">Ważne powiadomienia są wyłączone</string>
@@ -644,8 +655,12 @@
     <string name="camera_check_interrupted">Sprawdzanie zostało anulowane, bo aplikacja przeszła w tło lub włączyło się monitorowanie. Dotknij „Sprawdź ponownie”.</string>
     <string name="camera_save_check_cancel">Anuluj sprawdzanie</string>
     <string name="camera_check_no_picture_title">Dźwięk jest, ale bez obrazu</string>
+    <string name="camera_check_unplayable_picture_title">Dźwięk jest, ale ten telefon nie może pokazać obrazu</string>
     <string name="camera_check_no_picture_box">Brak obrazu z tego strumienia</string>
     <string name="camera_check_no_picture">Monitorowanie działa: słyszysz swoje dziecko, a alarm pilnuje połączenia z kamerą. Ten strumień nie ma obrazu.</string>
+    <string name="camera_check_unplayable_picture_box">Obraz w formacie, którego ten telefon nie może pokazać</string>
+    <string name="camera_check_unplayable_picture">Monitorowanie działa: słyszysz swoje dziecko, a alarm pilnuje połączenia z kamerą. Ten telefon nie może pokazać obrazu z tego strumienia.</string>
+    <string name="camera_check_other_stream_hint">Może inny strumień kamery pokaże obraz. Dotknij „Wybierz inny strumień”.</string>
     <string name="action_save_anyway">Zapisz mimo to</string>
     <string name="camera_check_failed_title">Sprawdzanie nie powiodło się</string>
     <string name="camera_check_not_reached_title">Brak kontaktu z kamerą</string>

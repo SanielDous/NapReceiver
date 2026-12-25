@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -317,6 +318,8 @@ class ResumeAfterDeathTest {
 
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        // The tone itself, on the alarm stream, not only the flag of the app.
+        waitUntil("the alarm sound is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
         assertEquals(context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
         assertEquals(context.getString(R.string.cause_ended_repeated), MonitorMode.causeText)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
@@ -373,7 +376,7 @@ class ResumeAfterDeathTest {
         waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
-        waitUntil("the alarm tone stops", 10_000) { !Phone.alarmPlays() }
+        waitUntil("the alarm tone stops", 10_000) { !Phone.anyAlarmPlayer() }
         assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
     }
 
@@ -1026,7 +1029,7 @@ class ResumeAfterDeathTest {
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ALARM }?.notification
 
     private fun waitForText(text: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilShown("\"$text\"", hasText(text), 10_000)
     }
 
     private fun noticeShown(): Boolean = notifications.activeNotifications.any { it.id == Interruption.NOTIFICATION_ID }

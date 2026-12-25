@@ -20,6 +20,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">achtergrondstream antwoordt niet, hoofdstream in gebruik</string>
     <string name="home_stream_fallback">De achtergrondstream antwoordt niet. Tot de bewaking eindigt, loopt ook op de achtergrond de hoofdstream; dat kost meer batterij en data. Controleer de streams op de camerapagina.</string>
+    <string name="home_sound_delayed">Het geluid komt een paar seconden te laat binnen. Meestal is de verbinding met de camera te traag voor de stream; dan helpt betere wifi-ontvangst of een stream met een lagere datasnelheid.</string>
+    <string name="notification_sound_delayed">geluid een paar seconden te laat</string>
     <string name="camera_background_stream_failed">Tijdens deze bewaking antwoordde de achtergrondstream niet, daarom loopt in plaats daarvan de hoofdstream. Controleer de streams, of kies voor de achtergrond geen eigen stream.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Verbinding maken…</string>
@@ -202,6 +204,8 @@
     <string name="camera_test_ok">De verbinding werkt.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Deze stream heeft geen geluid, en de bewaking heeft geluid nodig. Zet de microfoon van de camera aan in de app van de fabrikant, of kies een andere stream.</string>
+    <string name="camera_test_unplayable_picture">Deze telefoon kan het beeld van deze stream niet tonen.</string>
+    <string name="camera_test_other_stream_hint">Heeft de camera nog een stream, dan toont die misschien wel beeld. Kies hem hierboven bij “Hoofdstream”.</string>
     <string name="camera_test_unreadable">De camera antwoordt, maar de stream kan niet worden gelezen. Controleer het deel van het adres na de laatste schuine streep, of probeer een andere stream van de camera.</string>
     <string name="camera_test_auth_failed">De camera weigert de gebruikersnaam of het wachtwoord. Het gaat om het account van de camera zelf, niet om je account bij de fabrikant (Tapo: “Camera-account” in de Tapo-app).</string>
     <string name="camera_test_not_found">De camera antwoordt, maar biedt op dit adres geen stream. Controleer het deel van het adres na de laatste schuine streep, of tik op “Hoofdstream” om de camera naar zijn streams te vragen.</string>
@@ -520,6 +524,8 @@
     <string name="home_no_picture_lost">Geen beeld van de camera</string>
     <string name="home_picture_old">Er komt nu geen nieuw beeld van de camera. Het geluid speelt door.</string>
     <string name="home_picture_stuck">Het beeld hangt. De app blijft proberen het terug te halen. Het geluid speelt door.</string>
+    <string name="home_picture_none">Deze camera stuurt geen beeld. Het geluid speelt.</string>
+    <string name="home_picture_unplayable">Deze telefoon kan het beeld van deze camera niet tonen. Het geluid speelt.</string>
     <string name="home_chip_battery_charging">%1$s, laadt op</string>
     <string name="home_chip_battery_not_charging">%1$s, laadt niet op</string>
     <string name="start_problem_alarm_volume_fixed_title">Het alarmvolume kan niet hoger worden gezet</string>
@@ -546,6 +552,11 @@
     <string name="test_alarm_text">Dit is alleen een test. De bewaking staat uit. Een echt alarm klinkt precies zo.</string>
     <string name="test_alarm_ended_monitoring">Het testalarm is gestopt omdat de bewaking is gestart.</string>
     <string name="test_alarm_not_started">Het testalarm kon niet starten. Een testalarm kan alleen als de bewaking uitstaat en er geen alarm klinkt.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">Het testalarm heeft alleen getrild: het alarmgeluid kon niet worden afgespeeld.</string>
+    <string name="test_alarm_tone_stopped">Aan het eind van het testalarm speelde het alarmgeluid niet meer. De telefoon trilde in plaats daarvan.</string>
+    <string name="test_alarm_tone_volume_zero">Het alarmgeluid van het testalarm speelde niet, omdat het alarmvolume uit staat. De telefoon trilde.</string>
+    <string name="test_alarm_tone_silenced_by_mode">Het testalarm ging niet af en trilde niet: een modus zoals “Niet storen” dempt alarmen.</string>
     <string name="start_problem_alarm_channel_title">Het alarmscherm kan niet verschijnen</string>
     <string name="start_problem_alarm_channel_text">In de instellingen van Android staan de meldingen van het alarm uit of op stil. Het alarm klinkt wel, maar het alarmscherm verschijnt niet.</string>
     <string name="start_problem_notice_channels_title">Belangrijke meldingen staan uit</string>
@@ -631,8 +642,12 @@
     <string name="camera_check_interrupted">De controle is afgebroken omdat de app naar de achtergrond ging of de bewaking startte. Tik op “Opnieuw controleren”.</string>
     <string name="camera_save_check_cancel">Controle annuleren</string>
     <string name="camera_check_no_picture_title">Wel geluid, maar geen beeld</string>
+    <string name="camera_check_unplayable_picture_title">Wel geluid, maar deze telefoon kan het beeld niet tonen</string>
     <string name="camera_check_no_picture_box">Geen beeld van deze stream</string>
     <string name="camera_check_no_picture">De bewaking werkt: je hoort je kind en het alarm let op de verbinding met de camera. Deze stream heeft geen beeld.</string>
+    <string name="camera_check_unplayable_picture_box">Beeld in een formaat dat deze telefoon niet kan tonen</string>
+    <string name="camera_check_unplayable_picture">De bewaking werkt: je hoort je kind en het alarm let op de verbinding met de camera. Deze telefoon kan het beeld van deze stream niet tonen.</string>
+    <string name="camera_check_other_stream_hint">Een andere stream van de camera toont misschien wel beeld. Tik op “Andere stream kiezen”.</string>
     <string name="action_save_anyway">Toch opslaan</string>
     <string name="camera_check_failed_title">De controle is mislukt</string>
     <string name="camera_check_not_reached_title">Camera niet bereikt</string>

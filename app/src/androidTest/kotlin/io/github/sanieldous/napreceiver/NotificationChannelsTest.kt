@@ -99,6 +99,26 @@ class NotificationChannelsTest {
                 .build(),
         )
         waitUntil { notifications.activeNotifications.count { it.notification.channelId == OLD_CHANNEL } == 2 }
+        // Moving posts both notifications again with their ids, which Android counts as updates, and
+        // Android drops updates while an app posts more than five a second (mMaxPackageEnqueueRate,
+        // an average that decays with the time since the last post). The test before this one in
+        // its shard leaves the rate above that: CI 51351116915, "Package enqueue rate is 6.85.
+        // Shedding ...|1|" at 14:27:45, and both moved notifications dropped a second later
+        // ("Cannot find enqueued record ...|2|", "...|3|"). On a phone the notifications of before
+        // stood for hours before the update. After 3 s without a post, the test's own two posts
+        // stay below the limit; the burst below then drives it above on purpose, for the moves only.
+        SystemClock.sleep(RATE_DECAYS_MS)
+        // The wait above also counts a notification Android has only queued: activeNotifications
+        // lists those as well. Android can still drop one of them before it is shown, and then the
+        // app has nothing to move (big run 51600394062, API 33: id 2 queued at 14:26:55.095, "Cannot
+        // find enqueued record ...|2|" 200 ms later, and only id 3 moved). By now both are shown or
+        // gone; the test goes on only when both still stand where the app is to find them. Android 16
+        // may add a summary of its own for the two on that channel (id 0 in CI 51628652483), which
+        // the app does not move; it does not count here.
+        val before = notifications.activeNotifications.filter { it.notification.channelId == OLD_CHANNEL }.map { it.id }.toSet()
+        if (!before.containsAll(setOf(ALARM_ID, NOTICE_ID))) {
+            throw AssertionError("Android dropped the test's own post before the app ran: on the old channel ${before.sorted()}\n${diagnosis()}")
+        }
 
         notifications.createNotificationChannel(NotificationChannel(BURST_CHANNEL, "Burst", NotificationManager.IMPORTANCE_LOW))
         repeat(BURST) { n ->
@@ -134,10 +154,12 @@ class NotificationChannelsTest {
     /**
      * This app's posts and removals from Android's event log, with the pid of the caller and the
      * reason as NotificationListenerService numbers it (REASON_APP_CANCEL, REASON_CHANNEL_REMOVED,
-     * ...): whether the app itself or Android took a moved notification away.
+     * ...): whether the app itself or Android took a moved notification away. The requests
+     * (notification_cancel, notification_cancel_all) name the caller; notification_canceled names
+     * each notification that really went, with its reason, also one that was only queued.
      */
     private fun removals(): String =
-        Phone.shell("logcat -d -b events -s notification_cancel notification_cancel_all notification_enqueue")
+        Phone.shell("logcat -d -b events -s notification_cancel notification_cancel_all notification_canceled notification_enqueue")
             .lines().filter { context.packageName in it }.takeLast(REMOVALS).joinToString("\n")
 
     /**
@@ -163,13 +185,14 @@ class NotificationChannelsTest {
             if (condition()) return
             SystemClock.sleep(POLL_MS)
         }
-        throw AssertionError(
-            "timed out: ${notifications.activeNotifications.map { "${it.id} on ${it.notification.channelId}" }}\n" +
-                "monitoring service running: ${serviceRuns()}\n" +
-                "who removed this app's notifications (events log, pid of the remover, reason):\n${removals()}\n" +
-                "Android's limit on updates (dumpsys notification, system log):\n${rateLimit()}",
-        )
+        throw AssertionError("timed out: ${diagnosis()}")
     }
+
+    private fun diagnosis(): String =
+        "${notifications.activeNotifications.map { "${it.id} on ${it.notification.channelId}" }}\n" +
+            "monitoring service running: ${serviceRuns()}\n" +
+            "who removed this app's notifications (events log, pid of the remover, reason):\n${removals()}\n" +
+            "Android's limit on updates (dumpsys notification, system log):\n${rateLimit()}"
 
     private companion object {
         const val OLD_CHANNEL = "alarm"
@@ -182,7 +205,8 @@ class NotificationChannelsTest {
         const val BURST = 40
         const val WAIT_MS = 10_000L
         const val POLL_MS = 100L
-        const val REMOVALS = 40
+        const val RATE_DECAYS_MS = 3_000L
+        const val REMOVALS = 60
         const val RATE_LINES = 30
         val ALL = listOf(
             NotificationChannels.MONITORING,

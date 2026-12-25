@@ -22,6 +22,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">le flux d’arrière-plan ne répond pas, le flux principal est utilisé</string>
     <string name="home_stream_fallback">Le flux d’arrière-plan ne répond pas. Jusqu’à la fin de la surveillance, le flux principal est aussi utilisé en arrière-plan, ce qui consomme plus de batterie et de données. Vérifie les flux sur la page de la caméra.</string>
+    <string name="home_sound_delayed">Le son arrive avec quelques secondes de retard. Le plus souvent, la connexion à la caméra est trop lente pour son flux ; une meilleure réception Wi-Fi ou un flux avec un débit plus faible aide alors.</string>
+    <string name="notification_sound_delayed">son en retard de quelques secondes</string>
     <string name="camera_background_stream_failed">Pendant cette surveillance, le flux d’arrière-plan n’a pas répondu, donc le flux principal est utilisé à sa place. Vérifie les flux, ou n’en choisis aucun pour l’arrière-plan.</string>
     <string name="channel_alarm">Alarme</string>
     <string name="watchdog_connecting">Connexion…</string>
@@ -204,6 +206,8 @@
     <string name="camera_test_ok">La connexion fonctionne.</string>
     <string name="camera_test_track">%1$s : %2$s</string>
     <string name="camera_test_no_audio">Ce flux n’a pas de son, et la surveillance a besoin du son. Active le micro de la caméra dans l’appli de son fabricant, ou choisis un autre flux.</string>
+    <string name="camera_test_unplayable_picture">Ce téléphone ne peut pas afficher l’image de ce flux.</string>
+    <string name="camera_test_other_stream_hint">Si la caméra a un autre flux, il affiche peut-être une image. Choisis-le ci-dessus sous « Flux principal ».</string>
     <string name="camera_test_unreadable">La caméra répond, mais le flux ne peut pas être lu. Vérifie la partie de l’adresse après la dernière barre oblique, ou essaie un autre flux de la caméra.</string>
     <string name="camera_test_auth_failed">La caméra refuse le nom d’utilisateur ou le mot de passe. Il s’agit du compte propre à la caméra, pas de ton compte chez le fabricant (Tapo : « Compte de l’appareil photo » dans l’appli Tapo).</string>
     <string name="camera_test_not_found">La caméra répond, mais ne propose aucun flux à cette adresse. Vérifie la partie de l’adresse après la dernière barre oblique, ou appuie sur « Flux principal » pour demander ses flux à la caméra.</string>
@@ -526,6 +530,8 @@
     <string name="home_no_picture_lost">Pas d’image de la caméra</string>
     <string name="home_picture_old">Pas de nouvelle image de la caméra pour le moment. Le son continue.</string>
     <string name="home_picture_stuck">L’image est figée. L’appli continue d’essayer de la rétablir. Le son continue.</string>
+    <string name="home_picture_none">Cette caméra n’envoie pas d’image. Le son arrive.</string>
+    <string name="home_picture_unplayable">Ce téléphone ne peut pas afficher l’image de cette caméra. Le son arrive.</string>
     <string name="home_chip_battery_charging">%1$s, en charge</string>
     <string name="home_chip_battery_not_charging">%1$s, pas en charge</string>
     <string name="start_problem_alarm_volume_fixed_title">Le volume des alarmes ne peut pas être augmenté</string>
@@ -552,6 +558,11 @@
     <string name="test_alarm_text">Ceci n’est qu’un test. La surveillance est désactivée. Une vraie alarme sonne de la même façon.</string>
     <string name="test_alarm_ended_monitoring">L’alarme de test s’est arrêtée parce que la surveillance a démarré.</string>
     <string name="test_alarm_not_started">L’alarme de test n’a pas pu démarrer. Une alarme de test n’est possible que lorsque la surveillance est désactivée et qu’aucune alarme ne sonne.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">L’alarme de test a seulement vibré : le son de l’alarme n’a pas pu être lu.</string>
+    <string name="test_alarm_tone_stopped">À la fin de l’alarme de test, le son de l’alarme ne retentissait plus. Le téléphone a vibré à la place.</string>
+    <string name="test_alarm_tone_volume_zero">Le son de l’alarme de test n’a pas retenti, car le volume des alarmes est coupé. Le téléphone a vibré.</string>
+    <string name="test_alarm_tone_silenced_by_mode">L’alarme de test n’a ni sonné ni vibré : un mode comme « Ne pas déranger » coupe les alarmes.</string>
     <string name="start_problem_alarm_channel_title">L’écran d’alarme ne peut pas s’afficher</string>
     <string name="start_problem_alarm_channel_text">Dans les paramètres d’Android, les notifications de l’alarme sont désactivées ou rendues silencieuses. L’alarme sonne quand même, mais l’écran d’alarme ne s’affiche pas.</string>
     <string name="start_problem_notice_channels_title">Des notifications importantes sont désactivées</string>
@@ -639,8 +650,12 @@
     <string name="camera_check_interrupted">La vérification a été annulée parce que l’appli est passée en arrière-plan ou que la surveillance a démarré. Appuie sur « Vérifier à nouveau ».</string>
     <string name="camera_save_check_cancel">Annuler la vérification</string>
     <string name="camera_check_no_picture_title">Du son, mais pas d’image</string>
+    <string name="camera_check_unplayable_picture_title">Du son, mais ce téléphone ne peut pas afficher l’image</string>
     <string name="camera_check_no_picture_box">Pas d’image de ce flux</string>
     <string name="camera_check_no_picture">La surveillance fonctionne : tu entends ton enfant et l’alarme surveille la connexion à la caméra. Ce flux n’a pas d’image.</string>
+    <string name="camera_check_unplayable_picture_box">Image dans un format que ce téléphone ne peut pas afficher</string>
+    <string name="camera_check_unplayable_picture">La surveillance fonctionne : tu entends ton enfant et l’alarme surveille la connexion à la caméra. Ce téléphone ne peut pas afficher l’image de ce flux.</string>
+    <string name="camera_check_other_stream_hint">Un autre flux de la caméra affiche peut-être une image. Appuie sur « Choisir un autre flux ».</string>
     <string name="action_save_anyway">Enregistrer quand même</string>
     <string name="camera_check_failed_title">La vérification a échoué</string>
     <string name="camera_check_not_reached_title">Caméra injoignable</string>

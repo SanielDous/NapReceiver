@@ -84,6 +84,10 @@ class AlarmPlayer(private val context: Context) {
     val toneMissing: Boolean
         get() = active && toneCheck.missing
 
+    /** O12: a check has seen the tone of this alarm play; starting it does not count. */
+    val tonePlayedOnce: Boolean
+        get() = active && toneCheck.playedOnce
+
     /** Told on the main thread whenever [toneMissing] changes. */
     var onToneMissing: ((Boolean) -> Unit)? = null
 

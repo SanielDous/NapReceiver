@@ -155,6 +155,28 @@ class ScreensUiTest {
         // A stream without sound says what to do about it.
         compose.runOnIdle { result = ConnectionTestResult.Reachable(listOf(StreamTrack(TrackKind.VIDEO, "video/avc", "640x360"))) }
         compose.onNodeWithTag("camera_test_no_audio").assertTextEquals(context.getString(R.string.camera_test_no_audio))
+        assertTrue("a picture this phone shows has no sentence of #356", compose.onAllNodesWithTag("camera_test_unplayable_picture").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * Issue #356: the test of a stream whose picture no decoder of this phone takes says so, and
+     * points to another main stream only where the page lets the user choose one.
+     */
+    @Test
+    fun theTestOfAPictureThisPhoneCannotShowSaysSo() {
+        val unplayable = ConnectionTestResult.Reachable(
+            listOf(StreamTrack(TrackKind.VIDEO, "video/hevc", "2304x1296", playable = false), StreamTrack(TrackKind.AUDIO, "audio/mp4a-latm", "16000 Hz")),
+        )
+        var hint by mutableStateOf(true)
+        compose.setContent { TestResult(R.string.camera_test_main, unplayable, onAllowLocalNetwork = { }, streamsButton = true, otherStreamHint = hint) }
+        val sentence = context.getString(R.string.camera_test_unplayable_picture)
+        compose.onNodeWithTag("camera_test_unplayable_picture").assertTextEquals(sentence + " " + context.getString(R.string.camera_test_other_stream_hint))
+        compose.runOnIdle { hint = false }
+        compose.onNodeWithTag("camera_test_unplayable_picture").assertTextEquals(sentence)
+        // No picture track is named, the sound track is.
+        val track = { kind: Int -> context.getString(R.string.camera_test_track, context.getString(kind), "") }
+        assertTrue(compose.onAllNodes(hasText(track(R.string.track_video), substring = true)).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText(track(R.string.track_audio), substring = true)).fetchSemanticsNodes().isNotEmpty())
     }
 
     /** F24, O11: in landscape and with twice the font size "Acknowledge alarm" is on the screen. */
@@ -345,6 +367,12 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_audio_only").performClick()
         compose.onNodeWithTag("camera_audio_only").assertIsOff()
         compose.onNodeWithTag("camera_check_fields").assertExists()
+        // The field in error gets the focus, so the keyboard comes up and the page shrinks above
+        // it, a few hundred milliseconds after the click. A scroll made while it still moves can
+        // leave the message below the page once it has stopped (run 51523643807, API 37.2, a
+        // window 320 × 640 dp). So the scroll waits until keyboard and field are at rest; the
+        // message is then found with the keyboard open.
+        compose.waitUntilAtRest("camera_main_url")
         compose.onNodeWithText(context.getString(R.string.camera_problem_main_url)).performScrollTo().assertIsDisplayed()
     }
 

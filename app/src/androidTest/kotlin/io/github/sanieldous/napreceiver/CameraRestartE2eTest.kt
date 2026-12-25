@@ -36,12 +36,18 @@ import org.junit.runners.Parameterized
  *   a stream without a sound track ("ein Stream ohne Audiospur, der seine eigene Ursache behält"),
  *   the alarm comes after the grace period, and only the sound ends it (scenario 11a, F19).
  *
- * Without `cameraVariety=all` only [Story.OTHER_DESCRIPTION] runs (the pull request's sample).
+ * - [Story.PICTURE_COMES_LATER]: the camera first sends sound only, then comes back with a
+ *   picture. F8, issue #323: while connected without a picture track the place of the picture says
+ *   that the camera sends none; the session with a picture track takes the words away, and its
+ *   picture stands there.
+ *
+ * Without `cameraVariety=all` only [Story.OTHER_DESCRIPTION] and [Story.PICTURE_COMES_LATER] run
+ * (the pull request's sample).
  */
 @RunWith(Parameterized::class)
 class CameraRestartE2eTest(private val story: Story) {
 
-    enum class Story { OTHER_DESCRIPTION, SOUND_REMOVED_AND_BACK }
+    enum class Story { OTHER_DESCRIPTION, SOUND_REMOVED_AND_BACK, PICTURE_COMES_LATER }
 
     @get:Rule
     val compose = createEmptyComposeRule()
@@ -58,7 +64,26 @@ class CameraRestartE2eTest(private val story: Story) {
         when (story) {
             Story.OTHER_DESCRIPTION -> otherDescription()
             Story.SOUND_REMOVED_AND_BACK -> soundRemovedAndBack()
+            Story.PICTURE_COMES_LATER -> pictureComesLater()
         }
+    }
+
+    private fun pictureComesLater() {
+        // A grace period far longer than a restart: an alarm here would be a false one.
+        flow.prepare(VarietyFlow.SHORT.copy(gracePeriodSeconds = LONG_GRACE_S))
+        start(SOUND_ONLY)
+        val first = description()
+        assertFalse("sound only: $first", "m=video" in first)
+        flow.assertToneArrives()
+        assertTrue("no picture track is told", MonitorMode.noPictureTrack)
+        flow.waitForNoPictureWords(1)
+
+        restartAs(G711)
+        assertTrue("now with a picture: ${description()}", "m=video" in description())
+        backWithoutAlarm()
+        playsWithPicture("640x360")
+        assertFalse("a picture track is told", MonitorMode.noPictureTrack)
+        flow.waitForNoPictureWords(0)
     }
 
     private fun otherDescription() {
@@ -201,6 +226,9 @@ class CameraRestartE2eTest(private val story: Story) {
         /** H.264 640x360 and G.711 A-law, the test camera's "cam". */
         private const val G711 = "cam"
 
+        /** AAC without a picture track, the test camera's "aac". */
+        private const val SOUND_ONLY = "aac"
+
         /** H.264 1280x720 without a sound track. */
         private const val PICTURE_ONLY = "silent"
         private const val LONG_GRACE_S = 30
@@ -211,6 +239,6 @@ class CameraRestartE2eTest(private val story: Story) {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun stories(): List<Story> =
-            if (VarietyFlow.fullSet) Story.values().toList() else listOf(Story.OTHER_DESCRIPTION)
+            if (VarietyFlow.fullSet) Story.values().toList() else listOf(Story.OTHER_DESCRIPTION, Story.PICTURE_COMES_LATER)
     }
 }

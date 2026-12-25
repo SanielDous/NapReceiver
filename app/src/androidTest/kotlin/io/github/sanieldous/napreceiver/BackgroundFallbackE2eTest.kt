@@ -186,6 +186,8 @@ class BackgroundFallbackE2eTest {
             "the alarm a grace period after the change, not $alarmAfterMs ms: $log",
             alarmAfterMs in SHORT_GRACE_S * 1_000L - SEEN_LATE_MS..SHORT_GRACE_S * 1_000L + TICKS_MS,
         )
+        // The alarm that comes is heard: its tone has started on the alarm stream (F23, N3).
+        waitUntil("the alarm sound plays on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
         SystemClock.sleep(SETTLE_MS)
         assertEquals("one alarm: ${DiagnosticLog.text()}", 1, DiagnosticLog.text().lines().count { "alarm, cause" in it })
     }

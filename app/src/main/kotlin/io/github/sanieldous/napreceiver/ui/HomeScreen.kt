@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +101,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -134,6 +136,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -420,7 +423,7 @@ fun HomeScreen(
                     top = {
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
-                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
+                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true }, onOpenDoNotDisturb = onOpenDoNotDisturb)
                         HearingHints(ui, muted, onRaiseVolume, onOpenDoNotDisturb)
                         DeviceNoteHints(ui, onOpenDoNotDisturb)
                     },
@@ -610,6 +613,11 @@ private fun HomeLayout(
     // content writes it as it is measured, before the buttons are placed.
     val flowAt = remember { mutableIntStateOf(0) }
     val whole = arrangement == HomeArrangement.FULL || arrangement == HomeArrangement.PIP
+    // O13, F8: more is below when more than a rounding of the layout is: one pixel left to scroll
+    // hides nothing, and a fade over it said otherwise (screens check, foldable inner screen at
+    // font 1.3). Derived, so that scrolling changes it only when it flips.
+    val slack = with(LocalDensity.current) { max(MORE_BELOW_SLACK_DP.dp.toPx(), 1f) }
+    val moreToScroll by remember(slack) { derivedStateOf { scroll.maxValue - scroll.value > slack } }
     SubcomposeLayout(
         modifier
             .fillMaxSize()
@@ -703,7 +711,7 @@ private fun HomeLayout(
         // the view says so; during an alarm on a small phone or with a large font the safety note
         // would otherwise stay unseen until someone happens to scroll. Still, and nothing for TalkBack,
         // which reads the content whole. Read here, so that only its change measures again.
-        val moreBelow = if (!whole && scroll.canScrollForward) {
+        val moreBelow = if (!whole && moreToScroll && noteHelpForTests) {
             subcompose(Layer.MORE_BELOW) {
                 Box(
                     Modifier
@@ -758,6 +766,11 @@ private fun HomeContent(
 ) {
     val whole = arrangement == HomeArrangement.FULL || arrangement == HomeArrangement.PIP
     val low = arrangement == HomeArrangement.LOW
+    // F5a, F8: the words a picture may show instead of the camera's, the longest of them ruling.
+    // During an alarm the picture is never made lower than they need (see below).
+    val placeholderTexts = PLACEHOLDER_TEXTS.map { stringResource(it) }
+    val placeholderStyle = placeholderTextStyle()
+    val placeholderMeasurer = rememberTextMeasurer()
     Layout(
         content = {
             // The parts stay in their places of the composition in every arrangement; only what
@@ -845,7 +858,7 @@ private fun HomeContent(
                 // alarm the picture keeps its size and the content scrolls where it must (review of
                 // PR 282): the size of the picture changes only when an alarm begins or ends.
                 val full = columnWidth
-                if (flowHeight > 0 || !alarm) {
+                if (flowHeight > 0 || !alarm || !noteHelpForTests) {
                     full
                 } else {
                     val restExtra = if (restPart.height > 0) gap + restPart.height else 0
@@ -853,7 +866,19 @@ private fun HomeContent(
                     val fits = room - kept - (stateTop + topPart.height + gap) - restExtra - 2 * gap - disclaimerPart.height
                     val fullHeight = full * PICTURE_HEIGHT / PICTURE_WIDTH
                     // Also never so low that "whole picture" of a zoomed picture would not fit in it.
-                    val least = min(fullHeight, max((fullHeight * MIN_PICTURE_SHARE).toInt(), MIN_PICTURE_HEIGHT_DP.dp.roundToPx()))
+                    val base = max((fullHeight * MIN_PICTURE_SHARE).toInt(), MIN_PICTURE_HEIGHT_DP.dp.roundToPx())
+                    // Nor so low that the words standing in for the picture (F5a, F8) would not fit
+                    // (screens check: "Kein Bild, solange die Überwachung aus ist" cut off in a test
+                    // alarm at font 2.0). The longest of them, measured at the width of the lowest
+                    // picture allowed so far, which is where they need the most lines: so the size
+                    // still changes only when an alarm begins or ends, never when a placeholder
+                    // comes or goes during it.
+                    val pad = 2 * PLACEHOLDER_TIGHT_DP.dp.roundToPx()
+                    val wordsWidth = (base * PICTURE_WIDTH / PICTURE_HEIGHT - pad).coerceAtLeast(1)
+                    val words = placeholderTexts.maxOf { text ->
+                        placeholderMeasurer.measure(text, placeholderStyle, constraints = Constraints(maxWidth = wordsWidth)).size.height
+                    } + pad
+                    val least = min(fullHeight, max(base, words))
                     when {
                         fits >= fullHeight -> full
                         fits >= least -> fits * PICTURE_WIDTH / PICTURE_HEIGHT
@@ -1077,7 +1102,15 @@ internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
  * [compact] window there is less room around it.
  */
 @Composable
-private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButtons: Int, choosable: Boolean = false, onChoose: () -> Unit = {}) {
+private fun StateCard(
+    ui: MonitorUi,
+    name: String,
+    compact: Boolean,
+    aboveButtons: Int,
+    choosable: Boolean = false,
+    onChoose: () -> Unit = {},
+    onOpenDoNotDisturb: () -> Unit = {},
+) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
@@ -1109,6 +1142,22 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButton
             modifier = Modifier.padding(if (compact) COMPACT_CARD_PADDING_DP.dp else CARD_PADDING_DP.dp),
         ) {
             StateHead(ui, name, tone, symbol, content, container, compact, aboveButtons, choosable, onChoose)
+            // F23 (issue #326): the tone of the alarm or of the test alarm is not heard; the same
+            // sentence as on the alarm screen, below the state and its cause as there. On the red
+            // card of an alarm in its colours, as there; the test is no alarm, and its card keeps
+            // the warning colour for it (F8).
+            if (ui.alarmSounding || ui.testAlarmSounding) {
+                AlarmToneMissingNote(
+                    tag = "home_alarm_tone_missing",
+                    color = if (alarm) content else NapTheme.extended.warning,
+                    style = MaterialTheme.typography.titleMedium,
+                    // Review of PR #357: the way to the mode's page below its sentence, only while
+                    // monitoring is off (test alarm, the alarm that says monitoring ended). While
+                    // monitoring runs, the button of the notes below the card is that way
+                    // (DeviceNoteHints), and there is never a second one.
+                    onOpenSetting = if (ui.running) null else onOpenDoNotDisturb,
+                )
+            }
             // F30: only while sound really arrives. The last level of a dead stream would lie.
             if (ui.state == WatchdogState.CONNECTED) {
                 if (!compact) HorizontalDivider(color = content.copy(alpha = DIVIDER_ALPHA))
@@ -1177,12 +1226,13 @@ private fun StateHead(
         val detailWord = remember(detail, detailStyle, measurer) { if (detail.isEmpty()) 0 else longestWordWidth(measurer, detail, detailStyle) }
         // Measured as it would stand with the symbol above: from the top of the content to the end
         // of the first line of the state (issue #264, review of PR 297), the camera's name with
-        // as many lines as it takes, and the row of a choosable name at least 48 dp high.
+        // as many lines as it takes, and a choosable name at least as high as its arrow (issue
+        // #329: the rest of its row of 48 dp lies over the gap above it and the state below it).
         val nameStyle = MaterialTheme.typography.titleSmall
         val aboveNeed = remember(name, state, nameStyle, style, room, compact, choosable, measurer, density) {
             with(density) {
                 val nameHeight = measurer.measure(name, nameStyle, constraints = Constraints(maxWidth = room)).size.height
-                    .let { if (choosable) max(it, 48.dp.roundToPx()) else it }
+                    .let { if (choosable) max(it, ARROW_DP.dp.roundToPx()) else it }
                 val firstLine = measurer.measure(state, style, constraints = Constraints(maxWidth = room)).getLineBottom(0).toInt()
                 val cardPadding = (if (compact) COMPACT_CARD_PADDING_DP else CARD_PADDING_DP).dp.roundToPx()
                 (EDGE_DP / 2).dp.roundToPx() + cardPadding + badge.dp.roundToPx() + 12.dp.roundToPx() + nameHeight + firstLine
@@ -1191,31 +1241,60 @@ private fun StateHead(
         val causeMayMoveSymbol = aboveNeed <= aboveButtons
         val beside = word <= besideRoom && (detailWord <= besideRoom || !causeMayMoveSymbol)
         val detailRoom = if (beside) besideRoom else room
+        // Issue #329: how far the row of a choosable name may reach above the texts, into the
+        // padding of the card, without being cut by its edge.
+        val reach = with(density) { (if (compact) COMPACT_CARD_PADDING_DP else CARD_PADDING_DP).dp.roundToPx() }
+        val span = remember { NameSpan() }
         Layout(
             content = {
                 StateBadge(symbol, tone, content, container, alarm = ui.alarm || ui.alarmSounding, size = badge)
-                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= detailRoom) Hyphens.None else Hyphens.Auto), content, choosable, onChoose)
+                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= detailRoom) Hyphens.None else Hyphens.Auto), content, choosable, onChoose, span)
             },
         ) { measurables, constraints ->
             val symbolPart = measurables[0].measure(Constraints())
             val apart = (if (beside) SYMBOL_GAP_DP else 12).dp.roundToPx()
             val textRoom = if (beside) (constraints.maxWidth - symbolPart.width - apart).coerceAtLeast(0) else constraints.maxWidth
             val texts = measurables[1].measure(Constraints(maxWidth = textRoom))
-            val height = if (beside) max(symbolPart.height, texts.height) else symbolPart.height + apart + texts.height
+            // Issue #329: the words are placed, not the row of 48 dp to tap a choosable name. Its
+            // room above the name ([seenTop]) lies in the card's padding or over the symbol's
+            // gap, so that the name stands as close to the edge of the card, or to the symbol,
+            // as a name that cannot be tapped.
+            val seenTop = span.seenTop
+            val seen = texts.height - seenTop
+            var height = if (beside) max(symbolPart.height, seen) else symbolPart.height + apart + seen
+            val textsAt = if (beside) {
+                val centred = (height - seen) / 2 - seenTop
+                if (centred < -reach) {
+                    height = max(height, texts.height - reach)
+                    -reach
+                } else {
+                    centred
+                }
+            } else {
+                symbolPart.height + apart - seenTop
+            }
             layout(constraints.maxWidth, height) {
                 if (beside) {
                     symbolPart.place(0, (height - symbolPart.height) / 2)
-                    texts.place(symbolPart.width + apart, (height - texts.height) / 2)
+                    texts.place(symbolPart.width + apart, textsAt)
                 } else {
                     symbolPart.place(0, 0)
-                    texts.place(0, symbolPart.height + apart)
+                    texts.place(0, textsAt)
                 }
             }
         }
     }
 }
 
-/** The name of the camera, the state, and the cause of a failed first attempt below it. */
+/**
+ * The name of the camera, the state, and the cause of a failed first attempt below it.
+ *
+ * Issue #329: the row of a choosable name is 48 dp high to tap (F1a), much higher than its words.
+ * The state follows the words of the name, not the row, so that the name and the state read as one,
+ * as they do where the name cannot be tapped; the lower part of the row lies over the top of the
+ * state, which takes no taps, and a tap there still opens the choice. The texts leave in [span]
+ * where the words of the name begin, so that [StateHead] places the words, not the row.
+ */
 @Composable
 private fun StateTexts(
     name: String,
@@ -1227,56 +1306,109 @@ private fun StateTexts(
     content: Color,
     choosable: Boolean,
     onChoose: () -> Unit,
+    span: NameSpan,
 ) {
-    Column {
-        val nameColor = if (tone == StateTone.CALM) MaterialTheme.colorScheme.onSurfaceVariant else content
-        if (choosable) {
-            // Issue #250, F1a: the name is the way to the choice of the camera; 48 dp to tap, with
-            // a small arrow, and TalkBack hears what a tap does.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.home_choose_camera), onClick = onChoose)
-                    .testTag("home_choose_camera"),
-            ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = nameColor,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .testTag("home_title"),
-                )
-                Icon(
-                    painterResource(R.drawable.ic_expand_more),
-                    contentDescription = null,
-                    tint = nameColor,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
+    Layout(
+        content = {
+            StateName(name, tone, content, choosable, onChoose, span)
+            Column {
+                // O11: TalkBack hears the cause with the state, in the one announcement of the line. The
+                // second line appears and goes with the cause; a live region of its own would not be
+                // announced as it appears, or the cause twice.
+                StateHeadline(state, style, content, spoken = StateWords(state, detail).spoken)
+                if (detail.isNotEmpty()) {
+                    Text(
+                        text = detail,
+                        style = detailStyle,
+                        color = content,
+                        modifier = Modifier
+                            .semantics { hideFromAccessibility() }
+                            .testTag("home_state_detail"),
+                    )
+                }
             }
-        } else {
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val head = measurables[0].measure(loose)
+        val asBefore = nameRowAsBeforeForTests
+        // The row centres the words and the arrow: what is seen of it is as high as the higher.
+        val seen = if (choosable && !asBefore) min(max(span.words, span.arrow), head.height) else head.height
+        val top = (head.height - seen) / 2
+        val bottom = top + seen
+        span.seenTop = top
+        val rest = measurables[1].measure(loose)
+        val width = max(head.width, rest.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (bottom + rest.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            head.place(0, 0)
+            rest.place(0, bottom)
+        }
+    }
+}
+
+/**
+ * Issue #329: what the measurement of the camera's name leaves for the layouts around it, in
+ * pixels: the height of its words and of its arrow, as the row measured them, and how far below
+ * the top of [StateTexts] the words begin. Plain fields, written while measuring and read right
+ * after by the layout that measured: no state to observe, and no alignment line, whose query
+ * would lay out the texts during the measurement of [StateHead]. An intrinsic query of this part
+ * of the layout would write wrong values into it; none can come, as it stands in the
+ * BoxWithConstraints of [StateHead], which answers no intrinsic query.
+ */
+private class NameSpan {
+    var words = 0
+    var arrow = 0
+    var seenTop = 0
+}
+
+/** Passes the height of what it modifies to [into] each time that is measured. */
+private fun Modifier.heightInto(into: (Int) -> Unit): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    into(placeable.height)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/** The name of the camera, small above the state; a button to choose the camera where [choosable]. */
+@Composable
+private fun StateName(name: String, tone: StateTone, content: Color, choosable: Boolean, onChoose: () -> Unit, span: NameSpan) {
+    val nameColor = if (tone == StateTone.CALM) MaterialTheme.colorScheme.onSurfaceVariant else content
+    if (choosable) {
+        // Issue #250, F1a: the name is the way to the choice of the camera; 48 dp to tap, with
+        // a small arrow, and TalkBack hears what a tap does.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .heightIn(min = MIN_TOUCH_DP.dp)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.home_choose_camera), onClick = onChoose)
+                .testTag("home_choose_camera"),
+        ) {
             Text(
                 text = name,
                 style = MaterialTheme.typography.titleSmall,
                 color = nameColor,
-                modifier = Modifier.testTag("home_title"),
-            )
-        }
-        // O11: TalkBack hears the cause with the state, in the one announcement of the line. The
-        // second line appears and goes with the cause; a live region of its own would not be
-        // announced as it appears, or the cause twice.
-        StateHeadline(state, style, content, spoken = StateWords(state, detail).spoken)
-        if (detail.isNotEmpty()) {
-            Text(
-                text = detail,
-                style = detailStyle,
-                color = content,
                 modifier = Modifier
-                    .semantics { hideFromAccessibility() }
-                    .testTag("home_state_detail"),
+                    .weight(1f, fill = false)
+                    .heightInto { span.words = it }
+                    .testTag("home_title"),
+            )
+            Icon(
+                painterResource(R.drawable.ic_expand_more),
+                contentDescription = null,
+                tint = nameColor,
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .size(ARROW_DP.dp)
+                    .heightInto { span.arrow = it },
             )
         }
+    } else {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.titleSmall,
+            color = nameColor,
+            modifier = Modifier.testTag("home_title"),
+        )
     }
 }
 
@@ -1409,14 +1541,19 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
 private fun DeviceNoteHints(ui: MonitorUi, onOpenDoNotDisturb: () -> Unit) {
     if (!ui.running) return
     if (ui.alarmSilencedByDnd) {
-        Text(
-            stringResource(R.string.home_dnd_hint),
-            color = NapTheme.extended.warning,
-            // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
-            modifier = Modifier
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .testTag("home_dnd_hint"),
-        )
+        // F23, F27 (owner decision of 24.12.2026 on PR #344): while an alarm sounds, the card says
+        // already that the mode silences it (AlarmToneMissingNote); the note, which speaks of an
+        // outage still to come, is left out, and only its way out stays, as on the alarm screen.
+        if (!ui.alarmSounding) {
+            Text(
+                stringResource(R.string.home_dnd_hint),
+                color = NapTheme.extended.warning,
+                // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("home_dnd_hint"),
+            )
+        }
         OutlinedButton(
             onClick = onOpenDoNotDisturb,
             modifier = Modifier
@@ -1593,44 +1730,72 @@ private fun Picture(
         )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
+            // F8, issue #323: the stream has no picture track this phone can play; a dark, empty
+            // picture beside "Connected" would look like a dark room or a fault. Issue #356: for one
+            // that no decoder of this phone takes (ui.pictureUnplayable), words of its own.
+            ui.state == WatchdogState.CONNECTED && ui.noPictureTrack ->
+                (if (ui.pictureUnplayable) R.string.home_picture_unplayable else R.string.home_picture_none) to R.drawable.ic_graphic_eq
             // F5a: no new frame for a while; an old picture must not pass for a live one. Issue #180:
             // the decoder failed and the app keeps trying, or the camera sends no new picture.
             ui.state == WatchdogState.CONNECTED && ui.pictureOld && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED && ui.pictureOld -> R.string.home_picture_old to R.drawable.ic_videocam
+            // Issue #280: the sound plays before the first frame; an empty picture must not pass
+            // for a dark room.
+            ui.state == WatchdogState.CONNECTED && ui.pictureAwaited -> R.string.home_no_picture_yet to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED -> null
             stateSymbol(ui).let { it == StateSymbol.INTERRUPTED || it == StateSymbol.ALARM } ->
                 R.string.home_no_picture_lost to R.drawable.ic_link_off
             else -> R.string.home_no_picture_yet to R.drawable.ic_videocam
         }
         if (placeholder != null) {
+            val words = stringResource(placeholder.first)
+            val style = placeholderTextStyle()
+            val measurer = rememberTextMeasurer()
             // No pointer input: a gesture on it reaches the picture or scrolls the screen as before.
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+            BoxWithConstraints(
                 modifier = Modifier
                     .background(surface)
-                    .padding(16.dp)
                     .testTag("home_no_picture"),
             ) {
-                Icon(
-                    painterResource(placeholder.second),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // O13: in a picture made smaller for the safety note the words keep their room;
-                    // the symbol gets what is left, up to its size.
+                // The words first (F5a, F8): where they do not fit beside the symbol with the usual
+                // margins, the symbol goes and the margins get smaller. The picture leaves them
+                // that room (see HomeContent); only where even the whole picture is too low for
+                // them (twice the font in a picture as wide as a small phone) do they get smaller,
+                // down to a least size, rather than be cut off.
+                val roomy = pictureInPicture || with(LocalDensity.current) {
+                    val margin = 2 * PLACEHOLDER_MARGIN_DP.dp.roundToPx()
+                    val need = measurer.measure(words, style, constraints = Constraints(maxWidth = (constraints.maxWidth - margin).coerceAtLeast(1))).size.height
+                    need + margin + (PLACEHOLDER_ICON_DP + PLACEHOLDER_GAP_DP).dp.roundToPx() <= constraints.maxHeight
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .weight(1f, fill = false)
-                        .size(32.dp),
-                )
-                // F8a: in the small window the badge says the state in a word; no room for more.
-                if (!pictureInPicture) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        stringResource(placeholder.first),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                        .fillMaxSize()
+                        .padding((if (roomy) PLACEHOLDER_MARGIN_DP else PLACEHOLDER_TIGHT_DP).dp),
+                ) {
+                    if (roomy) {
+                        Icon(
+                            painterResource(placeholder.second),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .size(PLACEHOLDER_ICON_DP.dp)
+                                .testTag("home_no_picture_symbol"),
+                        )
+                    }
+                    // F8a: in the small window the badge says the state in a word; no room for more.
+                    if (!pictureInPicture) {
+                        if (roomy) Spacer(Modifier.height(PLACEHOLDER_GAP_DP.dp))
+                        Text(
+                            words,
+                            style = style,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            autoSize = TextAutoSize.StepBased(minFontSize = MIN_PLACEHOLDER_SP.sp, maxFontSize = style.fontSize),
+                        )
+                    }
                 }
             }
         }
@@ -2020,6 +2185,11 @@ private fun Notices(
         Text(ui.streamHint, modifier = Modifier.testTag("home_stream_hint"))
     }
 
+    // N3, issue #301: quiet as well; monitoring and the alarm go on, the sound only comes late.
+    if (ui.running && ui.delayHint.isNotEmpty()) {
+        Text(ui.delayHint, modifier = Modifier.testTag("home_delay_hint"))
+    }
+
     // F28: stays until the phone is on the charger or monitoring ends.
     if (ui.batteryWarning.isNotEmpty()) {
         Text(
@@ -2368,8 +2538,44 @@ private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
  */
 internal const val MIN_PICTURE_SHARE = 0.5f
 
+/** F5a, F8: every text that may stand in a picture instead of the camera's. */
+private val PLACEHOLDER_TEXTS = listOf(
+    R.string.home_no_picture_off,
+    R.string.home_no_picture_yet,
+    R.string.home_no_picture_lost,
+    R.string.home_picture_old,
+    R.string.home_picture_stuck,
+    R.string.home_picture_none,
+    R.string.home_picture_unplayable,
+)
+
+/** The placeholder of the picture: its symbol, the gap below it, and its margins, with and without room. */
+private const val PLACEHOLDER_ICON_DP = 32
+private const val PLACEHOLDER_GAP_DP = 8
+private const val PLACEHOLDER_MARGIN_DP = 16
+private const val PLACEHOLDER_TIGHT_DP = 8
+
+/**
+ * The style of the words in place of the picture: bodyMedium, with its line height in em, so that
+ * it follows the font when the words get smaller (Material's 20 sp stayed 20 sp at 10 sp type, and
+ * the lines did not get lower). At the full size it is the same 20 sp.
+ */
+@Composable
+private fun placeholderTextStyle(): TextStyle {
+    val body = MaterialTheme.typography.bodyMedium
+    return remember(body) {
+        if (body.lineHeight.isSp && body.fontSize.isSp) body.copy(lineHeight = (body.lineHeight.value / body.fontSize.value).em) else body
+    }
+}
+
+/** The least size of the placeholder's words, only where even the whole picture is too low for them. */
+internal const val MIN_PLACEHOLDER_SP = 10
+
 /** O13, F8: how high the fade is that says more of the home screen is below. */
 private const val MORE_BELOW_DP = 32
+
+/** O13, F8: what may be left to scroll without the fade (and at least a pixel): a rounding, no content. */
+private const val MORE_BELOW_SLACK_DP = 1
 
 /**
  * Review of PR 282: and never lower than this, so that "whole picture" (two lines of a large label
@@ -2377,11 +2583,32 @@ private const val MORE_BELOW_DP = 32
  */
 internal const val MIN_PICTURE_HEIGHT_DP = 112
 
+/**
+ * Issue #264: off only in the counter-proof of the screens check (`ScreenMatrixTest`), which
+ * draws the home screen as it was before PR 282 (the picture does not make room for the safety
+ * note, no fade says more is below) and expects the check to find the note cut off. Always on in
+ * the app.
+ */
+@Volatile
+internal var noteHelpForTests = true
+
+/**
+ * Issue #329, counter-proof of HomeLayoutUiTest: places the state below the whole row of 48 dp of
+ * a choosable camera name, as before the fix, and expects the test to find the gap too large.
+ * Always off in the app.
+ */
+@Volatile
+internal var nameRowAsBeforeForTests = false
+
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16
 private const val CARD_PADDING_DP = 18
 private const val SYMBOL_DP = 56
 private const val SYMBOL_GAP_DP = 16
+
+/** A choosable camera name: its row to tap (F1a), and the arrow beside the name. */
+private const val MIN_TOUCH_DP = 48
+private const val ARROW_DP = 24
 private const val LEVEL_BAR_DP = 10
 private const val MIN_LEVEL_BAR_DP = 48
 private const val ALARM_BORDER_DP = 3

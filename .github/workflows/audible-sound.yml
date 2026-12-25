@@ -34,6 +34,7 @@ on:
       - e2e/host-ear.py
       - e2e/host-ear-setup.sh
       - e2e/emulator-audio.sh
+      - e2e/emulator-audio-failed.sh
       - e2e/audio-driver-errors.py
       - e2e/host-ear-priority.sh
       - e2e/host-ear-watch.sh
@@ -68,8 +69,34 @@ jobs:
           persist-credentials: false
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
+      # The audio path's packages come from a cache keyed on the runner image, so that a crawling
+      # apt mirror costs at most the first job of a new image (e2e/emulator-audio.sh).
+      - name: Name the runner image for the audio path's packages
+        id: audio-image
+        run: echo "key=emulator-audio-debs-${ImageOS:-unknown}-${ImageVersion:-unknown}-$(sha256sum e2e/emulator-audio.sh | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Restore the audio path's packages
+        id: audio-debs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/emulator-audio-debs
+          key: ${{ steps.audio-image.outputs.key }}
+      # Its own time limit: the packages come from the runners' apt mirror, which sometimes
+      # crawls; the next step then names the job's failure as the environment's.
       - name: Give the emulator a speaker and start the ear
+        id: audio
+        timeout-minutes: 6
         run: bash e2e/host-ear-setup.sh "$EAR"
+        env:
+          EMULATOR_AUDIO_DEBS: ${{ runner.temp }}/emulator-audio-debs
+      - name: Keep the audio path's packages for the next jobs
+        if: steps.audio.outcome == 'success' && steps.audio-debs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/emulator-audio-debs
+          key: ${{ steps.audio-image.outputs.key }}
+      - name: Name a failed audio setup
+        if: failure() && steps.audio.outcome == 'failure'
+        run: bash e2e/emulator-audio-failed.sh "$EAR"
       # A larger buffer of QEMU's PulseAudio voice (samples; QEMU's default is 4096), so that a
       # short stall on the runner side does not run QEMU's sound path dry. A trial of the
       # coordinator's decision on block 7; its effect is in the counts of the job summary.
