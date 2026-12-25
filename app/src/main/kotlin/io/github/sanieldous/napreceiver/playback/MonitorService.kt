@@ -4389,9 +4389,9 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ALARM)
-            // Never grouped by Android with the notification of monitoring (NotificationGroups);
-            // it alerts, heads up and opens its screen as a single notification.
-            .alone(NotificationGroups.ALARM)
+            // In no group, the app's only notification without one (NotificationGroups): Android
+            // 13 to 15 then have nothing to group it with, and SystemUI shows it and opens its
+            // screen without the 200 ms it holds back a member of a group.
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
