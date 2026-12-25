@@ -183,6 +183,10 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       BIG_RUN_OUT: ${{ github.workspace }}/big-run-out
+      # A boot whose Wi-Fi network has no route to the host is booted again, at most three boots
+      # (e2e/big-run/README.md, "A boot without a Wi-Fi path to the host"); false: an environment
+      # failure at once (issue #361). An env and not an input: workflow_dispatch takes ten inputs.
+      REBOOT_ON_NO_ROUTE: 'true'
       API: ${{ matrix.api }}
       FAULT: ${{ matrix.fault }}
       RUNS: ${{ matrix.runs }}

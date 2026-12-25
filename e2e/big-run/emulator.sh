@@ -168,8 +168,11 @@ end_emulator() {
   adb kill-server > /dev/null 2>&1 || true
 }
 
-# At most this many boots in all for one job (the first and two more).
+# At most this many boots in all for one job (the first and two more). REBOOT_ON_NO_ROUTE=false
+# (big-run.yml, env of the matrix job) boots once: a boot without the route is then an environment
+# failure at once (issue #361, the owner's choice between the two).
 BOOTS=3
+[[ "${REBOOT_ON_NO_ROUTE:-true}" == true ]] || BOOTS=1
 
 start() {
   local api=$1 out=${BIG_RUN_OUT:-big-run-out} boot result

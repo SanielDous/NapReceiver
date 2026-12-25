@@ -307,8 +307,10 @@ lag computed from the player's position grows by itself, while the sound is on t
 
 By the owner's decision (issue #348, variant A) the big run passes the instrumentation argument
 `positionReportedLate=true` on the images that `big-run/images.txt` lists as `position-late`,
-today API 33 only; `big-run/suite.sh` reads that list. Tests that measure the sound's lag then
-count it by what the level tap heard instead of by the player's position. A new image is measured
+today API 33 only; `big-run/suite.sh` reads that list. Tests that measure the sound's lag through
+`LiveLag` (#309) then take the sound still waiting before the level tap (`LiveLag.measureMs`)
+instead of the player's position, and `NotificationPictureE2eTest` gives the picture's return a
+longer wait. A new image is measured
 again before its line stays or goes.
 
 Where the position cannot be trusted, the ear checks the real delay instead: `EarDelayProbeTest`
