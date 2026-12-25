@@ -537,12 +537,24 @@ class ScreenMatrixTest(private val run: Run) {
                 moreBelow = HOME_MORE_BELOW,
             )
         // F23, issue #326: besides, the sentence about the tone on the card, whole once scrolled to.
-        Case.HOME_ALARM_TONE_MISSING, Case.HOME_TEST_ALARM_TONE_MISSING ->
+        Case.HOME_ALARM_TONE_MISSING ->
             ScreenRules(
                 covers = listOf(HOME_COVER),
                 musts = homeMusts() + listOf(
                     Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST),
                     Must.tag("the sentence about the alarm tone", "home_alarm_tone_missing", Room.REACHABLE),
+                ),
+                moreBelow = HOME_MORE_BELOW,
+            )
+        // The test alarm under a mode, with monitoring off: besides, the way to the mode's page
+        // below the card's sentence (review of PR #357).
+        Case.HOME_TEST_ALARM_TONE_MISSING ->
+            ScreenRules(
+                covers = listOf(HOME_COVER),
+                musts = homeMusts() + listOf(
+                    Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST),
+                    Must.tag("the sentence about the alarm tone", "home_alarm_tone_missing", Room.REACHABLE),
+                    Must.tag("the way to Do not disturb", "home_alarm_tone_missing_open_dnd", Room.REACHABLE),
                 ),
                 moreBelow = HOME_MORE_BELOW,
             )

@@ -423,7 +423,7 @@ fun HomeScreen(
                     top = {
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
-                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
+                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true }, onOpenDoNotDisturb = onOpenDoNotDisturb)
                         HearingHints(ui, muted, onRaiseVolume, onOpenDoNotDisturb)
                         DeviceNoteHints(ui, onOpenDoNotDisturb)
                     },
@@ -1102,7 +1102,15 @@ internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
  * [compact] window there is less room around it.
  */
 @Composable
-private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButtons: Int, choosable: Boolean = false, onChoose: () -> Unit = {}) {
+private fun StateCard(
+    ui: MonitorUi,
+    name: String,
+    compact: Boolean,
+    aboveButtons: Int,
+    choosable: Boolean = false,
+    onChoose: () -> Unit = {},
+    onOpenDoNotDisturb: () -> Unit = {},
+) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
@@ -1143,6 +1151,11 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButton
                     tag = "home_alarm_tone_missing",
                     color = if (alarm) content else NapTheme.extended.warning,
                     style = MaterialTheme.typography.titleMedium,
+                    // Review of PR #357: the way to the mode's page below its sentence, only while
+                    // monitoring is off (test alarm, the alarm that says monitoring ended). While
+                    // monitoring runs, the button of the notes below the card is that way
+                    // (DeviceNoteHints), and there is never a second one.
+                    onOpenSetting = if (ui.running) null else onOpenDoNotDisturb,
                 )
             }
             // F30: only while sound really arrives. The last level of a dead stream would lie.
