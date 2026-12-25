@@ -198,6 +198,14 @@ object MonitorMode {
     var noPictureTrack: Boolean = false
 
     /**
+     * F5a, issue #280: the session has a picture track and no frame of it came yet; the sound does
+     * not wait for it, and the home screen says that there is no picture yet. Set by the video
+     * renderer, from the playback thread.
+     */
+    @Volatile
+    var pictureAwaited: Boolean = false
+
+    /**
      * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;
      * Settings, Diagnose, Erweitert can switch it off, should it ever do harm with a camera. Not
      * stored: on again with each start of the app. Read at each connect.

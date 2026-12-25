@@ -30,7 +30,8 @@ import kotlin.concurrent.thread
  * [cut] drops every connection and refuses new ones, a camera that was switched off; [pass] takes
  * connections again. Without [audio], the RTP packets of the sound track are dropped and the
  * picture, the RTCP reports and the RTSP answers pass: a camera whose microphone or sound encoder
- * died while its picture goes on (scenario 8).
+ * died while its picture goes on (scenario 8). Without [video], likewise the RTP packets of the
+ * picture: a camera that offers a picture and sends none (issue #179).
  *
  * [servedPath] stands in for a camera that restarted with another stream: the requests of the app
  * name the path it was given, and the relay asks the test camera for another path instead. With
@@ -52,8 +53,13 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
     val audioPackets = AtomicInteger()
     val droppedAudioPackets = AtomicInteger()
 
-    /** RTP packets of the picture passed on to the app. */
+    /** Whether the picture of the camera reaches the app. */
+    @Volatile
+    var video: Boolean = true
+
+    /** RTP packets of the picture passed on to the app, and those dropped without [video]. */
     val videoPackets = AtomicInteger()
+    val droppedVideoPackets = AtomicInteger()
 
     /** Pictures passed on to the app: RTP packets of the picture with a new timestamp. */
     val videoFrames = AtomicInteger()
@@ -287,6 +293,10 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
                 audioPackets.incrementAndGet()
             }
             VIDEO -> {
+                if (!video) {
+                    droppedVideoPackets.incrementAndGet()
+                    return false
+                }
                 videoPackets.incrementAndGet()
                 videoBytes.addAndGet(packet.size.toLong())
                 if (packet.size >= RTP_HEADER_BYTES) {

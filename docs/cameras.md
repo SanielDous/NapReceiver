@@ -23,8 +23,8 @@ How to prepare any camera: [Setting up a camera](camera-setup.md).
   in every quiet night.
 - Video as H.264. H.265 is not tested with a real camera yet. A stream whose key frames are IDR
   pictures should work for the sound. A stream whose key frames are CRA pictures (an open GOP)
-  never starts, because the player library (Media3) does not count them as key frames: an open
-  defect, issue #280.
+  plays its sound but shows no picture, because the player library (Media3) does not count them
+  as key frames (issue #280).
 - Mains power. Battery cameras sleep and do not stream continuously.
 - A bonus: ONVIF, which lets the app find the camera in the network.
 

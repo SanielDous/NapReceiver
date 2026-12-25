@@ -12,6 +12,7 @@ import android.media.session.MediaSession
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -53,6 +54,9 @@ class NotificationPictureE2eTest {
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private var relay: TcpRelay? = null
+
+    /** The measure of the sound's lag behind the camera, open from [startWithALateKeyFrame] to the end. */
+    private var liveLag: LiveLag? = null
     private var scenario: ActivityScenario<MainActivity>? = null
 
     @Before
@@ -84,6 +88,7 @@ class NotificationPictureE2eTest {
             Cleanup.stopMonitoring(context)
         } finally {
             try {
+                liveLag?.close()
                 relay?.close()
             } finally {
                 scenario?.close()
@@ -476,13 +481,14 @@ class NotificationPictureE2eTest {
      * A decoder that is stuck for real: it keeps every frame it decoded and soon takes no more
      * input. In the background the player does not wait for it, the sound plays on, new decoders
      * are tried (F5a), and after 20 s without a frame the picture is off. Issue #116: once the app
-     * was opened and left again, the picture comes back.
+     * was opened and left again, the picture comes back. The camera's first key frame comes late
+     * ([startWithALateKeyFrame]): the start is no outage either.
      */
     @Test
     fun aStuckDecoderNeverHoldsTheSoundAndEndsThePicture() {
         MonitorService.pictureIntervalForTestsMs = 60_000
         SettingsStore(context).save(QUICK.copy(notificationPicture = true))
-        startConnected()
+        startWithALateKeyFrame()
         DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
             closeTheApp()
@@ -541,6 +547,11 @@ class NotificationPictureE2eTest {
             assertTrue("two addresses", main != background)
             ContextCompat.startForegroundService(context, MonitorService.startIntent(context, main, background))
             waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            // The hand-over between two sessions with a picture: the main session's first frame is
+            // on the screen before the change. A session plays before its first frame (F5), and a
+            // change begun before it left the old session's first frame to be told after the change
+            // began (big run 51523643807, before the service judged frames by their session).
+            waitUntil("the main session's picture is on the screen", PICTURE_MS) { "first video frame on the screen" in DiagnosticLog.text() }
             MediaCard(instrumentation).use { card ->
                 checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
                 waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
@@ -567,19 +578,20 @@ class NotificationPictureE2eTest {
                 assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
                 val plays = SessionTimes.playsAfter(log, "mode change")
                 assertTrue("early warning: a change took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time: $plays ms", plays.size >= 2 && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
+                SessionTimes.assertPlayedSoonAfterSound(log, "mode change")
             }
         }
     }
 
     /**
-     * Review of PR 181: the app comes back in front, and the main stream's first key frame comes
-     * only 8 s after the connection, while its sound flows from the start (the test camera sends
-     * one every 2 s). The player waits for it. The session is not replaced by a new attempt: its
-     * sound only waits for the player, which begins once the key frame is there. The change ends
-     * as an outage after the detection time (the session has not played yet), and no alarm comes.
+     * Review of PR 181, issue #280: the app comes back in front, and the main stream's first key
+     * frame comes only 8 s after the connection, while its sound flows from the start (the test
+     * camera sends one every 2 s). Until issue #280 the player waited for it, and the change ended
+     * as an outage after the detection time. Now the sound plays at once, the change is done
+     * without an outage, the picture joins with the late key frame, and nothing is replaced.
      */
     @Test
-    fun aChangeWhoseFirstKeyFrameComesLateIsWaitedForNotReplaced() {
+    fun aChangeWhoseFirstKeyFrameComesLatePlaysItsSoundAtOnce() {
         val camera = Uri.parse(cameraUrl)
         val host = checkNotNull(camera.host)
         val port = camera.port.takeIf { it > 0 } ?: RTSP_PORT
@@ -599,9 +611,14 @@ class NotificationPictureE2eTest {
                 waitUntil("back on the main stream, playing", LATE_KEY_FRAME_MS + RECONNECT_MS) {
                     MonitorMode.state == WatchdogState.CONNECTED && "mode change to the foreground stream plays" in after(TO_MAIN)
                 }
+                val plays = SessionTimes.playsAfter(after(TO_MAIN), "mode change to the foreground")
+                assertTrue("it did not wait for the key frame: $plays, log: ${after(TO_MAIN)}", plays.single() < SessionTimes.PLAYS_WITHIN_MS)
+                SessionTimes.assertPlayedSoonAfterSound(after(TO_MAIN), "mode change to the foreground")
+                waitUntil("the picture joins with the late key frame", LATE_KEY_FRAME_MS + UI_MS) {
+                    "first video frame on the screen" in after(TO_MAIN)
+                }
                 val back = after(TO_MAIN)
-                val plays = SessionTimes.playsAfter(back, "mode change to the foreground")
-                assertTrue("it waited for the key frame: $plays, log: $back", plays.single() >= LATE_KEY_FRAME_MS - KEY_FRAME_SLACK_MS)
+                assertFalse("no outage: $back", "-> INTERRUPTED" in back)
                 assertFalse("not replaced by a new attempt: $back", "reconnect attempt" in back)
                 assertEquals("no other session played: $back", 1, SessionTimes.playsAfter(back, "").size)
                 assertFalse("no alarm: $back", "-> ALARM" in back || MonitorMode.alarm)
@@ -730,29 +747,48 @@ class NotificationPictureE2eTest {
      * decoder off. The decoder set up at the return gets no video and never a first frame. It does
      * not hold the sound, and it does not leave the old picture on the screen as if it were live:
      * after 15 s the log says why and the home screen says that no new picture comes. When the
-     * video is back, the first frame reaches the screen and the notice goes.
+     * video is back, the first frame reaches the screen and the notice goes. The picture comes
+     * back on time, not held as early behind a sound that lags (probe run 51443274695: 0.90 to
+     * 3.15 s behind when the video came back, over 2 s in 7 of 19 repeats; part of it a wait for a
+     * key frame at the start, most of it the API 33 image reporting the position late, below).
+     * The camera's first key frame comes late here ([startWithALateKeyFrame]), so that a start
+     * that waits for it leaves the sound behind for certain. Asserted is #304's part of N3, the lag
+     * at the start. The lag after the return is logged in every run ("live lag: …", and at each
+     * station "live lag at …", right before and after each change of the video decoder) and not
+     * asserted here. On the API 33 image the lag read from the position is larger in later repeats
+     * on the same emulator (big run 51523643807, trial 407). Beside it stand two facts of issue
+     * #348: by ear the sound reached the speaker flat 0.74 to 0.92 s after the camera, and the
+     * reported position fell 0.41 ms further behind per second of the emulator's uptime (run
+     * 51579623294). The drift does not account for the step within one session (307 to 2737 ms in
+     * 26 s, at the decoder's return); that step is unexplained, and it was read through the media
+     * controller's estimated position, so it may be the estimate's error at a decoder change. The
+     * returning picture follows the reported position; on images that report it late the wait for
+     * it is longer ([RETURN_LATE_POSITION_MS]), and "lag <= 2 s" becomes the assertion with #309.
      */
     @Test
     fun aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported() {
-        relay?.close()
-        val camera = Uri.parse(cameraUrl)
-        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
         SettingsStore(context).save(QUICK)
-        startConnected()
-        DiagnosticLog.verbose = true
+        val sinceStart = startWithALateKeyFrame()
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        // Review of PR #304, round 5: the lag right before and after each change of the video
+        // decoder, on every image, so that a step at a change shows in the log.
+        logLag("before the background (the video decoder switches off there)")
         checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
         waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
             "video decoder switched off" in DiagnosticLog.text()
         }
+        logLag("the video decoder switched off")
         val waitsBefore = WaitSpan.begin()
         relay().video = false
         // The video still buffered is skipped meanwhile, so no key frame is left for the new decoder.
         SystemClock.sleep(VIDEO_GONE_MS)
+        logLag("the video gone, before the return")
 
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
         waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
+        logLag("the video decoder wanted again")
         waitUntil("the home screen says the picture is old", OLD_MS) { MonitorMode.pictureOld }
+        logLag("the picture told as old")
         var log = DiagnosticLog.text()
         assertTrue("the log says why: $log", "$PICTURE_OLD 15 s" in after("video decoder wanted again"))
         assertFalse("no frame came: $log", "first video frame on the screen" in after("video decoder wanted again"))
@@ -760,12 +796,62 @@ class NotificationPictureE2eTest {
         assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
+        // The returning picture is shown by the player's position: a frame waits until the position
+        // reaches it, so the picture takes the next key frame (up to 2 s) and the lag read from the
+        // position. On the API 33 image that lag is larger in later repeats on the same emulator,
+        // and from about 3 s on a wait of 5 s ran out (trial 407). This is variant A of issue #348
+        // (the owner's choice) applied to the one check that follows the reported position: on an
+        // image that reports the position late (the argument positionReportedLate, listed in
+        // e2e/README.md), and only there, this wait gets [RETURN_LATE_POSITION_MS]. It is not a
+        // loosening elsewhere: 5 s stays on every other image, and every other assertion stays.
+        // The lag and the time the picture took are logged side by side.
+        val returnMs = if (positionReportedLate()) RETURN_LATE_POSITION_MS else UI_MS
+        val lagBeforeVideoMs = checkNotNull(liveLag).measureMs()
         relay().video = true
-        waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
+        val videoBackAt = SystemClock.elapsedRealtime()
+        try {
+            waitUntil("the notice goes with the video", returnMs) { !MonitorMode.pictureOld }
+        } finally {
+            val took = if (MonitorMode.pictureOld) "not within $returnMs ms" else "${SystemClock.elapsedRealtime() - videoBackAt} ms"
+            Log.i(TAG, "the picture's return: live lag before the video came back $lagBeforeVideoMs ms, the notice went after $took")
+        }
         log = DiagnosticLog.text()
         assertTrue("the picture moves again: $log", "the picture on the screen moves again" in log)
         waitsBefore.assertVideoNeverHeldTheSound("the player never waited", log)
         assertFalse(MonitorMode.alarm)
+        logLag("the picture back (the new decoder shows frames)")
+        // N3 after the return is logged here, not asserted. #304's part of N3, the lag right after
+        // the first connection, is asserted in startWithALateKeyFrame. Here the test once asserted
+        // "lag less the player's waits <= 2 s", on the premise that only a wait of the player adds
+        // to the lag. On the image of API 33 the lag read from the position starts at 127 to 323 ms
+        // in every session and is larger in later repeats on the same emulator, with the player
+        // ready, no wait and no underrun (big run 51523643807: 238, 1881 and 2737 ms in three
+        // repeats; trial 407 on two emulators alike: about 0.2-0.4, 1.4-1.9 and 2.4-2.6 s, then
+        // the wait for the picture ran out). Beside it (issue #348): by ear the sound reached the
+        // speaker flat 0.74 to 0.92 s after the camera, and the reported position fell 0.41 ms
+        // further behind per second of the emulator's uptime (run 51579623294). The drift does not
+        // account for a step of 307 to 2737 ms within 26 s of one session at the decoder's return;
+        // that step is unexplained. All these figures were read through the media controller's
+        // estimated position (LiveLag), so a step at a decoder change may be the estimate's error.
+        // The lag is logged at each station ("live lag at …"): a step at a change of the video
+        // decoder would be a finding of the sound-first start. The plain "lag <= 2 s after the
+        // return" is asserted with #309. A green run here does not say that the lag is bounded.
+        val behindMs = checkNotNull(liveLag).measureMs()
+        val waitsMs = sinceStart.waitsMs().filter { it != Long.MAX_VALUE }
+        Log.i(TAG, "live lag: $behindMs ms, waits ${waitsMs.sum()} ms $waitsMs, after the picture came back (not asserted before #309)")
+    }
+
+    /**
+     * Review of PR #304, round 3: the lag at a station of a test, with what the controller says is
+     * buffered (it read 0 in every sample of a session without a picture, so it may say nothing),
+     * so that the log shows where the lag grows. Logged only.
+     */
+    private fun positionReportedLate(): Boolean =
+        InstrumentationRegistry.getArguments().getString("positionReportedLate") == "true"
+
+    private fun logLag(station: String) {
+        val lag = checkNotNull(liveLag)
+        Log.i(TAG, "live lag at $station: ${lag.measureMs()} ms, buffered ${lag.bufferedMs()} ms ahead (controller)")
     }
 
     /** The log after the last line with [marker], or nothing if there is none. */
@@ -915,6 +1001,48 @@ class NotificationPictureE2eTest {
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
     }
 
+    /**
+     * Issue #280: starts on a camera whose first key frame comes [LATE_START_KEY_FRAME_MS] after the
+     * connection, its sound and the frames between key frames from the start. Until then the player
+     * waited for that key frame before it played anything, and past the detection time of 3 s the
+     * start was told as an outage (big run 51456837247, API 33, this class: "first sound after
+     * 1849 ms, plays after 3886 ms", "CONNECTING -> INTERRUPTED"), and the sound stayed that far
+     * behind the camera for the whole session (probe 51443274695). Now:
+     * - the sound plays soon after it is ready, and the start is no outage;
+     * - right after the first connection the sound is at most [START_LAG_MS] behind the camera
+     *   (#304's part of N3; with #304 about 0.3 to 0.5 s, from the first packet to playing; without
+     *   it 4 s or more, the wait for the key frame);
+     * - the picture joins with its key frame, its times aligned with the sound's, and the player
+     *   never waits 1 s or more meanwhile (N8).
+     * Leaves the detailed log on and the lag's measure open ([liveLag]); returns the span of the
+     * player's waits from the first connection.
+     */
+    private fun startWithALateKeyFrame(): WaitSpan {
+        relay?.close()
+        val camera = Uri.parse(cameraUrl)
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
+            .apply { keyFrameDelayMs = LATE_START_KEY_FRAME_MS }
+        startConnected()
+        DiagnosticLog.verbose = true
+        val waits = WaitSpan.begin()
+        waitUntil("the start says when it played", UI_MS) { "start plays: " in DiagnosticLog.text() }
+        val log = DiagnosticLog.text()
+        SessionTimes.assertPlayedSoonAfterSound(log, "start")
+        assertFalse("the start is no outage: $log", "-> INTERRUPTED" in log)
+        val lag = LiveLag(relay()).also { liveLag = it }
+        val startLagMs = lag.measureMs()
+        Log.i(TAG, "live lag after the first connection: $startLagMs ms")
+        assertTrue(
+            "the sound is at most $START_LAG_MS ms behind the camera right after the first connection: $startLagMs ms; $log",
+            startLagMs <= START_LAG_MS,
+        )
+        waitUntil("the picture joins with the late key frame", LATE_START_KEY_FRAME_MS + UI_MS) {
+            "first video frame on the screen" in DiagnosticLog.text()
+        }
+        waits.assertNoLongWait("no wait of the player while the picture joins")
+        return waits
+    }
+
     /** The app goes away for real, so that its screen no longer holds the frames. */
     private fun closeTheApp() {
         checkNotNull(scenario).moveToState(Lifecycle.State.DESTROYED)
@@ -1010,6 +1138,7 @@ class NotificationPictureE2eTest {
     }
 
     private companion object {
+        const val TAG = "NotificationPictureE2eTest"
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
 
@@ -1068,6 +1197,15 @@ class NotificationPictureE2eTest {
         /** How far the start of a wait and the start of the work it waits for lie apart. */
         const val CLOCK_SLACK_MS = 20L
         const val UI_MS = 5_000L
+
+        /**
+         * The wait for the returning picture on an image that reports the position late (e2e/
+         * README.md): [UI_MS] and 5 s more. The largest lag read from the position when the video
+         * came back was 3.15 s (probe run 51443274695, API 33); with the next key frame (up to
+         * 2 s) that is 5.15 s, so 10 s leave about twice that. The repeats where 5 s ran out
+         * (trial 407) were at about 2.4 to 2.6 s before the return.
+         */
+        const val RETURN_LATE_POSITION_MS = 10_000L
         const val LOCKED_WATCH_MS = 3 * INTERVAL_MS
         const val OFF_WATCH_MS = 3 * INTERVAL_MS
         const val BACKGROUND_SEEN_MS = 15_000L
@@ -1141,8 +1279,12 @@ class NotificationPictureE2eTest {
         /** A camera whose first key frame comes this long after the connection (review of PR 181). */
         const val LATE_KEY_FRAME_MS = 8_000L
 
-        /** The connection opens a little before the session's attempt is counted from. */
-        const val KEY_FRAME_SLACK_MS = 1_000L
+        /** Past the detection time of [QUICK] from the connection, and the test camera's 2 s between key frames after it. */
+        const val LATE_START_KEY_FRAME_MS = 4_000L
+
+        /** #304's part of N3 at the start: about 0.3 to 0.5 s with it, 4 s or more without it. */
+        const val START_LAG_MS = 1_000L
+
         const val SLOW_MARGIN_MS = 15_000L
         const val POLL_MS = 100L
         const val LOG_TAIL = 3_000

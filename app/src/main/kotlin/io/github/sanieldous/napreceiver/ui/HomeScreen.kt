@@ -1724,6 +1724,9 @@ private fun Picture(
             // the decoder failed and the app keeps trying, or the camera sends no new picture.
             ui.state == WatchdogState.CONNECTED && ui.pictureOld && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED && ui.pictureOld -> R.string.home_picture_old to R.drawable.ic_videocam
+            // Issue #280: the sound plays before the first frame; an empty picture must not pass
+            // for a dark room.
+            ui.state == WatchdogState.CONNECTED && ui.pictureAwaited -> R.string.home_no_picture_yet to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED -> null
             stateSymbol(ui).let { it == StateSymbol.INTERRUPTED || it == StateSymbol.ALARM } ->
                 R.string.home_no_picture_lost to R.drawable.ic_link_off
