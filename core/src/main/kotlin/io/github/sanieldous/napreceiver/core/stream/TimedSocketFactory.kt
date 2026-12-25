@@ -91,6 +91,14 @@ public class TimedSocketFactory internal constructor(
     public var traffic: SessionTraffic? = null
 
     /**
+     * Issue #316: told true when a connect to the camera begins (the lookup of its name included)
+     * and false when it ends, either way, on the thread that connects: the playback thread of the
+     * player. A stop that waits behind a long connect is no wedge of the playback.
+     */
+    @Volatile
+    public var onConnecting: ((Boolean) -> Unit)? = null
+
+    /**
      * Not connected yet, but already bound to the home network. The host is not known yet. A way
      * that checks each connection after the connect (through a VPN) gives no such socket: it would
      * be connected outside this factory, unchecked. Media3 does not use this one.
@@ -122,6 +130,21 @@ public class TimedSocketFactory internal constructor(
         connected(address.hostAddress, port, InetSocketAddress(localAddress, localPort)) { listOf(address) }
 
     private fun connected(
+        host: String?,
+        port: Int,
+        local: InetSocketAddress?,
+        addressesIn: (CameraNetwork) -> List<InetAddress>,
+    ): Socket {
+        val watch = onConnecting
+        watch?.invoke(true)
+        try {
+            return connectedOnce(host, port, local, addressesIn)
+        } finally {
+            watch?.invoke(false)
+        }
+    }
+
+    private fun connectedOnce(
         host: String?,
         port: Int,
         local: InetSocketAddress?,

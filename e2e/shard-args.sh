@@ -39,6 +39,8 @@ package=io.github.sanieldous.napreceiver
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
 # StuckPlayerE2eTest (#312, about 60 s) is named in shard 3, the shortest in CI run 51800453189 of
 # #364 (15.5 min on the clock), where the catch-all shard 6 took 28.5 min of its 30.
+# WedgedPlaybackE2eTest (#316, about 3 min) joins it: in shard 6 it ran into the job's limit of 30
+# min (CI run 51809089535 of #367, cancelled during its second test).
 shard1=(
   OutageE2eTest
   CameraFlowUiTest
@@ -72,6 +74,7 @@ shard3=(
   PictureInPictureLifecycleE2eTest
   ServiceNoticesE2eTest
   StuckPlayerE2eTest
+  WedgedPlaybackE2eTest
 )
 shard4=(
   NotificationPictureE2eTest
