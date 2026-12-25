@@ -1730,9 +1730,11 @@ private fun Picture(
         )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
-            // F8, issue #323: the stream has no picture track at all, only sound; a dark, empty
-            // picture beside "Connected" would look like a dark room or a fault.
-            ui.state == WatchdogState.CONNECTED && ui.noPictureTrack -> R.string.home_picture_none to R.drawable.ic_graphic_eq
+            // F8, issue #323: the stream has no picture track this phone can play; a dark, empty
+            // picture beside "Connected" would look like a dark room or a fault. Issue #356: for one
+            // that no decoder of this phone takes (ui.pictureUnplayable), words of its own.
+            ui.state == WatchdogState.CONNECTED && ui.noPictureTrack ->
+                (if (ui.pictureUnplayable) R.string.home_picture_unplayable else R.string.home_picture_none) to R.drawable.ic_graphic_eq
             // F5a: no new frame for a while; an old picture must not pass for a live one. Issue #180:
             // the decoder failed and the app keeps trying, or the camera sends no new picture.
             ui.state == WatchdogState.CONNECTED && ui.pictureOld && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
@@ -2544,6 +2546,7 @@ private val PLACEHOLDER_TEXTS = listOf(
     R.string.home_picture_old,
     R.string.home_picture_stuck,
     R.string.home_picture_none,
+    R.string.home_picture_unplayable,
 )
 
 /** The placeholder of the picture: its symbol, the gap below it, and its margins, with and without room. */

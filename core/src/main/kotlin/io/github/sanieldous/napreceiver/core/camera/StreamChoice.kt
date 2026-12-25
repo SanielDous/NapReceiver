@@ -91,6 +91,50 @@ public object StreamChoice {
         else -> Long.MAX_VALUE
     }
 
+    /**
+     * Issue #356: whether a stream of [offers] other than [mainUrl] may show a picture on this phone,
+     * by what the check knows. The main stream played, but no decoder of this phone takes its
+     * picture ([unplayableFormats], e.g. `video/hevc`). The stream choice stays as it is (the largest
+     * that passes, owner's decision of 25.12.2026); this only decides whether the page points to
+     * another stream. A stream counts as "maybe" unless the app knows better:
+     * - played in this check: only if it played with sound and a picture this phone can show;
+     * - not played: not if the camera announces a picture Media3 does not read from RTSP (JPEG), nor
+     *   one in a format of [unplayableFormats] (the phone has no decoder for it); an unknown
+     *   encoding is not held against it.
+     * Without another stream, false.
+     */
+    public fun otherMayShowPicture(
+        offers: List<StreamOffer>,
+        mainUrl: String,
+        unplayableFormats: Set<String>,
+        trials: List<StreamTrial>,
+    ): Boolean = offers.distinctBy { it.url }.filter { it.url != mainUrl }.any { offer ->
+        val played = trials.filter { it.offer.url == offer.url }
+        if (played.isNotEmpty()) {
+            played.any { it.passed && (it.result as? ConnectionTestResult.Reachable)?.hasPicture == true }
+        } else {
+            val encoding = offer.videoEncoding
+            playableEncoding(encoding) && (encoding.isBlank() || formatOf(encoding) !in unplayableFormats)
+        }
+    }
+
+    /** The format (MIME type) of a video encoding as ONVIF names it, empty if unknown. */
+    public fun formatOf(encoding: String): String = FORMATS[encoding.trim().uppercase()].orEmpty()
+
+    private val FORMATS = mapOf(
+        "H264" to "video/avc",
+        "H.264" to "video/avc",
+        "H265" to "video/hevc",
+        "H.265" to "video/hevc",
+        "HEVC" to "video/hevc",
+        "MPEG4" to "video/mp4v-es",
+        "MPEG-4" to "video/mp4v-es",
+        "MP4V-ES" to "video/mp4v-es",
+        "H263" to "video/3gpp",
+        "VP8" to "video/x-vnd.on2.vp8",
+        "VP9" to "video/x-vnd.on2.vp9",
+    )
+
     internal val STOPPING: Set<ConnectionFailure> = setOf(
         ConnectionFailure.AUTHENTICATION_FAILED,
         ConnectionFailure.NO_WIFI,

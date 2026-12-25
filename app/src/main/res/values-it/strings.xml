@@ -205,6 +205,8 @@
     <string name="camera_test_ok">La connessione funziona.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Questo stream non ha audio, e il monitoraggio ha bisogno dell\'audio. Attiva il microfono della telecamera nell\'app del produttore o scegli un altro stream.</string>
+    <string name="camera_test_unplayable_picture">Questo telefono non può mostrare l\'immagine di questo stream.</string>
+    <string name="camera_test_other_stream_hint">Se la telecamera ha un altro stream, forse quello mostra un\'immagine. Sceglilo qui sopra in «Stream principale».</string>
     <string name="camera_test_unreadable">La telecamera risponde, ma lo stream non si può leggere. Controlla la parte dell\'indirizzo dopo l\'ultima barra o prova un altro stream della telecamera.</string>
     <string name="camera_test_auth_failed">La telecamera rifiuta il nome utente o la password. Si tratta dell\'account proprio della telecamera, non del tuo account presso il produttore (Tapo: «Account Telecamera» nell\'app Tapo).</string>
     <string name="camera_test_not_found">La telecamera risponde, ma non offre nessuno stream a questo indirizzo. Controlla la parte dell\'indirizzo dopo l\'ultima barra o tocca «Stream principale» per chiedere alla telecamera i suoi stream.</string>
@@ -528,6 +530,7 @@
     <string name="home_picture_old">Al momento non arriva nessuna immagine nuova dalla telecamera. L\'audio continua.</string>
     <string name="home_picture_stuck">L\'immagine è bloccata. L\'app continua a tentare di recuperarla. L\'audio continua.</string>
     <string name="home_picture_none">Questa telecamera non invia immagini. L\'audio arriva.</string>
+    <string name="home_picture_unplayable">Questo telefono non può mostrare l\'immagine di questa telecamera. L\'audio arriva.</string>
     <string name="home_chip_battery_charging">%1$s, in carica</string>
     <string name="home_chip_battery_not_charging">%1$s, non in carica</string>
     <string name="start_problem_alarm_volume_fixed_title">Il volume della sveglia non si può alzare</string>
@@ -646,8 +649,12 @@
     <string name="camera_check_interrupted">La verifica è stata interrotta perché l\'app è passata in background o è partito il monitoraggio. Tocca «Verifica di nuovo».</string>
     <string name="camera_save_check_cancel">Annulla verifica</string>
     <string name="camera_check_no_picture_title">Audio sì, ma nessuna immagine</string>
+    <string name="camera_check_unplayable_picture_title">Audio sì, ma questo telefono non può mostrare l\'immagine</string>
     <string name="camera_check_no_picture_box">Nessuna immagine da questo stream</string>
     <string name="camera_check_no_picture">Il monitoraggio funziona: senti il tuo bambino e l\'allarme sorveglia la connessione con la telecamera. Questo stream non ha immagine.</string>
+    <string name="camera_check_unplayable_picture_box">Immagine in un formato che questo telefono non può mostrare</string>
+    <string name="camera_check_unplayable_picture">Il monitoraggio funziona: senti il tuo bambino e l\'allarme sorveglia la connessione con la telecamera. Questo telefono non può mostrare l\'immagine di questo stream.</string>
+    <string name="camera_check_other_stream_hint">Forse un altro stream della telecamera mostra un\'immagine. Tocca «Scegli un altro stream».</string>
     <string name="action_save_anyway">Salva comunque</string>
     <string name="camera_check_failed_title">La verifica non è riuscita</string>
     <string name="camera_check_not_reached_title">Telecamera non raggiunta</string>

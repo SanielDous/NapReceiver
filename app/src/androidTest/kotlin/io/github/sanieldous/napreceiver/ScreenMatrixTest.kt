@@ -151,6 +151,8 @@ class ScreenMatrixTest(private val run: Run) {
         HOME_PICTURE_STUCK("home-picture-stuck"),
         /** F8, issue #323: connected to a camera that sends sound only ("Diese Kamera sendet kein Bild"). */
         HOME_PICTURE_NONE("home-picture-none"),
+        /** F8, issue #356: connected, and no decoder of this phone takes the picture ("Dieses Handy kann das Bild … nicht zeigen"). */
+        HOME_PICTURE_UNPLAYABLE("home-picture-unplayable"),
         /**
          * #284: "Do not disturb" would silence the alarm and mutes the camera, and the sound goes
          * to Bluetooth; one way out, the button of the note about the alarm.
@@ -192,6 +194,8 @@ class ScreenMatrixTest(private val run: Run) {
         CAMERA_SEARCH_DIALOG("camera-search-dialog"),
         CAMERA_SIGN_IN("camera-sign-in"),
         CAMERA_CHECK("camera-check"),
+        /** F1, issue #356: the check of a main stream whose picture no decoder of this phone takes, with the hint to another stream. */
+        CAMERA_CHECK_UNPLAYABLE("camera-check-unplayable"),
         STREAM_PICK("stream-pick-dialog"),
         CAMERA_EDIT("camera-edit"),
         CAMERA_EDIT_LOCKED("camera-edit-locked"),
@@ -309,6 +313,17 @@ class ScreenMatrixTest(private val run: Run) {
                     noPictureTrack = true,
                 ),
             )
+            Case.HOME_PICTURE_UNPLAYABLE -> Home(
+                MonitorUi(
+                    state = WatchdogState.CONNECTED,
+                    stateText = words.getString(R.string.watchdog_connected),
+                    levelDbfs = LEVEL_DBFS,
+                    battery = BATTERY,
+                    quietMinutes = QUIET_MINUTES,
+                    noPictureTrack = true,
+                    pictureUnplayable = true,
+                ),
+            )
             Case.HOME_DEVICE_NOTES -> Home(
                 MonitorUi(
                     state = WatchdogState.CONNECTED,
@@ -382,6 +397,10 @@ class ScreenMatrixTest(private val run: Run) {
                 CamerasScreen(cameras = CHOICES, inUseId = CHOICES.first().id, monitoring = true, onOpen = { }, onAdd = { }, onBack = { }, alarmSounding = true)
             }
             Case.CAMERA_FIND, Case.CAMERA_SIGN_IN, Case.CAMERA_CHECK -> CameraPage(stored = null)
+            // The main stream's picture is one no decoder takes; the other streams show theirs.
+            Case.CAMERA_CHECK_UNPLAYABLE -> CameraPage(stored = null) { url ->
+                LiveCheck(if (url.endsWith("/stream1")) UNPLAYABLE_PICTURE else PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            }
             Case.CAMERA_SEARCH_DIALOG -> CameraSearchDialog(
                 search = { flowOf(SearchState(cameras = FOUND, finished = true)) },
                 onPick = { },
@@ -443,6 +462,16 @@ class ScreenMatrixTest(private val run: Run) {
                 waitFor("camera_check_passed")
                 hideKeyboard()
             }
+            Case.CAMERA_CHECK_UNPLAYABLE -> {
+                pickTapo()
+                click("camera_find_next")
+                waitFor("camera_signin_found")
+                type("camera_user", "tester")
+                type("camera_password", "secret")
+                click("camera_signin_next")
+                waitFor("camera_check_no_picture")
+                hideKeyboard()
+            }
             Case.STREAM_PICK -> waitFor("camera_streams_apply")
             Case.CAMERA_EDIT -> waitFor("camera_last_check")
             Case.SETTINGS_SAFETY_NOTE -> {
@@ -463,7 +492,7 @@ class ScreenMatrixTest(private val run: Run) {
         // F5a: the words in place of the picture, whole. Reached by scrolling: at a large font on a
         // small phone the picture stands below the state and the fold, as it always has (CI run
         // 51502217574: de, phone-small, font 2.0, the words at 448 to 589 dp behind the buttons).
-        Case.HOME_PICTURE_OLD, Case.HOME_PICTURE_STUCK, Case.HOME_PICTURE_NONE ->
+        Case.HOME_PICTURE_OLD, Case.HOME_PICTURE_STUCK, Case.HOME_PICTURE_NONE, Case.HOME_PICTURE_UNPLAYABLE ->
             ScreenRules(
                 covers = listOf(HOME_COVER),
                 musts = homeMusts() + Must.text(
@@ -472,6 +501,7 @@ class ScreenMatrixTest(private val run: Run) {
                         when (case) {
                             Case.HOME_PICTURE_STUCK -> R.string.home_picture_stuck
                             Case.HOME_PICTURE_NONE -> R.string.home_picture_none
+                            Case.HOME_PICTURE_UNPLAYABLE -> R.string.home_picture_unplayable
                             else -> R.string.home_picture_old
                         },
                     ),
@@ -553,6 +583,13 @@ class ScreenMatrixTest(private val run: Run) {
         Case.CAMERAS_LOCKED -> ScreenRules(musts = listOf(Must.tag("acknowledge alarm", "cameras_acknowledge", Room.WHOLE_AT_REST)))
         Case.SETTINGS_SAFETY_NOTE -> ScreenRules(dialogOnly = true, musts = listOf(SAFETY_NOTE))
         Case.LOG -> ScreenRules(technicalTags = setOf("log_line"))
+        // Issue #356: the hint to another stream and the way to it.
+        Case.CAMERA_CHECK_UNPLAYABLE -> ScreenRules(
+            musts = listOf(
+                Must.tag("the hint to another stream", "camera_check_other_stream_hint", Room.REACHABLE),
+                Must.tag("the way to another stream", "camera_check_streams", Room.REACHABLE),
+            ),
+        )
         else -> ScreenRules()
     }
 
@@ -615,7 +652,11 @@ class ScreenMatrixTest(private val run: Run) {
     }
 
     @Composable
-    private fun CameraPage(stored: Camera?, monitoring: Boolean = false) {
+    private fun CameraPage(
+        stored: Camera?,
+        monitoring: Boolean = false,
+        check: suspend (String) -> LiveCheck = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) },
+    ) {
         Bars {
             CameraScreen(
                 camera = stored,
@@ -632,7 +673,7 @@ class ScreenMatrixTest(private val run: Run) {
                 onSave = { },
                 onDelete = { },
                 onBack = { },
-                onCheck = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) },
+                onCheck = check,
                 lastCheck = stored?.let { LastCheck(LAST_CHECK_AT, it.settings.mainUrl, picture = true) },
             )
         }
@@ -837,6 +878,8 @@ class ScreenMatrixTest(private val run: Run) {
             Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_PICTURE_OLD, Case.HOME_PICTURE_STUCK), subset = true),
             // Issue #323: the words of a camera with sound only, in the same place.
             Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_PICTURE_NONE), subset = true),
+            // Issue #356: the words of a picture this phone cannot show, there and on the check page.
+            Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_PICTURE_UNPLAYABLE, Case.CAMERA_CHECK_UNPLAYABLE), subset = true),
             // Issue #326: the sentence about a missing alarm tone on the card and in the setup, at
             // twice the font on the small phone, and during an alarm on the store phone, where the
             // safety note stood whole without scrolling before.
@@ -925,6 +968,10 @@ class ScreenMatrixTest(private val run: Run) {
         )
         private val PICTURE_AND_SOUND = ConnectionTestResult.Reachable(
             listOf(StreamTrack(TrackKind.VIDEO, "H.264", "1920x1080"), StreamTrack(TrackKind.AUDIO, "AAC", "16000 Hz")),
+        )
+        /** Issue #356: a picture track no decoder of this phone takes, and sound. */
+        private val UNPLAYABLE_PICTURE = ConnectionTestResult.Reachable(
+            listOf(StreamTrack(TrackKind.VIDEO, "video/hevc", "2304x1296", playable = false), StreamTrack(TrackKind.AUDIO, "AAC", "16000 Hz")),
         )
         private val SITUATION = SetupSituation(localNetworkPermission = true)
         private val WITH_CAMERA = setOf(SetupStep.CONNECTION_TEST, SetupStep.NOTIFICATIONS, SetupStep.BATTERY, SetupStep.TEST_ALARM)
