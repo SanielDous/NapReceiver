@@ -21,7 +21,10 @@ test class lands there. Each shard keeps its results as the artifact `e2e-result
 run lists the failed tests, written by `junit-summary.py`. A skipped test fails its shard unless
 `expected-skips.txt` names it with its reason (issue #183): an assumption that stops holding on the
 emulator must not switch a test off unseen. What the pipeline's emulator (API 36) must provide, a
-test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices. The
+test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices.
+A shard whose tests take more than 1140 s (19 minutes, about 23 on the clock of its 30-minute job)
+fails as well (`junit-summary.py --budget`): rebalance `shard-args.sh` with the times of that run.
+`test_shard_args.py` (job "CI scripts") checks that every test class runs in exactly one shard. The
 check `End-to-end tests` passes only when all six shards passed, or when they were skipped because
 the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in

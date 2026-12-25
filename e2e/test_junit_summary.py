@@ -74,6 +74,34 @@ class JunitSummaryTest(unittest.TestCase):
         # A test that skips itself is named, so that it cannot stop running unnoticed.
         self.assertIn("- Skipped: `SetupUiTest.onlyOn37`", text)
 
+    def timed(self, *seconds):
+        cases = "".join(f'<testcase classname="{PACKAGE}.OutageE2eTest" name="t{i}" time="{t}"/>' for i, t in enumerate(seconds))
+        write(self.root / "a" / "TEST-x.xml", f'<?xml version="1.0"?><testsuite>{cases}</testsuite>')
+
+    def test_a_shard_within_its_budget_passes_and_says_its_time(self):
+        self.timed("600.5", "400")
+        status, text = self.run_summary("--budget", "1140", "Shard 1", str(self.root))
+        self.assertEqual(0, status)
+        self.assertIn("The tests took 1000 s (budget 1140 s).", text)
+
+    def test_a_shard_over_its_budget_fails(self):
+        os.environ["GITHUB_ACTIONS"] = "true"
+        self.timed("700", "441.2")
+        status, text = self.run_summary("--budget", "1140", "Shard 6", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("more than the budget of 1140 s", text)
+        self.assertIn("::error title=Shard over its time budget::", text)
+
+    def test_without_a_budget_the_time_does_not_count(self):
+        self.timed("5000")
+        status, text = self.run_summary("Shard 1", str(self.root))
+        self.assertEqual(0, status)
+        self.assertNotIn("budget", text)
+
+    def test_the_budget_is_refused_for_repeats(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_summary("--repeats", "--budget", "1140", "Night", str(self.root))
+
     def test_no_results_fail(self):
         status, text = self.run_summary("Shard 1", str(self.root / "missing"))
         self.assertEqual(1, status)
