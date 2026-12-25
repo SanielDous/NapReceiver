@@ -160,6 +160,19 @@ public sealed interface WatchdogEvent {
      */
     public data class AudioFormatDetected(val continuous: Boolean) : WatchdogEvent
 
+    /**
+     * Issue #312 (decision of 23.12.2026): whether the player holds sound it does not play, and
+     * since when ([sinceMs], null while it does not). It does while its sound renderer is ready
+     * (it has sound in hand, from the camera's packets) or while its playback thread does not
+     * answer; the service tells it before every [Tick]. A camera that sends no sound packets in a
+     * quiet room (F19a) leaves the renderer without sound, so it holds none. While the stream is
+     * connected, a player that holds sound and gives none to the speaker for the detection time is
+     * an outage "no sound" for every format, counted from the later of [sinceMs] and the last
+     * decoded sound ([AudioDecoded]). For a format sent continuously the rule "no sound" alone
+     * comes as early, so nothing changes for G.711 and AAC.
+     */
+    public data class PlayerHeld(val sinceMs: Long?) : WatchdogEvent
+
     /** The player reported an error (F20). */
     public data object PlayerError : WatchdogEvent
 
