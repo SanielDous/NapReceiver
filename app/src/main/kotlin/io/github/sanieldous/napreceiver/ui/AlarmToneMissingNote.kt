@@ -3,7 +3,12 @@ package io.github.sanieldous.napreceiver.ui
 import android.content.Context
 import android.media.AudioManager
 import androidx.annotation.VisibleForTesting
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,7 +23,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.BuildConfig
+import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -33,6 +40,11 @@ import kotlinx.coroutines.delay
  * volume of zero says what helps. Nothing while the tone plays. Only placed where an alarm or the
  * test alarm sounds; it reads the flag of the alarm player, the alarm volume and the mode itself,
  * four times a second, like the alarm screen.
+ *
+ * [onOpenSetting]: where the place has no other way to Android's page of the mode, a button
+ * "Einstellung öffnen" stands below the sentence that names the mode, as on the alarm screen, in
+ * the sentence's colour, tagged [tag] + "_open_dnd" (review of PR #357). It comes and goes with
+ * that sentence.
  */
 @Composable
 internal fun AlarmToneMissingNote(
@@ -41,6 +53,7 @@ internal fun AlarmToneMissingNote(
     color: Color = Color.Unspecified,
     style: TextStyle = LocalTextStyle.current,
     textAlign: TextAlign = TextAlign.Unspecified,
+    onOpenSetting: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val note by produceState(currentAlarmToneNote(context)) {
@@ -59,6 +72,19 @@ internal fun AlarmToneMissingNote(
             .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag(tag),
     )
+    if (onOpenSetting != null && shown == AlarmToneNote.SILENCED_BY_MODE) {
+        val edge = if (color == Color.Unspecified) LocalContentColor.current else color
+        OutlinedButton(
+            onClick = onOpenSetting,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = edge),
+            border = BorderStroke(1.dp, edge),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("${tag}_open_dnd"),
+        ) {
+            Text(stringResource(R.string.action_open_setting))
+        }
+    }
 }
 
 /**
