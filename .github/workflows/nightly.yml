@@ -101,6 +101,10 @@ jobs:
       - name: List the failed and flaky tests
         if: always()
         run: python3 -I e2e/junit-summary.py --repeats "API ${{ matrix.api }}, shard ${{ matrix.shard }} of 6" nightly-results
+      # Issue #370: Android dropped an update of one of the app's notifications.
+      - name: Check that Android dropped no update of the app's notifications
+        if: always()
+        run: python3 -I e2e/shed-notifications.py "API ${{ matrix.api }}, shard ${{ matrix.shard }} of 6" nightly-results
       - name: Save the camera log
         if: always()
         run: mkdir -p nightly-results && { docker logs napreceiver-camera > nightly-results/camera.log 2>&1 || true; }

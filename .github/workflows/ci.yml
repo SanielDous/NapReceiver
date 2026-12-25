@@ -119,6 +119,8 @@ jobs:
         run: bash .github/ci/test.sh
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
+      - name: Check the check of dropped notification updates
+        run: python3 -I e2e/test_shed_notifications.py
       - name: Check the shell scripts
         run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
@@ -308,6 +310,10 @@ jobs:
       - name: Count the write errors of the emulator's audio driver
         if: always()
         run: python3 -I e2e/audio-driver-errors.py "End-to-end tests, shard ${{ matrix.shard }} of 6" app/build/outputs/androidTest-results/
+      # Issue #370: Android dropped an update of one of the app's notifications.
+      - name: Check that Android dropped no update of the app's notifications
+        if: always()
+        run: python3 -I e2e/shed-notifications.py "End-to-end tests, shard ${{ matrix.shard }} of 6" app/build/outputs/androidTest-results/
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true
@@ -439,6 +445,10 @@ jobs:
       - name: Count the write errors of the emulator's audio driver
         if: always()
         run: python3 -I e2e/audio-driver-errors.py "Release build smoke" app/build/outputs/androidTest-results/
+      # Issue #370: Android dropped an update of one of the app's notifications.
+      - name: Check that Android dropped no update of the app's notifications
+        if: always()
+        run: python3 -I e2e/shed-notifications.py "Release build smoke" app/build/outputs/androidTest-results/
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true

@@ -3661,9 +3661,20 @@ class MonitorService : MediaSessionService() {
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
         )
-        Interruption.notifyEnded(this, ended, afterError, ringing = ringFirst, afterUpdate = afterUpdate, endedBeforeUpdate = late)
-        if (!goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))) {
+        // Issue #370: the notice is posted once, quiet or ringing. A quiet post followed by a ringing
+        // one milliseconds later is an update of a standing (or still queued) notification, and
+        // Android drops updates while the app posts more than about five a second: the last
+        // resort of F41 could stay silent. A new notification is never dropped. After a crash
+        // under this alarm the notice rings from the start, posted before the attempt as before,
+        // in case going in front ends the process once more; it needs no second post.
+        if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        val inFront = goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
+        if (!ringFirst) {
+            Interruption.notifyEnded(this, ended, afterError, ringing = !inFront, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        if (!inFront) {
             stopUnlessStartedAgain()
             return
         }

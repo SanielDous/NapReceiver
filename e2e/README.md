@@ -334,5 +334,13 @@ its H.264 decoder fails, so every test with a picture fails there (see the comme
 `python3 -I e2e/test_junit_summary.py` checks the summary script on sample results; the nightly
 run starts with it. The nightly summary fails on an unexpected skip as well.
 
+Every shard of a pull request, the release smoke and every nightly shard fail when Android dropped
+an update of one of the app's notifications (`shed-notifications.py`, issue #370). Android drops
+updates of a package that posts more than five notifications a second and logs "Package enqueue
+rate is … Shedding <key>" for it, at most once in 5 s for the whole phone; a dropped update can be
+a lost ring or a notification that stays wrong. Ignored: id 9001, which `UpdateBurst` in the tests
+sheds on purpose. Reported without failing until PR #310 is merged: id 1, the monitoring
+notification. `python3 -I e2e/test_shed_notifications.py` checks the script.
+
 `start-camera.sh` uses Docker's host network, which works on Linux. On Docker Desktop (Windows,
 macOS) host networking has to be enabled in its settings first.

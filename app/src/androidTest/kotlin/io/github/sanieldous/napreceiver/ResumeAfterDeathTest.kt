@@ -389,6 +389,41 @@ class ResumeAfterDeathTest {
         assertTrue(record.startedMs > record.heartbeatMs)
     }
 
+    /**
+     * Issue #370: Android does not let the service go in front for the alarm that says monitoring
+     * ended, while the app posts more than five notifications a second. The notice is posted once,
+     * ringing: a quiet post and a ringing one right after it would make the ringing one an update,
+     * and Android drops updates above that rate (the "Shedding" of NotificationManagerService).
+     * The test keeps the rate up with updates of a notification of its own, from the same package.
+     */
+    @Test
+    fun aRefusedForegroundUnderTheEndedAlarmRingsAlsoInABurstOfUpdates() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        MonitorService.refuseForegroundForTests = true
+        // The camera of the run has been deleted meanwhile: the alarm that says monitoring ended.
+        marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+        val burst = UpdateBurst(context).apply { start() }
+        try {
+            // Long enough for the rate of the package to stand at the limit.
+            SystemClock.sleep(UpdateBurst.WARM_UP_MS)
+            restart()
+            notice()
+            // What Android would have taken of a second post has arrived by now.
+            SystemClock.sleep(2_000)
+        } finally {
+            burst.stop()
+        }
+        val ended = notice()
+        assertTrue("the notice rings: flags ${ended.flags}", ended.flags and Notification.FLAG_INSISTENT != 0)
+        assertTrue("the notice has the alarm screen", ended.fullScreenIntent != null)
+        // Posted once, ringing: no quiet post before it that would make the ringing one an update.
+        val posts = DiagnosticLog.text().lines().filter { "notice: monitoring ended" in it }
+        assertEquals(posts.joinToString("\n"), listOf(true), posts.map { "ringing=true" in it })
+        assertFalse(MonitorMode.alarmSounding)
+    }
+
     /** A death under the alarm that said monitoring ended, after a crash: the notice rings by itself from the start. */
     @Test
     fun aCrashUnderTheEndedAlarmRingsTheNoticeFirst() {
