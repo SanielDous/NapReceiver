@@ -136,6 +136,58 @@ class NotificationRateE2eTest {
     }
 
     /**
+     * Issue #370: muting and unmuting in quick succession on the card, as MonitoringE2eTest
+     * does, where Android was seen shedding the app's updates of this notification on main
+     * ("Package enqueue rate is 5.47 … Shedding …|1|"), which could leave it with a wrong state for
+     * good. Each round asks, confirms (muted) and unmutes; the last round stays muted. Android sheds
+     * none of the app's updates, and within a second of the last tap the notification says muted,
+     * with the "stop" button, like the card.
+     */
+    @Test
+    fun aBurstOfMuteTapsEndsInTheTrueState() {
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            waitUntil("the card offers mute and stop", UI_MS) { card.buttons == NORMAL }
+            SystemClock.sleep(QUIET_MS)
+            val fromWallMs = System.currentTimeMillis()
+            repeat(MUTE_ROUNDS) {
+                card.tap(MonitorService.ACTION_MUTE)
+                card.tap(MonitorService.ACTION_CONFIRM)
+                SystemClock.sleep(TAP_PAUSE_MS)
+                // Muted, the same button unmutes at once.
+                card.tap(MonitorService.ACTION_MUTE)
+                SystemClock.sleep(TAP_PAUSE_MS)
+            }
+            card.tap(MonitorService.ACTION_MUTE)
+            card.tap(MonitorService.ACTION_CONFIRM)
+            val lastTap = SystemClock.elapsedRealtime()
+            waitUntil("the monitor is muted", FINAL_MS) { MonitorMode.volume == 0f }
+
+            val muted = context.getString(R.string.watchdog_connected_muted)
+            val stop = listOf(context.getString(R.string.action_stop))
+            waitUntil("the notification says muted", FINAL_MS) { ongoingTitle() == muted && ongoingActions() == stop }
+            assertTrue(
+                "the true state stood within ${FINAL_MS} ms of the last tap",
+                SystemClock.elapsedRealtime() - lastTap <= FINAL_MS,
+            )
+            assertEquals("the card says the same", muted, card.title)
+            // A write that would still come must not take the state back.
+            val watchUntil = SystemClock.elapsedRealtime() + STALE_WATCH_MS
+            while (SystemClock.elapsedRealtime() < watchUntil) {
+                assertEquals("the notification stays muted", muted, ongoingTitle())
+                SystemClock.sleep(POLL_MS)
+            }
+
+            assertNothingShed(fromWallMs)
+            val writes = ongoingWrites(fromWallMs)
+            val shown = writes.map { it - fromWallMs }
+            Log.i(TAG, "writes of the ongoing notification at $shown ms")
+            val busiest = writes.maxOfOrNull { start -> writes.count { it in start until start + WINDOW_MS } } ?: 0
+            assertTrue("at most $MAX_PACED_PER_SECOND writes in any second: $shown ms", busiest <= MAX_PACED_PER_SECOND)
+        }
+    }
+
+    /**
      * Stopped while a change waits for its half second: the notification goes with monitoring
      * and no write comes after it.
      */
@@ -288,6 +340,9 @@ class NotificationRateE2eTest {
         /** 41 taps over about two seconds: more changes than the pace lets through. */
         const val ROUNDS = 20
         const val TAP_PAUSE_MS = 30L
+
+        /** 31 taps: three per round, each round a mute and an unmute. */
+        const val MUTE_ROUNDS = 10
 
         /** The pace is 500 ms; the times in the log are Android's, taken a little after the post. */
         const val MIN_GAP_MS = 400L
