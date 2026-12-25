@@ -905,6 +905,16 @@ class HomeLayoutUiTest {
                         compose.runOnIdle { ui = state }
                         compose.waitForIdle()
                         oneWayToTheMode("$what, $which", "home_alarm_tone_missing_open_dnd")?.let { failures += it }
+                        // Review of PR #358: with the button below the card's sentence, the first
+                        // line of the state still stands above "Acknowledge alarm", which takes a
+                        // tap. Monitoring is off, so the start (or the way to the camera) stands
+                        // where mute and stop stand while monitoring runs.
+                        scrollBy(-FAR)
+                        val main = listOf("home_start", "home_setup_camera")
+                            .filter { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+                        if (main.isEmpty()) failures += "$what, $which: neither home_start nor home_setup_camera"
+                        runCatching { assertAlarmInReach(stateStart = true, what = "$what, $which", buttons = main) }
+                            .onFailure { failures += it.message.orEmpty() }
                         runCatching { compose.onNodeWithTag("home_alarm_tone_missing_open_dnd").performScrollTo().assertIsDisplayed() }
                             .onFailure { failures += "$what, $which: the button cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
                     }
@@ -1961,10 +1971,16 @@ class HomeLayoutUiTest {
     /**
      * "Acknowledge alarm" stands whole between the top bar and the gesture bar ([bottomDp]) and
      * takes a tap. The state stands above it, whole ([stateWhole]) or with its first line
-     * ([stateStart]). Mute and stop stand below it, or follow the content above it and come into
-     * view by scrolling, uncovered.
+     * ([stateStart]). Mute and stop ([buttons]; with monitoring off, the start) stand below it, or
+     * follow the content above it and come into view by scrolling, uncovered.
      */
-    private fun assertAlarmInReach(bottomDp: Int = 0, stateWhole: Boolean = false, stateStart: Boolean = false, what: String = "") {
+    private fun assertAlarmInReach(
+        bottomDp: Int = 0,
+        stateWhole: Boolean = false,
+        stateStart: Boolean = false,
+        what: String = "",
+        buttons: List<String> = listOf("home_mute", "home_stop"),
+    ) {
         val viewTop = viewTop()
         val viewBottom = bounds(SCREEN_TAG).bottom - bottomDp * density
         // Where it is and how large it is, not only the part that is in view.
@@ -1981,7 +1997,6 @@ class HomeLayoutUiTest {
         compose.onNodeWithTag("home_acknowledge").performClick()
         compose.runOnIdle { assertEquals("$what: the tap acknowledges", before + 1, acknowledged) }
 
-        val buttons = listOf("home_mute", "home_stop")
         val pinned = buttons.all { unclipped(it).top >= acknowledge.bottom - 1f && unclipped(it).bottom <= viewBottom + 1f }
         if (pinned) return
         // Mute and stop scroll with the content: at its end they stand above the acknowledge,
