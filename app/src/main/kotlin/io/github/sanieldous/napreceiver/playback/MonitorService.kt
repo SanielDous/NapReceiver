@@ -509,6 +509,7 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_NOTICES)
+            .alone(NotificationGroups.DND)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(R.color.notification_warning))
             .setContentTitle(getString(R.string.start_problem_dnd_title))
@@ -592,6 +593,7 @@ class MonitorService : MediaSessionService() {
         notifications.notify(
             NOTIFICATION_BATTERY,
             Notification.Builder(this, CHANNEL_WARNING)
+                .alone(NotificationGroups.BATTERY)
                 .setSmallIcon(R.drawable.ic_stat_monitor)
                 .setColor(getColor(R.color.notification_warning))
                 .setContentTitle(getString(R.string.notice_battery_title))
@@ -1333,7 +1335,7 @@ class MonitorService : MediaSessionService() {
         val text = getString(R.string.notice_camera_moved, move.oldHost, move.newHost)
         MonitorMode.notice = text
         getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
+            .notify(NOTIFICATION_MOVED, buildNoticeNotification(NotificationGroups.MOVED, getString(R.string.notice_camera_moved_title), text))
         updateStoredCamera(expectedHost = move.oldHost) { stored ->
             stored.copy(
                 mainUrl = PickedAddress.moved(stored.mainUrl, move.newHost, emptyList()),
@@ -2367,6 +2369,7 @@ class MonitorService : MediaSessionService() {
                 notifications.notify(
                     NOTIFICATION_START_FAILURE,
                     buildNoticeNotification(
+                        NotificationGroups.START_FAILURE,
                         getString(R.string.notice_start_failed_title),
                         if (cameraName.isBlank()) {
                             getString(R.string.notice_start_failed_text, cause)
@@ -4060,7 +4063,7 @@ class MonitorService : MediaSessionService() {
     private fun showBackNotice(text: String) {
         val notifications = getSystemService(NotificationManager::class.java)
         notifications.cancel(NOTIFICATION_ALARM)
-        notifications.notify(NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
+        notifications.notify(NOTIFICATION_BACK, buildNoticeNotification(NotificationGroups.BACK, getString(R.string.notice_back_title), text))
     }
 
     /** Ends everything that belongs to a monitoring run, but leaves the service running. */
@@ -4541,6 +4544,9 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ALARM)
+            // In no group, the app's only notification without one (NotificationGroups): Android
+            // 13 to 15 then have nothing to group it with, and SystemUI shows it and opens its
+            // screen without the 200 ms it holds back a member of a group.
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
@@ -4674,8 +4680,9 @@ class MonitorService : MediaSessionService() {
      * A notice that only informs, on a channel of its own: switching it off leaves the alarm alone.
      * [warning]: a failed start (F22a), amber as in the app; the others are indigo.
      */
-    private fun buildNoticeNotification(title: String, text: String, warning: Boolean = false): Notification =
+    private fun buildNoticeNotification(group: String, title: String, text: String, warning: Boolean = false): Notification =
         Notification.Builder(this, CHANNEL_NOTICES)
+            .alone(group)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(if (warning) R.color.notification_warning else R.color.notification_accent))
             .setContentTitle(title)
@@ -4690,7 +4697,7 @@ class MonitorService : MediaSessionService() {
      * fixed "monitoring is on" that would stand also during an alarm; [text] the details below it.
      */
     private fun buildNotification(title: String, text: String, picture: ByteArray? = null): Notification {
-        val builder = Notification.Builder(this, CHANNEL_MONITORING)
+        val builder = Notification.Builder(this, CHANNEL_MONITORING).alone(NotificationGroups.MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
         if (picture != null) {
