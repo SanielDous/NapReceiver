@@ -389,6 +389,49 @@ class ResumeAfterDeathTest {
         assertTrue(record.startedMs > record.heartbeatMs)
     }
 
+    /**
+     * Issue #370: Android does not let the service go in front for the alarm that says monitoring
+     * ended, while the app posts more than five notifications a second. The notice is posted once,
+     * ringing: a quiet post and a ringing one right after it would make the ringing one an update,
+     * and Android drops updates above that rate (the "Shedding" of NotificationManagerService).
+     * The test keeps the rate up with updates of a notification of its own, from the same package.
+     *
+     * Without the fix it fails for two reasons, depending on the version. From Android 15 on, a key
+     * that is still queued counts as an update: the ringing post is dropped and the notice stands
+     * without [Notification.FLAG_INSISTENT]. On Android 13 and 14 only a listed key counts, and with
+     * an assistant that delays posts the ringing one may arrive; there the structural assertion
+     * fails, that the log holds exactly one post of the notice, ringing.
+     */
+    @Test
+    fun aRefusedForegroundUnderTheEndedAlarmRingsAlsoInABurstOfUpdates() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        MonitorService.refuseForegroundForTests = true
+        // The camera of the run has been deleted meanwhile: the alarm that says monitoring ended.
+        marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+        val burst = UpdateBurst(context).apply { start() }
+        try {
+            // Long enough for the rate of the package to stand at the limit.
+            SystemClock.sleep(UpdateBurst.WARM_UP_MS)
+            restart()
+            notice()
+            // What Android would have taken of a second post has arrived by now.
+            SystemClock.sleep(2_000)
+        } finally {
+            burst.stop()
+        }
+        val ended = notice()
+        assertTrue("the notice rings: flags ${ended.flags}", ended.flags and Notification.FLAG_INSISTENT != 0)
+        assertTrue("the notice has the alarm screen", ended.fullScreenIntent != null)
+        // Android 16 marks a notification it bundles silent, which takes its sound and alarm screen.
+        assertTrue("the notice is not made silent: flags ${ended.flags}", ended.flags and FLAG_SILENT == 0)
+        // Posted once, ringing: no quiet post before it that would make the ringing one an update.
+        val posts = DiagnosticLog.text().lines().filter { "notice: monitoring ended" in it }
+        assertEquals(posts.joinToString("\n"), listOf(true), posts.map { "ringing=true" in it })
+        assertFalse(MonitorMode.alarmSounding)
+    }
+
     /** A death under the alarm that said monitoring ended, after a crash: the notice rings by itself from the start. */
     @Test
     fun aCrashUnderTheEndedAlarmRingsTheNoticeFirst() {
@@ -1081,6 +1124,9 @@ class ResumeAfterDeathTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+
+        /** `Notification.FLAG_SILENT`, hidden in the SDK: set by Android 16 on what it bundles. */
+        const val FLAG_SILENT = 0x20000
 
         /** Longer than detection and grace period, and long enough to be told in minutes. */
         const val LONG_GAP_MS = 180_000L
