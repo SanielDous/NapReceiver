@@ -194,6 +194,17 @@ signature (in run 51618625443 every boot validated).
 A run whose Gradle failed without a failed test (the instrumentation crashed), without any result,
 or in which no test passed or failed (every one skipped, even if allowed) is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.2`.
 
+Two things in a run's logcat make it red even when every test passed, each named with the test it
+fell in (or "between tests"):
+
+- **SystemUI crashed** ("environment: SystemUI crashed during `Class.method`: <exception>"). SystemUI
+  restarts, drops the lock screen and the notifications it showed, and the test then checks a phone
+  it did not set up. The Google APIs images crash in `LowPowerWarningsController` at a faked battery
+  level of 20 % or less ("Unknown authority com.google.android.flipendo.api"), seen on API 35 and 36.
+- **Android dropped notification updates of the app** (NotificationManagerService: "Package enqueue
+  rate is … Shedding … package=<the app>"): a state the app showed would be missing from the
+  notification.
+
 The summary counts, per run, the taps after typing that `tapAfterTyping` (`CameraPath.kt`) had to
 repeat because the first brought no result ("tapping <tag> again" in logcat). The first tap waits
 for the keyboard to come to rest, so a repeat is a finding: a button a user would tap twice, or a

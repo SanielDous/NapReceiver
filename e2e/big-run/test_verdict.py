@@ -245,6 +245,50 @@ with tempfile.TemporaryDirectory() as folder:
     check("a fatal signal without a tombstone is red as process unknown",
           report["verdict"] == "red" and any(p.startswith("run 1: fatal signal in pid 4441, process unknown") for p in report["problems"]))
 
+# A crash of SystemUI (API 36 image at a low faked battery) is red and names the test it fell in.
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write(
+            "12-25 13:50:16.000  4314  4329 I TestRunner: started: theRepeatOpensItsScreen(io.github.sanieldous.napreceiver.AlarmBesideBundleE2eTest)\n"
+            "12-25 13:50:17.121  1025  1025 E AndroidRuntime: FATAL EXCEPTION: main\n"
+            "12-25 13:50:17.121  1025  1025 E AndroidRuntime: Process: com.android.systemui, PID: 1025\n"
+            "12-25 13:50:17.121  1025  1025 E AndroidRuntime: java.lang.IllegalArgumentException: Unknown authority com.google.android.flipendo.api\n"
+            "12-25 13:50:17.300   556   600 I ActivityManager: Process com.android.systemui (pid 1025) has died: pers PER\n"
+            "12-25 13:50:20.000  4314  4329 I TestRunner: finished: theRepeatOpensItsScreen(io.github.sanieldous.napreceiver.AlarmBesideBundleE2eTest)\n"
+            "12-25 13:50:21.000   556   600 I ActivityManager: Process com.android.systemui (pid 2000) has died: pers PER\n")
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
+    problems = [p for p in report["problems"] if verdict.SYSTEMUI_CRASH in p]
+    check("a SystemUI crash during a passing test is red and names the test and the exception",
+          report["verdict"] == "red" and any("`AlarmBesideBundleE2eTest.theRepeatOpensItsScreen`: java.lang.IllegalArgumentException: Unknown authority" in p
+                                             for p in problems))
+    check("a SystemUI death between tests is named so, each death once", len(problems) == 2 and "between tests: its process died" in problems[1])
+
+# Android shedding the app's notification updates is red; another package's shedding is not.
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write(
+            "12-25 15:29:57.000  5000  5010 I TestRunner: started: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n"
+            "12-25 15:29:58.034   556  1566 E NotificationService: Package enqueue rate is 5.476292. Shedding 0|io.github.sanieldous.napreceiver.debug|1|null|10209. package=io.github.sanieldous.napreceiver.debug\n"
+            "12-25 15:29:58.100   556  1566 E NotificationService: Package enqueue rate is 7.1. Shedding 0|com.other|1|null|10300. package=com.other\n"
+            "12-25 15:29:59.000  5000  5010 I TestRunner: finished: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n")
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])
+    shed = [p for p in report["problems"] if verdict.SHEDDING in p]
+    check("the app's shed notification update is red and names its test", report["verdict"] == "red" and shed == [
+        f"run 1: {verdict.SHEDDING}: 1 time(s) during `MonitoringE2eTest.aMute`"])
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write("12-25 15:29:58.100   556  1566 E NotificationService: Package enqueue rate is 7.1. Shedding 0|com.other|1|null|10300. package=com.other\n")
+    check("another package's shedding is no problem", verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])["verdict"] == "green")
+
 report = judge([[A, ("B", "b", "failed")]], fault="alarm-silent")
 check("a counter-proof job lists its failures as failed", report["failed"] == ["B.b"])
 # Run 51456837247: a crashed test process is a problem, so the fault's row is INCOMPLETE, not caught.

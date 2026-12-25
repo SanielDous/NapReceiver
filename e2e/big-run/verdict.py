@@ -226,6 +226,74 @@ def native_crashes(run):
     return crashes
 
 
+# SystemUI that crashes during a test restarts and drops the lock screen, the notifications it
+# showed and the heads-up state; a test after that checks a phone that is not the one it set up.
+# Seen on the Google APIs image of API 36 at a faked battery level of 20 % or less
+# ("Unknown authority com.google.android.flipendo.api" in LowPowerWarningsController). Never
+# silent: each crash is a problem of its run, named with the test it happened in.
+SYSTEMUI_CRASH = "environment: SystemUI crashed"
+FATAL_EXCEPTION_PROCESS = re.compile(r"E AndroidRuntime: Process: com\.android\.systemui, PID: (\d+)")
+SYSTEMUI_DIED = re.compile(r"Process com\.android\.systemui \(pid (\d+)\) has died")
+EXCEPTION_LINE = re.compile(r"E AndroidRuntime: ((?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b.*)")
+TEST_STARTED = re.compile(r"TestRunner: started: (\w+)\((?:[\w.]+\.)?(\w+)\)")
+TEST_FINISHED = re.compile(r"TestRunner: finished: ")
+# Android drops a notification update of an app that posts too often (NotificationManagerService,
+# "Package enqueue rate is 5.47. Shedding 0|<package>|1|null|<uid>. package=<package>"): a state the app showed would then be
+# missing. Never silent either (review of #366).
+SHEDDING = "Android dropped notification updates of the app (enqueue rate)"
+SHEDDING_LINE = re.compile(r"Package enqueue rate is [\d.]+\. Shedding .*?package=(io\.github\.sanieldous\.napreceiver[\w.]*)")
+
+
+def systemui_crashes(run):
+    """["`Class.method`: java.lang.IllegalArgumentException: Unknown authority …", …] for each
+    SystemUI process that died in one run, named with the test that was running ("between tests"
+    otherwise) and the exception where AndroidRuntime logged one."""
+    crashes, seen, current, pending = [], set(), None, None
+    for line in logcat_lines(run):
+        started = TEST_STARTED.search(line)
+        if started:
+            current = f"{started.group(2)}.{started.group(1)}"
+            continue
+        if TEST_FINISHED.search(line):
+            current = None
+            continue
+        match = FATAL_EXCEPTION_PROCESS.search(line)
+        if match:
+            pending = [match.group(1), current, None]
+            continue
+        if pending and pending[2] is None:
+            exception = EXCEPTION_LINE.search(line)
+            if exception:
+                pending[2] = exception.group(1).strip()[:200]
+        died = SYSTEMUI_DIED.search(line)
+        if died and died.group(1) not in seen:
+            seen.add(died.group(1))
+            test, reason = current, "its process died"
+            if pending and pending[0] == died.group(1):
+                test, reason = pending[1] or current, pending[2] or reason
+            crashes.append(f"{'`' + test + '`' if test else 'between tests'}: {reason}")
+            pending = None
+    if pending and pending[0] not in seen:
+        crashes.append(f"{'`' + pending[1] + '`' if pending[1] else 'between tests'}: {pending[2] or 'a fatal exception'}")
+    return crashes
+
+
+def shed_notifications(run):
+    """{"`Class.method`" or "between tests": count} of NotificationManagerService's shedding lines
+    for the app's package in one run."""
+    shed, current = {}, None
+    for line in logcat_lines(run):
+        started = TEST_STARTED.search(line)
+        if started:
+            current = f"`{started.group(2)}.{started.group(1)}`"
+        elif TEST_FINISHED.search(line):
+            current = None
+        elif SHEDDING_LINE.search(line):
+            key = current or "between tests"
+            shed[key] = shed.get(key, 0) + 1
+    return shed
+
+
 def picture_branches(run):
     """{format: "decodes" or "rests"} from the logcat files of one run, the last line per format."""
     branches = {}
@@ -401,7 +469,8 @@ def read_runs(directory, runs):
                 cases[name] = (outcome, lines)
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
                      "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
-                     "native_crashes": native_crashes(run), "network": network_state(run),
+                     "native_crashes": native_crashes(run), "systemui_crashes": systemui_crashes(run),
+                     "shed_notifications": shed_notifications(run), "network": network_state(run),
                      "wifi_path": wifi_path(run), "unreachable": unreachable_tests(run),
                      "own_texts": {name: own_texts(run, name) for name, (outcome, _) in cases.items() if outcome == "failed"}}
     return result
@@ -441,6 +510,10 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
                 report["problems"].append(f"run {k}: {crash}")
             else:
                 report["problems"].append(f"run {k}: native crash of the app (issue 336 if it is the codec one): {crash}")
+        for crash in run.get("systemui_crashes", []):
+            report["problems"].append(f"run {k}: {SYSTEMUI_CRASH} during {crash}")
+        for where, count in sorted(run.get("shed_notifications", {}).items()):
+            report["problems"].append(f"run {k}: {SHEDDING}: {count} time(s) during {where}")
         for name in failures:
             if name.startswith(CRASH_PREFIX):
                 lines = run["cases"][name][1]
