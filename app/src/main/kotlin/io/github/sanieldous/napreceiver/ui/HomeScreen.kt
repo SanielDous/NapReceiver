@@ -1134,6 +1134,17 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButton
             modifier = Modifier.padding(if (compact) COMPACT_CARD_PADDING_DP.dp else CARD_PADDING_DP.dp),
         ) {
             StateHead(ui, name, tone, symbol, content, container, compact, aboveButtons, choosable, onChoose)
+            // F23 (issue #326): the tone of the alarm or of the test alarm is not heard; the same
+            // sentence as on the alarm screen, below the state and its cause as there. On the red
+            // card of an alarm in its colours, as there; the test is no alarm, and its card keeps
+            // the warning colour for it (F8).
+            if (ui.alarmSounding || ui.testAlarmSounding) {
+                AlarmToneMissingNote(
+                    tag = "home_alarm_tone_missing",
+                    color = if (alarm) content else NapTheme.extended.warning,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
             // F30: only while sound really arrives. The last level of a dead stream would lie.
             if (ui.state == WatchdogState.CONNECTED) {
                 if (!compact) HorizontalDivider(color = content.copy(alpha = DIVIDER_ALPHA))
@@ -1517,14 +1528,19 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
 private fun DeviceNoteHints(ui: MonitorUi, onOpenDoNotDisturb: () -> Unit) {
     if (!ui.running) return
     if (ui.alarmSilencedByDnd) {
-        Text(
-            stringResource(R.string.home_dnd_hint),
-            color = NapTheme.extended.warning,
-            // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
-            modifier = Modifier
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .testTag("home_dnd_hint"),
-        )
+        // F23, F27 (owner decision of 24.12.2026 on PR #344): while an alarm sounds, the card says
+        // already that the mode silences it (AlarmToneMissingNote); the note, which speaks of an
+        // outage still to come, is left out, and only its way out stays, as on the alarm screen.
+        if (!ui.alarmSounding) {
+            Text(
+                stringResource(R.string.home_dnd_hint),
+                color = NapTheme.extended.warning,
+                // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("home_dnd_hint"),
+            )
+        }
         OutlinedButton(
             onClick = onOpenDoNotDisturb,
             modifier = Modifier
@@ -1708,6 +1724,9 @@ private fun Picture(
             // the decoder failed and the app keeps trying, or the camera sends no new picture.
             ui.state == WatchdogState.CONNECTED && ui.pictureOld && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED && ui.pictureOld -> R.string.home_picture_old to R.drawable.ic_videocam
+            // Issue #280: the sound plays before the first frame; an empty picture must not pass
+            // for a dark room.
+            ui.state == WatchdogState.CONNECTED && ui.pictureAwaited -> R.string.home_no_picture_yet to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED -> null
             stateSymbol(ui).let { it == StateSymbol.INTERRUPTED || it == StateSymbol.ALARM } ->
                 R.string.home_no_picture_lost to R.drawable.ic_link_off

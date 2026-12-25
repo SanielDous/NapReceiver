@@ -178,6 +178,9 @@ class VideoAfterHoursE2eTest {
         assertTrue("the sound was back within 3 s: $firstSound ms", firstSound.all { it < DETECTION_MS })
         val plays = SessionTimes.playsAfter(log, "renewal")
         assertTrue("early warning: a renewal took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time, after which it is an outage: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
+        SessionTimes.assertPlayedSoonAfterSound(log, "renewal")
+        // Issue #280, F5b: a renewal goes unnoticed; its last picture stays until the new first frame.
+        assertFalse("the screen never said \"no picture yet\" across the renewals: $log", sound.pictureAwaitedSeen)
         assertTrue("no stall of the sound after it was back: longest gap $gapMs ms", gapMs < RENEWAL_GAP_MS)
         assertFalse(MonitorMode.alarm)
     }
@@ -220,6 +223,7 @@ class VideoAfterHoursE2eTest {
         waitUntil("connected after the renewal", UI_MS) { connectedAfterRenewal() }
         val plays = SessionTimes.playsAfter(DiagnosticLog.text(), "renewal")
         assertTrue("early warning: the renewal took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
+        SessionTimes.assertPlayedSoonAfterSound(DiagnosticLog.text(), "renewal")
     }
 
     /**
@@ -244,6 +248,10 @@ class VideoAfterHoursE2eTest {
         var longestMs = 0L
             private set
 
+        /** Issue #280: the home screen was told "no picture yet" at a look. */
+        var pictureAwaitedSeen = false
+            private set
+
         /** Watches for [ms]; returns the longest gap so far. */
         fun watch(ms: Long): Long {
             val end = SystemClock.elapsedRealtime() + ms
@@ -255,6 +263,7 @@ class VideoAfterHoursE2eTest {
                     lastGrowthAt = now
                 }
                 longestMs = maxOf(longestMs, now - lastGrowthAt)
+                if (MonitorMode.pictureAwaited) pictureAwaitedSeen = true
                 if (now >= end) return longestMs
                 SystemClock.sleep(SOUND_POLL_MS)
             }

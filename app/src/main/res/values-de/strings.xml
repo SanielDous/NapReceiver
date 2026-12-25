@@ -540,6 +540,11 @@
     <string name="test_alarm_text">Das ist nur ein Test. Die Überwachung ist aus. Ein echter Alarm klingt genauso.</string>
     <string name="test_alarm_ended_monitoring">Der Probealarm hat aufgehört, weil die Überwachung gestartet ist.</string>
     <string name="test_alarm_not_started">Der Probealarm konnte nicht starten. Ein Probealarm geht nur, solange die Überwachung aus ist und kein Alarm ertönt.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">Der Probealarm hat nur vibriert: Der Alarmton ließ sich nicht abspielen.</string>
+    <string name="test_alarm_tone_stopped">Am Ende des Probealarms spielte der Alarmton nicht mehr. Das Handy hat stattdessen vibriert.</string>
+    <string name="test_alarm_tone_volume_zero">Der Alarmton des Probealarms spielte nicht, weil die Alarmlautstärke aus ist. Das Handy hat vibriert.</string>
+    <string name="test_alarm_tone_silenced_by_mode">Der Probealarm hat weder geklingelt noch vibriert: Ein Modus wie „Bitte nicht stören“ schaltet Alarme stumm.</string>
     <string name="start_problem_alarm_channel_title">Der Alarmbildschirm kann nicht erscheinen</string>
     <string name="start_problem_alarm_channel_text">In den Einstellungen von Android sind die Benachrichtigungen des Alarms ausgeschaltet oder gedämpft. Der Alarm ertönt trotzdem, aber der Alarmbildschirm erscheint nicht.</string>
     <string name="start_problem_notice_channels_title">Wichtige Benachrichtigungen sind ausgeschaltet</string>

@@ -173,6 +173,30 @@ class TcpRelay(
         }
 
     /**
+     * How long after it was opened a connection drops the key frames of its video (H.264 IDR, with
+     * the parameter sets) and passes the frames between them: a camera whose first key frame comes
+     * late, while its picture's packets flow from the start with its sound. Media3 counts the
+     * picture's time from its first packet, so, unlike with [videoDelayMs], the picture's times
+     * agree with the sound's when it joins (issue #280); it drops the frames before the first key
+     * frame itself. A connection takes the value it finds when it opens. Needs [filtering].
+     */
+    @Volatile
+    var keyFrameDelayMs: Long = 0
+        set(value) {
+            check(filtering) { "a relay without filtering cannot hold back key frames" }
+            field = value
+        }
+
+    /**
+     * With [filtering]: when the latest connection passed its first RTP packet of sound to the app,
+     * in [SystemClock.elapsedRealtime]; 0 before. The beginning of the sound's time in the player,
+     * so that a test can tell how far behind the camera the sound plays (N3).
+     */
+    @Volatile
+    var firstSoundAtMs: Long = 0
+        private set
+
+    /**
      * Passes only the key frames of the video (H.264 IDR, with the parameter sets) and drops the
      * frames between them: a camera at a low frame rate, one frame per key frame interval (2 s at
      * the test camera). Needs [filtering].
@@ -521,6 +545,11 @@ class TcpRelay(
         val lifetimeMs = mediaLifetimeMs
         val fallBackAfterMs = videoTimesFallBackAfterMs
         val videoLateMs = videoDelayMs
+        val keyFramesLateMs = keyFrameDelayMs
+        var keyFramesHeld = keyFramesLateMs > 0
+        // The RTP timestamp of the video packet before, to see where a picture (access unit) begins.
+        var heldVideoTimestamp = -1L
+        var soundPassed = false
         // The video's first timestamp and the one of its last packet, and what is taken off once its times fell back.
         var videoFirstTimestamp = -1L
         var videoLastTimestamp = -1L
@@ -568,7 +597,17 @@ class TcpRelay(
                         continue
                     }
                     val videoHeld = videoLateMs > 0 && System.currentTimeMillis() - openedAt < videoLateMs
-                    if (isVideo && (!video || videoHeld || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
+                    // The hold ends at the first packet of a picture (its RTP timestamp differs from
+                    // the packet before), never inside one: the test cameras send several slices per
+                    // picture (-tune zerolatency), and a key frame without its first slice would pass.
+                    if (isVideo && keyFramesHeld) {
+                        val timestamp = readTimestamp(packet)
+                        val newPicture = heldVideoTimestamp >= 0 && timestamp != heldVideoTimestamp
+                        heldVideoTimestamp = timestamp
+                        if (newPicture && System.currentTimeMillis() - openedAt >= keyFramesLateMs) keyFramesHeld = false
+                    }
+                    val keyFrameHeld = isVideo && keyFramesHeld && !betweenKeyFrames(packet)
+                    if (isVideo && (!video || videoHeld || keyFrameHeld || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
                         withheldFrames.incrementAndGet()
                         droppedVideo++
                         continue
@@ -605,6 +644,10 @@ class TcpRelay(
                         }
                         videoLastTimestamp = timestamp
                         if (videoTimestampShift >= 0) writeTimestamp(packet, (timestamp - videoTimestampShift) and TIMESTAMP_MASK)
+                    }
+                    if (rtp && length >= RTP_HEADER && !isVideo && !soundPassed) {
+                        soundPassed = true
+                        firstSoundAtMs = SystemClock.elapsedRealtime()
                     }
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {

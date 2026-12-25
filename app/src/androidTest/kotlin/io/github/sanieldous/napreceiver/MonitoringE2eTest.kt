@@ -169,6 +169,8 @@ class MonitoringE2eTest {
         assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
         assertFalse(MonitorMode.alarm)
         assertTrue("still no picture track", MonitorMode.noPictureTrack)
+        // Issue #280: without a picture track no first frame is awaited.
+        assertFalse("no picture is awaited", MonitorMode.pictureAwaited)
     }
 
     /**

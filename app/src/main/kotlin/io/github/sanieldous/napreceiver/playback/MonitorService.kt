@@ -64,6 +64,7 @@ import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.BuildConfig
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.DeviceNote
@@ -124,6 +125,7 @@ import io.github.sanieldous.napreceiver.core.stream.refusedCertificate
 import io.github.sanieldous.napreceiver.core.stream.tlsProblem
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
+import io.github.sanieldous.napreceiver.core.video.SessionFirstFrame
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.StatusLine
@@ -693,10 +695,26 @@ class MonitorService : MediaSessionService() {
     /** Issue #179: why the session of [sessionId] began, for the log; see [sessionPlays]. */
     private var sessionKind = "start"
 
-    /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
+    /**
+     * Issue #280, F5b: the session of [sessionId] renews one that showed a picture, whose last
+     * picture stays on the screen until the new first frame; read on the playback thread.
+     */
+    @Volatile
+    private var renewalKeepsPicture = false
+
+    /**
+     * Issue #179: when the renderers of the session were first ready; 0 if not. The same race as
+     * [firstFrame]'s: a "ready" of the old session's renderer that reaches the main thread after the
+     * next session was set up would count for it. Not guarded: a renderer turns ready at a session's
+     * start and again after every wait, so the race is possible whenever a change begins right
+     * after the old session waited; worst case one wrong number in the log line "… plays", or a
+     * false red in the tests' assertPlayedSoonAfterSound. Nothing else reads these times.
+     */
     private var audioReadyAtMs = 0L
     private var videoReadyAtMs = 0L
-    private var firstFrameAtMs = 0L
+
+    /** Review of PR #304: the first frame of each session, never one the old session drew before its stop. */
+    private val firstFrame = SessionFirstFrame()
 
     /**
      * Issue #179: once per session, how long it took from its beginning to the first sound and to
@@ -711,7 +729,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(
             LOG_TAG,
             "$sessionKind plays: first sound after ${after(sound)}, plays after ${after(clock())}; ready: audio after " +
-                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrameAtMs)}",
+                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrame.firstAtMs)}",
         )
     }
     private var batteryAtStart = 0
@@ -1353,7 +1371,9 @@ class MonitorService : MediaSessionService() {
         counters.ensureUpdated()
         val total = counters.renderedOutputBufferCount + counters.skippedOutputBufferCount +
             counters.droppedBufferCount
-        videoFramesInPeriod += if (total >= lastVideoFrames) total - lastVideoFrames else total
+        val newlyOut = if (total >= lastVideoFrames) total - lastVideoFrames else total
+        videoFramesInPeriod += newlyOut
+        videoFramesOut += newlyOut
         lastVideoFrames = total
         val shown = counters.renderedOutputBufferCount
         val newlyShown = if (shown >= lastShownFrames) shown - lastShownFrames else shown
@@ -2854,24 +2874,39 @@ class MonitorService : MediaSessionService() {
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         alarmPlayer = AlarmPlayer(this).apply {
             // Decision of 22.12.2026 (issue #261): the alarm screen says when its tone does not play.
-            onToneMissing = { missing -> MonitorMode.alarmToneMissing = missing }
+            // So do the home screen, the test alarm in the setup and the settings (they read the
+            // flag), and the alarm notification, which gets the line or loses it here.
+            onToneMissing = { missing ->
+                MonitorMode.alarmToneMissing = missing
+                alarmNotificationToneChanged()
+            }
         }
         MonitorMode.alarmToneMissing = false
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")
             .apply { setReferenceCounted(false) }
-        val loadControl = DefaultLoadControl.Builder()
-            // Live stream: start quickly and keep little buffered (N3). After a rebuffer the player
-            // goes on as soon as its renderers are ready, without waiting for buffered media
-            // (issue #290): Media3 counts the buffer as the minimum over all tracks, and its
-            // H.264/H.265 readers ignore the rtptime of RTP-Info while the sound readers use it,
-            // so when the timestamp of a session's first sound packet is later than the announced
-            // rtptime (first packets lost, or an imprecise rtptime; a packet that merely arrives
-            // late carries the announced time), the picture's timeline lags the sound's by the
-            // difference. The buffer then never reached the half second, and a short stall of the
-            // stream became an outage while the sound kept arriving. The sound decides (F11a).
-            .setBufferDurationsMs(1_000, 3_000, 250, 0)
-            .build()
+        // F5, issue #280 (step B of #179): a new session starts on its sound, without waiting until
+        // the picture has buffered as well; see SoundFirstLoadControl.
+        val loadControl = SoundFirstLoadControl(
+            DefaultLoadControl.Builder()
+                // Live stream: start quickly and keep little buffered (N3). After a rebuffer the
+                // player goes on as soon as its renderers are ready, without waiting for buffered
+                // media (issue #290): Media3 counts the buffer as the minimum over all tracks, and
+                // its H.264/H.265 readers ignore the rtptime of RTP-Info while the sound readers use
+                // it, so when the timestamp of a session's first sound packet is later than the
+                // announced rtptime (first packets lost, or an imprecise rtptime; a packet that
+                // merely arrives late carries the announced time), the picture's timeline lags the
+                // sound's by the difference. The buffer then never reached the half second, and a
+                // short stall of the stream became an outage while the sound kept arriving. The
+                // sound decides (F11a). SoundFirstLoadControl relies on this 0: it hands every
+                // rebuffer to this rule, and a session without a picture (none buffered) would
+                // otherwise never end its first rebuffer (review of PR #304, finding 1).
+                .setBufferDurationsMs(1_000, 3_000, 250, 0)
+                .build(),
+            startedWithoutPicture = { bufferedMs ->
+                DiagnosticLog.add(LOG_TAG, "the session starts on its sound, without the picture's buffer (buffered $bufferedMs ms over every track)")
+            },
+        )
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -2947,6 +2982,9 @@ class MonitorService : MediaSessionService() {
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     failingChanged = { failing -> MonitorMode.videoDecoderFailing = failing },
                     pictureOldChanged = { old -> MonitorMode.pictureOld = old },
+                    // F5b: a renewal goes unnoticed; its first key frame replaces the last picture,
+                    // which stays until then instead of "no picture yet".
+                    pictureAwaitedChanged = { awaited -> MonitorMode.pictureAwaited = awaited && !renewalKeepsPicture },
                     codecSetup = setup,
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
@@ -2988,7 +3026,7 @@ class MonitorService : MediaSessionService() {
             object : AnalyticsListener {
                 override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                     if (!monitoring) return
-                    if (firstFrameAtMs == 0L) firstFrameAtMs = clock()
+                    if (!firstFrame.rendered(renderTimeMs, clock())) return
                     val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
                     DiagnosticLog.add(LOG_TAG, "first video frame on $where")
                 }
@@ -3603,16 +3641,49 @@ class MonitorService : MediaSessionService() {
         if (!testAlarm) return
         testAlarm = false
         handler.removeCallbacks(testAlarmOver)
+        val tone = testAlarmTone()
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         MonitorMode.testAlarmSounding = false
-        testAlarmEnded(how)
+        testAlarmEnded(how, tone)
         DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
         if (leaveFront) leaveFront()
     }
 
-    private fun testAlarmEnded(how: TestAlarm.End) = MonitorMode.testAlarmEndedNow(how)
+    private fun testAlarmEnded(how: TestAlarm.End, tone: TestAlarm.ToneAtEnd = TestAlarm.ToneAtEnd.PLAYING) =
+        MonitorMode.testAlarmEndedNow(how, tone)
+
+    /**
+     * F23, O12: what the tone of the test alarm did, read before the player stops (which forgets it
+     * and puts a raised alarm volume back).
+     */
+    private fun testAlarmTone(): TestAlarm.ToneAtEnd = TestAlarm.toneAtEnd(
+        missing = alarmPlayer.toneMissing,
+        playedOnce = alarmPlayer.tonePlayedOnce,
+        volumeZero = alarmVolumeIsZero(),
+        // Review of PR #284, S1: under such a mode neither tone nor vibration came through.
+        silencedByMode = alarmsSilencedByModeNow(),
+    )
+
+    /**
+     * F23: whether a mode such as "Do not disturb" silences alarms now. Only this reading may fail
+     * on some phone; it then counts as no such mode, so that a missing tone is still said (review
+     * of PR #344, S1). Logged once per service, without the reason's text.
+     */
+    private fun alarmsSilencedByModeNow(): Boolean = runCatching { DeviceChecks(this).alarmsSilencedByDnd() }
+        .onFailure {
+            if (!modeReadingFailureLogged) {
+                modeReadingFailureLogged = true
+                DiagnosticLog.add(LOG_TAG, "mode for alarms not readable: ${it.javaClass.simpleName}")
+            }
+        }
+        .getOrDefault(false)
+
+    private var modeReadingFailureLogged = false
+
+    private fun alarmVolumeIsZero(): Boolean =
+        runCatching { getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0 }.getOrDefault(false)
 
     /**
      * O12: "acknowledge" of the test alarm. It never resumes anything: a tap that comes after the
@@ -3901,6 +3972,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.videoDecoderFailing = false
         MonitorMode.pictureOld = false
         MonitorMode.noPictureTrack = false
+        MonitorMode.pictureAwaited = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""
@@ -4167,9 +4239,11 @@ class MonitorService : MediaSessionService() {
             !watchdog.snapshot.connectedOnce -> "start"
             else -> "reconnect"
         }
+        // A renewal of a session that showed a picture; read before the times of the new session.
+        renewalKeepsPicture = renewingSinceMs != null && firstFrame.firstAtMs != 0L
         audioReadyAtMs = 0
         videoReadyAtMs = 0
-        firstFrameAtMs = 0
+        firstFrame.sessionBegins()
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
         player.stop()
@@ -4179,7 +4253,17 @@ class MonitorService : MediaSessionService() {
         // session may still decode a buffer until then. The level meter starts counting for the
         // new session on that thread, behind the stop, so only sound of the new session is proof
         // of it: of the first connection, of a change of mode and of a return.
-        player.createMessage { _, _ -> levelMeter.beginSession(id) }.send()
+        // Review of PR #304: the first frame is judged by the same line between the sessions. The
+        // message runs behind the stop, when the old session can draw no more frames, and before
+        // the prepare below, before the new one can draw any; a frame drawn before it is the old
+        // session's, even if the main thread hears of it after this call ([SessionFirstFrame]).
+        // The only emulator test that met this race (a change to the picture surface 0.8 s after
+        // the start, before the first frame, big run 51523643807) now waits for the first frame;
+        // the rule is covered by SessionFirstFrameTest.
+        player.createMessage { _, _ ->
+            levelMeter.beginSession(id)
+            firstFrame.playbackBegins(clock())
+        }.send()
         tickBuffers = 0
         // F10b: set between two sessions. On a running session the player would ask the camera to
         // change its tracks, and cameras refuse that (F10a).
@@ -4240,11 +4324,12 @@ class MonitorService : MediaSessionService() {
         if (testAlarm) {
             testAlarm = false
             MonitorMode.testAlarmSounding = false
-            testAlarmEnded(TestAlarm.End.STOPPED)
+            testAlarmEnded(TestAlarm.End.STOPPED, testAlarmTone())
         }
         stopWatching()
         monitoring = false
         handler.removeCallbacks(resetCard)
+        handler.removeCallbacks(alarmToneNoteTick)
         alarmPlayer.stop()
         worker.shutdownNow()
         knocker.shutdownNow()
@@ -4281,6 +4366,18 @@ class MonitorService : MediaSessionService() {
         update: Boolean = false,
         test: Boolean = false,
     ): Notification {
+        // F23 (issue #326): while the tone of the alarm is not heard, the notification says so with
+        // the sentence of the alarm screen, for whoever sees it in place of that screen (phone in
+        // use, full screen not allowed). Kept with the words, to write the same notification again
+        // when the sentence changes (alarmNotificationToneChanged).
+        val note = alarmToneNoteNow()
+        alarmNotificationShown = AlarmNotificationText(title, text, outageSinceMs, test, note)
+        // The first post of an alarm: a refusal of an earlier alarm does not count for this one.
+        if (!update) inFrontRewriteRefused = false
+        val shown = if (note != null) text + "\n" + getString(alarmToneNoteText(note)) else text
+        // Follows the sentence while this alarm runs; ends by itself once none runs (see there).
+        handler.removeCallbacks(alarmToneNoteTick)
+        handler.postDelayed(alarmToneNoteTick, ALARM_TONE_NOTE_TICK_MS)
         // O12: the test alarm has an acknowledge of its own, which never resumes monitoring.
         val acknowledge = PendingIntent.getService(
             this,
@@ -4293,8 +4390,8 @@ class MonitorService : MediaSessionService() {
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentText(shown)
+            .setStyle(Notification.BigTextStyle().bigText(shown))
             .setContentIntent(openApp())
             .setCategory(Notification.CATEGORY_ALARM)
             // A new text for an alarm that goes on does not alert again.
@@ -4322,6 +4419,100 @@ class MonitorService : MediaSessionService() {
                 Notification.Action.Builder(null, getString(R.string.action_acknowledge), acknowledge).build(),
             )
             .build()
+    }
+
+    /**
+     * The words of the alarm notification last built, and the sentence about the tone it carries
+     * ([note]), to write it again when only that sentence changes.
+     */
+    private class AlarmNotificationText(
+        val title: String,
+        val text: String,
+        val outageSinceMs: Long?,
+        val test: Boolean,
+        val note: AlarmToneNote?,
+        /** False after a rewrite that did not reach Android: the next tick tries again. */
+        val posted: Boolean = true,
+    ) {
+        fun notPosted() = AlarmNotificationText(title, text, outageSinceMs, test, note, posted = false)
+    }
+
+    private var alarmNotificationShown: AlarmNotificationText? = null
+
+    /** Android refused a rewrite through startForeground during this alarm; cleared by its first post. */
+    private var inFrontRewriteRefused = false
+
+    /**
+     * F23: the sentence about the tone of the alarm that sounds now, chosen as on the alarm screen
+     * ([AlarmToneNote]); null while no alarm of this service runs. Never throws.
+     */
+    private fun alarmToneNoteNow(): AlarmToneNote? {
+        if (!alarmRunsWithNotification()) return null
+        val missing = MonitorMode.alarmToneMissing
+        // Neither reading throws (both fall back): a missing tone is said whatever else fails.
+        return AlarmToneNote.of(
+            toneMissing = missing,
+            volumeZero = missing && alarmVolumeIsZero(),
+            silencedByMode = alarmsSilencedByModeNow(),
+        )
+    }
+
+    /**
+     * An alarm of this service runs and its notification stands: the alarm of an outage, "monitoring
+     * ended" (F41) or the test alarm. Each of them clears its mark when it ends, and the player is
+     * stopped then as well.
+     */
+    private fun alarmRunsWithNotification(): Boolean =
+        alarmPlayer.isActive && (MonitorMode.alarmSounding || testAlarm || endedAlarm != null)
+
+    /**
+     * F23 (issue #326): the sentence about the tone may have changed: the tone went missing or plays
+     * again (told by the alarm player), the alarm volume left zero, or a mode such as "Do not
+     * disturb" came or went (looked at once a second by [alarmToneNoteTick]). If it did, the alarm
+     * notification that stands is written again with the same words and the new sentence, or
+     * without one. It alerts not again (setOnlyAlertOnce): no sound, no vibration, no full screen
+     * once more. Only while an alarm runs: a notification that was taken away (acknowledged, ended)
+     * never comes back from here, since each alarm clears its mark and stops the player first. Not
+     * read from Android's list of active notifications: a notification posted a moment ago may not
+     * be listed yet. Never throws: it runs inside the check of the alarm tone, whose next check
+     * must still be planned.
+     *
+     * The test alarm and the alarm that says monitoring ended (F41) stand in front with this
+     * notification, posted through startForeground, which Android hands on later on a way of its
+     * own. A plain notify straight after it could arrive first and be overwritten by the older
+     * post (review of PR #344, S2). Their rewrite takes the same way, so the two arrive in order.
+     * The sentence counts as shown only once the post that carries it went out.
+     */
+    private fun alarmNotificationToneChanged() {
+        runCatching {
+            val shown = alarmNotificationShown ?: return
+            if (!alarmRunsWithNotification()) return
+            if (shown.posted && alarmToneNoteNow() == shown.note) return
+            val notification =
+                buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test)
+            // In front already, so going in front again only replaces the notification; should
+            // Android refuse it all the same, the plain way still carries the sentence, and for the
+            // rest of this alarm it is the only way tried (goInFront logs the refusal once).
+            val inFront = (testAlarm || endedAlarm != null) && !inFrontRewriteRefused &&
+                goInFront(NOTIFICATION_ALARM, notification).also { if (!it) inFrontRewriteRefused = true }
+            if (!inFront) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ALARM, notification)
+        }.onFailure {
+            alarmNotificationShown = alarmNotificationShown?.notPosted()
+            DiagnosticLog.add(LOG_TAG, "alarm notification not rewritten: ${it.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Once a second while an alarm runs: [alarmNotificationToneChanged]. Ends with the alarm. The
+     * next one is planned first: a rewrite plans it anew (buildAlarmNotification), and there is
+     * only ever one.
+     */
+    private val alarmToneNoteTick = object : Runnable {
+        override fun run() {
+            if (!alarmRunsWithNotification()) return
+            handler.postDelayed(this, ALARM_TONE_NOTE_TICK_MS)
+            alarmNotificationToneChanged()
+        }
     }
 
     /**
@@ -4445,6 +4636,9 @@ class MonitorService : MediaSessionService() {
 
         private const val CARD_LOCK_MS = 8_000L
         private const val TEST_ALARM_LOCK_MARGIN_MS = 10_000L
+
+        /** F23: how often the alarm notification looks whether its sentence about the tone changed. */
+        private const val ALARM_TONE_NOTE_TICK_MS = 1_000L
         private const val LEVEL_SECONDS = 5
 
         /** F11a: lines about waits of the player in the background, at most this many a run. */
@@ -4576,6 +4770,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var shownVideoFrames: Long = 0
+
+        /** Issue #280: the frames that left the video decoder, shown, skipped or dropped late, since the process began, for tests. */
+        @Volatile
+        @VisibleForTesting
+        var videoFramesOut: Long = 0
 
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile

@@ -151,9 +151,14 @@ object MonitorMode {
 
     /**
      * O12: how the last test alarm ended, or why it did not start; null before the first. [number]
-     * counts the ends, so that a screen sees a new end of the same kind.
+     * counts the ends, so that a screen sees a new end of the same kind. [tone]: whether its tone
+     * played when it ended (F23); the screens add a line when it did not.
      */
-    data class TestAlarmEnded(val how: TestAlarm.End, val number: Int)
+    data class TestAlarmEnded(
+        val how: TestAlarm.End,
+        val number: Int,
+        val tone: TestAlarm.ToneAtEnd = TestAlarm.ToneAtEnd.PLAYING,
+    )
 
     @Volatile
     var testAlarmEnded: TestAlarmEnded? = null
@@ -161,8 +166,8 @@ object MonitorMode {
 
     /** O12: a test alarm ended, or did not start. Only the service and the screen that starts it write it. */
     @Synchronized
-    fun testAlarmEndedNow(how: TestAlarm.End) {
-        testAlarmEnded = TestAlarmEnded(how, (testAlarmEnded?.number ?: 0) + 1)
+    fun testAlarmEndedNow(how: TestAlarm.End, tone: TestAlarm.ToneAtEnd = TestAlarm.ToneAtEnd.PLAYING) {
+        testAlarmEnded = TestAlarmEnded(how, (testAlarmEnded?.number ?: 0) + 1, tone)
     }
 
     /**
@@ -191,6 +196,14 @@ object MonitorMode {
      */
     @Volatile
     var noPictureTrack: Boolean = false
+
+    /**
+     * F5a, issue #280: the session has a picture track and no frame of it came yet; the sound does
+     * not wait for it, and the home screen says that there is no picture yet. Set by the video
+     * renderer, from the playback thread.
+     */
+    @Volatile
+    var pictureAwaited: Boolean = false
 
     /**
      * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;
