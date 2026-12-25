@@ -1,0 +1,680 @@
+#!/usr/bin/env python3
+"""Self-test of verdict.py, plan.py and the ear's tonestop (e2e/host-ear.py) on made-up results. Run: python3 -I e2e/big-run/test_verdict.py"""
+
+import contextlib
+import datetime
+import io
+import importlib.util
+import json
+import math
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+verdict = load("verdict")
+plan = load("plan")
+
+
+def junit(path, cases):
+    """cases: (Class, method, outcome) with outcome passed, failed or skipped."""
+    path.mkdir(parents=True, exist_ok=True)
+    body = []
+    for classname, method, outcome in cases:
+        inner = {"failed": "<failure>boom\nat line</failure>", "skipped": "<skipped/>", "passed": ""}[outcome]
+        body.append(f'<testcase classname="io.example.{classname}" name="{method}">{inner}</testcase>')
+    (path / "TEST-device.xml").write_text("<testsuite>" + "".join(body) + "</testsuite>", encoding="utf-8")
+
+
+def runs(root, per_run, statuses=None):
+    for k, cases in enumerate(per_run, 1):
+        junit(root / f"rep-{k}" / "results", cases)
+        status = (statuses or [None] * len(per_run))[k - 1]
+        (root / f"rep-{k}" / "status").write_text(str(status if status is not None else (1 if any(c[2] == "failed" for c in cases) else 0)))
+
+
+def judge(per_run, scope="versions@36", known=(), allowed=(), fault="", statuses=None):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, per_run, statuses)
+        return verdict.judge_job(verdict.read_runs(root, len(per_run)), scope, list(known), list(allowed), fault)
+
+
+FAILURES = 0
+
+
+def check(what, condition):
+    global FAILURES
+    if not condition:
+        FAILURES += 1
+        print(f"FAILED: {what}")
+
+
+A, B = ("A", "a", "passed"), ("B", "b", "passed")
+
+# The environment: a run whose Wi-Fi had no path to the host (rep-k/wifi-path.txt, emulator.sh), with
+# ENETUNREACH in its logcat; its failures are named after the environment and stay red. Android's
+# validation (connectivity.txt, the lines of dumpsys connectivity) is reported beside it only.
+UNVALIDATED = ("Active default network: 101\n"
+               "  NetworkAgentInfo{network{100}  handle{1}  ni{WIFI CONNECTED extra: } created=x Score(Policies : "
+               "TRANSPORT_PRIMARY&EVER_EVALUATED&IS_UNMETERED ; KeepConnected : 0)\n"
+               "  NetworkAgentInfo{network{101}  handle{2}  ni{MOBILE[LTE] CONNECTED extra: x} created=x Score(Policies : "
+               "EVER_EVALUATED&EVER_VALIDATED&IS_VALIDATED ; KeepConnected : 0)\n")
+VALIDATED = UNVALIDATED.replace("default network: 101", "default network: 100").replace(
+    "IS_UNMETERED ;", "IS_UNMETERED&EVER_VALIDATED&IS_VALIDATED ;")
+NO_PATH_LINE = "failed: wlan0 192.0.2.16/24 does not reach 10.0.2.2: connect: Network is unreachable exit=2\n"
+PATH_LINE = "ok: wlan0 192.0.2.16/24 reaches 10.0.2.2 (2 received)\n"
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    runs(root, [[A, ("B", "b", "failed")], [A, ("B", "b", "failed")]])
+    (root / "rep-1" / "connectivity.txt").write_text(UNVALIDATED, encoding="utf-8")
+    (root / "rep-1" / "wifi-path.txt").write_text(NO_PATH_LINE, encoding="utf-8")
+    (root / "rep-1" / "logcat.txt").write_text("E TestRunner: connect failed: ENETUNREACH (Network is unreachable)\n", encoding="utf-8")
+    (root / "rep-1" / "evidence").mkdir()
+    (root / "rep-1" / "evidence" / "B.b.diagnostic.txt").write_text("failed to connect to /10.0.2.2 (port 8554): ENETUNREACH\n",
+                                                                    encoding="utf-8")
+    (root / "rep-2" / "connectivity.txt").write_text(VALIDATED, encoding="utf-8")
+    (root / "rep-2" / "wifi-path.txt").write_text(PATH_LINE, encoding="utf-8")
+    read = verdict.read_runs(root, 2)
+    check("connectivity.txt tells a Wi-Fi that did not validate", read[1]["network"] == {"wifi_validated": False, "default": "MOBILE"})
+    check("connectivity.txt tells a validated Wi-Fi", read[2]["network"] == {"wifi_validated": True, "default": "WIFI"})
+    check("wifi-path.txt is read", read[1]["wifi_path"] == "failed" and read[2]["wifi_path"] == "ok")
+    report = verdict.judge_job(read, "versions@33", [], [])
+    check("a failure in a run without a Wi-Fi path is named after the environment and stays red",
+          report["no_path_failures"] == ["B.b"] and report["failed"] == ["B.b"] and report["verdict"] == "red"
+          and report["wifi_no_path"] == ["run 1"] and report["wifi_not_validated"] == ["run 1 (default network MOBILE)"])
+    check("the job's summary names the environment", verdict.NO_PATH in "\n".join(verdict.job_markdown(
+        {"name": "x", "runs": 2}, report)))
+    # ENETUNREACH in another test's part of the run names nothing (review of #275, round 4, nit).
+    (root / "rep-1" / "evidence" / "B.b.diagnostic.txt").rename(root / "rep-1" / "evidence" / "A.a.diagnostic.txt")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
+    check("ENETUNREACH only in the whole logcat or another test's log names no failure after the environment",
+          report["no_path_failures"] == [] and report["wifi_no_path"] == ["run 1"])
+    logs = root / "rep-1" / "results" / "logcat-io.example.B-b.txt"
+    logs.write_text("W Monitor: connect failed: ENETUNREACH\n", encoding="utf-8")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
+    check("ENETUNREACH in the test's own logcat names it after the environment", report["no_path_failures"] == ["B.b"])
+    (root / "rep-1" / "wifi-path.txt").write_text(PATH_LINE, encoding="utf-8")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@33", [], [])
+    check("not validated alone names no failure after the environment",
+          report["no_path_failures"] == [] and report["wifi_no_path"] == [] and report["wifi_not_validated"] != [])
+    # Booted again once, then the path was there: reported, not red by itself.
+    (root / "boots.txt").write_text("boot 1: Wi-Fi path to the host: " + NO_PATH_LINE + "boot 2: Wi-Fi path to the host: "
+                                    + PATH_LINE, encoding="utf-8")
+    lines, failure = verdict.boots(root)
+    check("boots.txt is read", len(lines) == 2 and not failure)
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "boots.txt").write_text("".join(f"boot {n}: Wi-Fi path to the host: {NO_PATH_LINE}" for n in (1, 2, 3)), encoding="utf-8")
+    (root / "environment-failure").write_text("environment failure\n", encoding="utf-8")
+    lines, failure = verdict.boots(root)
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [], "", lines, failure)
+    check("three boots without a path end as an environment failure, never green",
+          report["verdict"] == verdict.ENVIRONMENT_FAILURE and report["reboots"] == 2 and len(report["problems"]) == 1)
+    out = root / "verdict"
+    out.mkdir()
+    (out / "verdict.json").write_text(json.dumps({"meta": {"name": "1 Android versions, API 36, shard 1", "scope": "versions@36",
+                                                          "fault": "", "runs": 1, "url": ""}, "report": report}), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = verdict.command_report(type("A", (), {"directory": out, "out": str(root / "report.md"), "run_url": "", "today": "2026-12-24",
+                                                     "narrowed": False, "expected_jobs": None, "audible_result": ""})())
+    text = (root / "report.md").read_text(encoding="utf-8")
+    check("the run report is red and counts the boots per Android version",
+          code == 1 and "| 36 | 1 | 2 | 1 |" in text and verdict.ENVIRONMENT_FAILURE in text)
+
+report = judge([[A, B]] * 3)
+check("all passed is green", report["verdict"] == "green" and len(report["tests"]) == 2)
+
+report = judge([[A, ("B", "b", "failed")], [A, B], [A, B]])
+check("mixed results are flaky and red", report["flaky"] == ["B.b"] and report["verdict"] == "red")
+
+report = judge([[A, ("B", "b", "failed")]] * 3)
+check("failed in every run is failed", report["failed"] == ["B.b"] and report["verdict"] == "red")
+
+known = [{"scope": "versions@37.0", "test": "B.*", "expires": datetime.date(2099, 1, 1), "reason": "x"}]
+report = judge([[A, ("B", "b", "failed")]] * 2, scope="versions@37.0", known=known)
+check("a known failure in its scope is not red", report["known"] == ["B.b"] and report["verdict"] == "green")
+report = judge([[A, ("B", "b", "failed")]] * 2, scope="versions@36", known=known)
+check("a known failure outside its scope is red", report["failed"] == ["B.b"])
+report = judge([[A, B]] * 2, scope="versions@37.0", known=known)
+check("a known failure that passes is listed", report["known_passing"] == ["B.b"] and report["verdict"] == "green")
+
+report = judge([[A, ("B", "b", "skipped")]] * 2)
+check("an unexpected skip is red", report["skipped"] == ["B.b"] and report["verdict"] == "red")
+allowed = [{"scope": "*@*", "test": "B.b", "reason": "x"}]
+report = judge([[A, ("B", "b", "skipped")]] * 2, allowed=allowed)
+check("an allowed skip is green", report["allowed_skips"] == ["B.b"] and report["verdict"] == "green")
+report = judge([[A, ("B", "b", "skipped")], [A, B]], allowed=allowed)
+check("skipped in one run and run in another is red", report["skipped"] == ["B.b"])
+at_times = [{"scope": "*@*", "test": "B.b", "reason": "at times: the instrument failed"}]
+report = judge([[A, ("B", "b", "skipped")], [A, B]], allowed=at_times)
+check("an entry \"at times:\" allows a skip beside a passing run", report["allowed_skips"] == ["B.b"] and report["verdict"] == "green")
+report = judge([[A, ("B", "b", "skipped")], [A, ("B", "b", "failed")]], allowed=at_times)
+check("an entry \"at times:\" does not allow a failure", report["failed"] == ["B.b"] and report["verdict"] == "red")
+
+report = judge([[A, B], [A]])
+check("a test missing in a run is incomplete", report["incomplete"] == ["B.b"] and report["verdict"] == "red")
+
+report = judge([[A, B], [A, B]], statuses=[0, 1])
+check("Gradle failing without a failed test is red", report["problems"] and report["verdict"] == "red")
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    runs(root, [[A, B]])
+    report = verdict.judge_job(verdict.read_runs(root, 3), "versions@36", [], [])
+    check("a run without results is red", report["verdict"] == "red" and len(report["problems"]) >= 2)
+
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A, B], [A, B]])
+    with gzip.open(root / "rep-2" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write("12-23 W CameraPath: tapping camera_signin_next again (try 2): the tap before brought no result\n")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@36", [], [])
+    check("a repeated tap is counted per run", report["tap_repeats"] == ["run 2: `camera_signin_next` tapped again 1 time(s)"])
+    check("a repeated tap is reported only, for now", report["verdict"] == ("red" if verdict.TAP_REPEATS_FAIL else "green"))
+    check("the summary lists it", any("tapped again" in line for line in verdict.job_markdown({"name": "j", "runs": 2}, report)))
+
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A], [A]])
+    for k, branch in ((1, "decodes"), (2, "rests")):
+        with gzip.open(root / f"rep-{k}" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+            log.write(f"12-24 00:10:41.700 I StreamFormatsE2eTest: H.265 picture branch: {branch} (H.265 closed GOP with G.711 A-law)\n")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@37.2", [], [])
+    check("the H.265 picture branch is read per run",
+          report["picture_branches"] == {"H.265 closed GOP with G.711 A-law": ["decodes", "rests"]})
+    check("the H.265 picture branch is reported only", report["verdict"] == "green")
+    meta = {"name": "1 Android versions, API 37.2, shard 6", "scope": "versions@37.2", "fault": "", "runs": 2, "url": ""}
+    (root / "v" / "j").mkdir(parents=True)
+    (root / "v" / "j" / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}), encoding="utf-8")
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        verdict.main(["report", str(root / "v"), "--out", str(root / "r.md")])
+    check("the report shows the H.265 picture per image",
+          "| 1 Android versions, API 37.2, shard 6 | H.265 closed GOP with G.711 A-law | decodes rests |" in (root / "r.md").read_text(encoding="utf-8"))
+
+# Issue 336: a native crash of the app is named with its signature and is a problem.
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write(
+            "12-24 01:50:37.522  4441 20989 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x7e in tid 20989 (ExoPlayer:Playb), pid 4441 (preceiver.debug)\n"
+            # A crash of another process whose signal and tombstone interleave with the app's.
+            "12-24 01:50:37.600   111   111 F libc    : Fatal signal 6 (SIGABRT), code -6 in tid 111 (other), pid 111 (other)\n"
+            "12-24 01:50:38.248 21043 21043 F DEBUG   : Cmdline: io.github.sanieldous.napreceiver.debug\n"
+            "12-24 01:50:38.249   112   112 F DEBUG   : Cmdline: /system/bin/other\n"
+            "12-24 01:50:38.249 21043 21043 F DEBUG   : pid: 4441, tid: 20989, name: ExoPlayer:Playb  >>> io.github.sanieldous.napreceiver.debug <<<\n"
+            "12-24 01:50:38.250   112   112 F DEBUG   : pid: 111, tid: 111, name: other  >>> /system/bin/other <<<\n"
+            "12-24 01:50:38.250   112   112 F DEBUG   :       #00 pc 0000000000001111  /system/lib64/libother.so (abort+10) (BuildId: aa)\n"
+            "12-24 01:50:38.251 21043 21043 F DEBUG   :       #00 pc 000000000008fdeb  /apex/com.android.runtime/lib64/bionic/libc.so (memmove+1019) (BuildId: fc)\n"
+            "12-24 01:50:38.251 21043 21043 F DEBUG   :       #01 pc 000000000074c799  /apex/com.android.art/lib64/libart.so (art::JNI<true>::GetByteArrayRegion(_JNIEnv*, int)+889) (BuildId: 10)\n"
+            "12-24 01:50:38.252   112   112 F DEBUG   :       #01 pc 0000000000002222  /system/lib64/libother.so (otherFrame+20) (BuildId: aa)\n"
+            "12-24 01:50:38.252 21043 21043 F DEBUG   :       #05 pc 0000000000626d06  [anon_shmem:dalvik-jit-code-cache] (offset 0x2000000) (java.nio.DirectByteBuffer.put+358)\n"
+            "12-24 01:50:38.252 21043 21043 F DEBUG   :       #06 pc 0000000000c6fa63  [anon_shmem:dalvik-jit-code-cache] (offset 0x2000000) (androidx.media3.exoplayer.source.SampleDataQueue.readData+275)\n")
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
+    check("a native crash of the app is named with its signature",
+          report["verdict"] == "red" and any("native crash of the app" in p and
+              p.endswith("SIGSEGV in ExoPlayer:Playb at memmove <- GetByteArrayRegion <- DirectByteBuffer.put <- SampleDataQueue.readData")
+              for p in report["problems"]))
+    check("an interleaved crash of another process is not the app's and lends it no frames",
+          sum("native crash" in p for p in report["problems"]) == 1 and not any("abort" in p or "otherFrame" in p for p in report["problems"]))
+
+# A fatal signal without its tombstone (the dump was cut off): red, process unknown.
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write("12-24 01:50:37.522  4441 20989 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x7e in tid 20989 (ExoPlayer:Playb), pid 4441 (preceiver.debug)\n")
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
+    check("a fatal signal without a tombstone is red as process unknown",
+          report["verdict"] == "red" and any(p.startswith("run 1: fatal signal in pid 4441, process unknown") for p in report["problems"]))
+
+# A crash of SystemUI (API 36 image at a low faked battery) is red and names the test it fell in.
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write(
+            "12-25 13:50:16.000  4314  4329 I TestRunner: started: theRepeatOpensItsScreen(io.github.sanieldous.napreceiver.AlarmBesideBundleE2eTest)\n"
+            "12-25 13:50:17.121  1025  1025 E AndroidRuntime: FATAL EXCEPTION: main\n"
+            "12-25 13:50:17.121  1025  1025 E AndroidRuntime: Process: com.android.systemui, PID: 1025\n"
+            "12-25 13:50:17.121  1025  1025 E AndroidRuntime: java.lang.IllegalArgumentException: Unknown authority com.google.android.flipendo.api\n"
+            "12-25 13:50:17.300   556   600 I ActivityManager: Process com.android.systemui (pid 1025) has died: pers PER\n"
+            "12-25 13:50:20.000  4314  4329 I TestRunner: finished: theRepeatOpensItsScreen(io.github.sanieldous.napreceiver.AlarmBesideBundleE2eTest)\n"
+            "12-25 13:50:21.000   556   600 I ActivityManager: Process com.android.systemui (pid 2000) has died: pers PER\n")
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
+    problems = [p for p in report["problems"] if verdict.SYSTEMUI_CRASH in p]
+    check("a SystemUI crash during a passing test is red and names the test and the exception",
+          report["verdict"] == "red" and any("`AlarmBesideBundleE2eTest.theRepeatOpensItsScreen`: java.lang.IllegalArgumentException: Unknown authority" in p
+                                             for p in problems))
+    check("a SystemUI death between tests is named so, each death once", len(problems) == 2 and "between tests: its process died" in problems[1])
+
+# Android shedding the app's notification updates is red; another package's shedding is not.
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write(
+            "12-25 15:29:57.000  5000  5010 I TestRunner: started: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n"
+            "12-25 15:29:58.034   556  1566 E NotificationService: Package enqueue rate is 5.476292. Shedding 0|io.github.sanieldous.napreceiver.debug|1|null|10209. package=io.github.sanieldous.napreceiver.debug\n"
+            "12-25 15:29:58.100   556  1566 E NotificationService: Package enqueue rate is 7.1. Shedding 0|com.other|1|null|10300. package=com.other\n"
+            "12-25 15:29:59.000  5000  5010 I TestRunner: finished: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n")
+    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])
+    shed = [p for p in report["problems"] if verdict.SHEDDING in p]
+    check("the app's shed notification update is red and names its test", report["verdict"] == "red" and shed == [
+        f"run 1: {verdict.SHEDDING}: 1 time(s) during `MonitoringE2eTest.aMute`"])
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A]])
+    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write("12-25 15:29:58.100   556  1566 E NotificationService: Package enqueue rate is 7.1. Shedding 0|com.other|1|null|10300. package=com.other\n")
+    check("another package's shedding is no problem", verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])["verdict"] == "green")
+
+report = judge([[A, ("B", "b", "failed")]], fault="alarm-silent")
+check("a counter-proof job lists its failures as failed", report["failed"] == ["B.b"])
+# Run 51456837247: a crashed test process is a problem, so the fault's row is INCOMPLETE, not caught.
+crashed = judge([[A, ("android-test", "testRunFailed", "failed")]], fault="alarm-silent")
+check("a crashed test process is a problem", crashed["verdict"] == "red" and any("crashed" in p for p in crashed["problems"]))
+rows = {row["fault"]: row for row in verdict.counter_proof([{"meta": {"fault": "alarm-silent"}, "report": crashed}], {"alarm-silent": (["suite"], [])})}
+check("a crash in a fault job does not count as a catch", rows["alarm-silent"]["verdict"] == "INCOMPLETE")
+
+# The report: the counter-proof table.
+jobs = [
+    {"meta": {"fault": "alarm-silent"}, "report": judge([[A, ("B", "b", "failed")]], fault="alarm-silent")},
+    {"meta": {"fault": "no-reconnect"}, "report": judge([[A, B]], fault="no-reconnect")},
+]
+rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*"]), "no-reconnect": (["suite"], ["A.a"]), "unused": (["suite"], [])})}
+check("a fault that turns its expected test red is caught", rows["alarm-silent"]["verdict"] == "caught")
+check("a fault that no test notices is NOT CAUGHT", rows["no-reconnect"]["verdict"] == "NOT CAUGHT")
+check("a fault without jobs is left out", "unused" not in rows)
+rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*", "Z.notRun"])}, narrowed=True)}
+check("in a narrowed run, an expected test that did not run is not missing", rows["alarm-silent"]["verdict"] == "caught")
+# Review of #275, M2: without a result the expected test caught nothing.
+rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*", "Z.notRun"])})}
+check("in a full run, an expected test without a result is not caught",
+      rows["alarm-silent"]["verdict"] != "caught" and rows["alarm-silent"]["missing"] == ["Z.notRun (no result)"])
+jobs.append({"meta": {"fault": ""}, "report": judge([[A, ("B", "b", "failed")]])})
+rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*"])})}
+check("a test that is red without the fault too catches nothing",
+      rows["alarm-silent"]["verdict"] == "NOT CAUGHT" and rows["alarm-silent"]["red_anyway"] == ["B.b"])
+
+# Review of #275, M2: the shard that holds the expected test left no results, another shard of the
+# same fault has a failing test. Before: "caught", the run green.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    broken = {"meta": {"fault": "alarm-silent"}, "report": verdict.judge_job(verdict.read_runs(root / "none", 1), "counter-proof@36", [], [], "alarm-silent")}
+other = {"meta": {"fault": "alarm-silent"}, "report": judge([[("C", "c", "failed")]], scope="counter-proof@36", fault="alarm-silent")}
+rows = {row["fault"]: row for row in verdict.counter_proof([broken, other], {"alarm-silent": (["suite"], ["Outage.alarm"])})}
+check("a fault job without results makes the fault INCOMPLETE, not caught", rows["alarm-silent"]["verdict"] == "INCOMPLETE")
+
+# Review of #275, S1: the expected test failed, but for another reason than the fault.
+def failing(message):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "rep-1" / "results"
+        path.mkdir(parents=True)
+        (path / "TEST-device.xml").write_text(
+            f'<testsuite><testcase classname="io.example.Lifecycle" name="kill"><failure>{message}</failure></testcase></testsuite>',
+            encoding="utf-8")
+        (Path(folder) / "rep-1" / "status").write_text("1")
+        return {"meta": {"fault": "not-sticky"}, "report": verdict.judge_job(verdict.read_runs(Path(folder), 1), "counter-proof@36", [], [], "not-sticky")}
+expected = {"not-sticky": (["lifecycle"], ["Lifecycle.kill"], "did not start the service again")}
+rows = {row["fault"]: row for row in verdict.counter_proof([failing("prepare: the camera did not come up")], expected)}
+check("an expected test that failed with another text did not catch the fault", rows["not-sticky"]["verdict"] != "caught")
+rows = {row["fault"]: row for row in verdict.counter_proof([failing("Android did not start the service again within 60 s")], expected)}
+check("an expected test that failed with the expected text caught the fault", rows["not-sticky"]["verdict"] == "caught")
+
+check("a catch with the expected text is not by name only", not rows["not-sticky"]["by_name"])
+rows = {row["fault"]: row for row in verdict.counter_proof([failing("prepare: the camera did not come up")],
+                                                          {"not-sticky": (["lifecycle"], ["Lifecycle.kill"], "")})}
+check("without an expected text any failure catches, by test name only",
+      rows["not-sticky"]["verdict"] == "caught" and rows["not-sticky"]["by_name"])
+
+# Review of #275, round 2: the report says "caught by test name only" and marks a narrowed run.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "v" / "f").mkdir(parents=True)
+    job_entry = failing("prepare: the camera did not come up")
+    job_entry["meta"].update({"name": "Counter-proof not-sticky, API 36", "scope": "counter-proof@36", "runs": 1, "url": ""})
+    (root / "v" / "f" / "verdict.json").write_text(json.dumps(job_entry), encoding="utf-8")
+    real_faults = verdict.read_faults
+    verdict.read_faults = lambda: {"not-sticky": (["lifecycle"], ["Lifecycle.kill"], "")}
+    import contextlib, io
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            verdict.main(["report", str(root / "v"), "--out", str(root / "r.md")])
+            plain = (root / "r.md").read_text(encoding="utf-8")
+            verdict.main(["report", str(root / "v"), "--out", str(root / "r.md"), "--narrowed"])
+            narrowed = (root / "r.md").read_text(encoding="utf-8")
+    finally:
+        verdict.read_faults = real_faults
+    check("the report marks a catch without a text", "| not-sticky | caught by test name only |" in plain)
+    check("a full run is not marked narrowed", "Narrowed run" not in plain)
+    check("a narrowed run is marked in the report", "**Narrowed run**" in narrowed)
+
+# Review of #275, M1: the scopes of allowed-skips.txt hold; the list of the pull requests does not
+# allow its skips everywhere. Each of these was green before.
+listed = verdict.allowed_skips()
+report = judge([[A, ("SetupUiTest", "aRefusedLocalNetworkSaysSoAndCanBeSkipped", "skipped")]] * 3, scope="versions@37.2", allowed=listed)
+check("the local network test skipped on API 37.2, where it must run, is red", report["verdict"] == "red")
+report = judge([[A, ("ReleaseSmokeTest", "smoke", "skipped")]] * 3, scope="release@36", allowed=listed)
+check("ReleaseSmokeTest skipped in block 8 is red", report["verdict"] == "red")
+report = judge([[("AudibleSoundE2eTest", "tone", "skipped"), ("AudibleSoundE2eTest", "alarm", "skipped")]] * 3,
+               scope="audible@37.2", allowed=listed)
+check("block 7 with every test skipped is red", report["verdict"] == "red")
+report = judge([[("StoreScreenshotsTest", "shots", "skipped")]] * 3, scope="versions@36", allowed=listed)
+check("a job in which every test is an allowed skip is red", report["verdict"] == "red" and report["problems"])
+report = judge([[A, ("StoreScreenshotsTest", "shots", "skipped")]] * 3, scope="versions@36", allowed=listed)
+check("an allowed skip beside a test that ran is green", report["verdict"] == "green")
+
+# Review of #275, S4: the red of audible-sound.yml counts in the report.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "verdicts" / "audible").mkdir(parents=True)
+    (root / "verdicts" / "audible" / "verdict.json").write_text(json.dumps(
+        {"meta": {"name": "7 Audible sound, API 37.2", "scope": "audible@37.2", "fault": "", "runs": 3, "url": ""},
+         "report": judge([[A]] * 3, scope="audible@37.2")}), encoding="utf-8")
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        green = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r.md"), "--audible-result", "success"])
+        red = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r.md"), "--audible-result", "failure"])
+    check("block 7 green in both is green", green == 0)
+    check("block 7 red in audible-sound.yml is red in the report", red == 1 and "audible-sound.yml" in (root / "r.md").read_text(encoding="utf-8"))
+
+# An image limit hides a test only where another job runs it.
+allowed = [{"scope": "versions@35", "test": "W.*", "reason": "image limit: no mobile data"}]
+w35 = {"meta": {"scope": "versions@35", "fault": ""}, "report": judge([[A, ("W", "w", "skipped")]], scope="versions@35", allowed=allowed)}
+w36 = {"meta": {"scope": "versions@36", "fault": ""}, "report": judge([[A, ("W", "w", "passed")]], scope="versions@36", allowed=allowed)}
+out = []
+check("an image limit with a pass elsewhere is fine", not verdict.image_limits([w35, w36], allowed, out) and not out)
+check("an image limit that passed nowhere is red", verdict.image_limits([w35], allowed, out) and "W.w" in out[0])
+
+# The lists of the repository parse, and the faults have their switches in both Faults.kt.
+verdict.known_failures()
+verdict.allowed_skips()
+faults = verdict.read_faults()
+root = HERE.parent.parent
+debug = (root / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
+release = (root / "app/src/release/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
+for fault in faults:
+    check(f"the debug Faults.kt knows {fault}", f'"counterproof:{fault}"' in debug)
+for line in debug.splitlines():
+    if line.strip().startswith("val ") and "counterproof:" in line:
+        name = line.split()[1].rstrip(":")
+        check(f"the release Faults.kt has {name} as false", f"const val {name}: Boolean = false" in release)
+check("faults.txt and plan.py agree", set(plan.faults(root)) == set(faults))
+with tempfile.TemporaryDirectory() as folder:
+    path = Path(folder) / "faults.txt"
+    path.write_text("# x\nnot-sticky  lifecycle  Lifecycle.kill | did not start the service again\nalarm-silent suite A.a B.b\n", encoding="utf-8")
+    parsed = verdict.read_faults(path)
+    check("faults.txt: an expected text after |", parsed["not-sticky"] == (["lifecycle"], ["Lifecycle.kill"], "did not start the service again"))
+    check("faults.txt: no text", parsed["alarm-silent"] == (["suite"], ["A.a", "B.b"], ""))
+with tempfile.TemporaryDirectory() as folder:
+    (Path(folder) / "e2e/big-run").mkdir(parents=True)
+    (Path(folder) / "e2e/big-run/faults.txt").write_text(
+        "# x\nnot-sticky  lifecycle  Lifecycle.kill | did not start the service again\n", encoding="utf-8")
+    check("plan.py reads no words of the expected text as tests",
+          plan.faults(Path(folder)) == {"not-sticky": (["lifecycle"], ["Lifecycle.kill"])})
+check("the release Faults.kt names no fault", "counterproof:" not in release)
+
+# The plan: every block plans, a block is found by number, and the shard of "all others" leaves the
+# big run's own classes out.
+class Arguments:
+    blocks = "all"
+    repeats = 3
+    apis = ""
+    shards = ""
+    faults = ""
+    soak_minutes = 120
+
+
+chosen, jobs = plan.plan(Arguments())
+check("all blocks are planned", set(chosen) == {block.name for block in plan.BLOCKS} | {"counter-proof"})
+check("every job has a scope and a timeout", all(job["scope"] and job["test_timeout"] > 0 for job in jobs))
+check("job names are unique", len({job["name"] for job in jobs}) == len(jobs))
+own = plan.test_classes(root / "app/src/androidTestBigRun")
+for job in jobs:
+    if job["block"] == "versions" and ".notClass=" in job["arguments"]:
+        check("the last shard leaves out the big run's classes", all(f".{name}" in job["arguments"] for name in own))
+ear_jobs = [job for job in jobs if job["ear"]]
+check("the ear's probe runs in shard 1 of each Android version",
+      sorted((job["block"], job["shard"], job["api"]) for job in ear_jobs) == [("versions", "1", api) for api in plan.APIS])
+for job in ear_jobs:
+    listed = job["arguments"].split(".class=", 1)[1].split()[0].split(",")
+    check("the ear's probe comes first and last", [listed[0], listed[-1]] == [f"{plan.PACKAGE}.{name}" for name in plan.EAR_CLASSES])
+check("the ear's probe is one of the big run's own classes", set(plan.EAR_CLASSES) <= set(own))
+runnable, left_out = plan.release_classes(root)
+check("a class with a switch for tests that carries a unit stays out of the release build",
+      {"OutageE2eTest", "IdlePhoneE2eTest"} <= set(left_out) and "ReleaseSmokeTest" in runnable)
+switch = re.compile(r"\b\w+ForTests\w*\b")
+check("no class run against the release build names a switch for tests",
+      [name for name in runnable if switch.search(plan.code_of(plan.test_classes(root / "app/src/androidTest")[name]))] == [])
+Arguments.blocks = "2"
+chosen, jobs = plan.plan(Arguments())
+check("a block by number", chosen == ["soak"] and len(jobs) == 1 and "soakMinutes=120" in jobs[0]["arguments"])
+json.dumps(jobs)
+
+# Review of #275, round 4, S4: what only the run report and the job's exit code decide. A helper
+# writes verdicts, runs the report with the lists given, and returns its exit code and text.
+def run_report(entries, expected_jobs=None, allowed=(), known=(), fault_list=None, today="2026-12-25"):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        for n, entry in enumerate(entries):
+            (root / "v" / str(n)).mkdir(parents=True)
+            (root / "v" / str(n) / "verdict.json").write_text(json.dumps(entry), encoding="utf-8")
+        saved = verdict.allowed_skips, verdict.known_failures, verdict.read_faults
+        verdict.allowed_skips = lambda: list(allowed)
+        verdict.known_failures = lambda: list(known)
+        verdict.read_faults = lambda: dict(fault_list or {})
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = verdict.command_report(type("R", (), {"directory": root / "v", "out": str(root / "r.md"), "run_url": "",
+                                                             "today": today, "narrowed": False, "expected_jobs": expected_jobs,
+                                                             "audible_result": ""})())
+        finally:
+            verdict.allowed_skips, verdict.known_failures, verdict.read_faults = saved
+        return code, (root / "r.md").read_text(encoding="utf-8")
+
+
+def entry(report, scope="versions@36", fault="", name=None):
+    return {"meta": {"name": name or f"job {scope} {fault}", "scope": scope, "fault": fault, "runs": 1, "url": ""}, "report": report}
+
+
+green_job = entry(judge([[A, B]]))
+code, text = run_report([green_job])
+check("a report of green jobs is green", code == 0 and "## Big run: green" in text)
+
+code, text = run_report([green_job], expected_jobs=2)
+check("fewer verdicts than --expected-jobs turn the report red", code == 1 and "1 of 2 jobs left no verdict" in text)
+
+code, text = run_report([entry(w35["report"], "versions@35")], allowed=allowed)
+check("an image limit skipped everywhere turns the report red", code == 1 and "Skipped everywhere" in text)
+code, text = run_report([entry(w35["report"], "versions@35"), entry(w36["report"])], allowed=allowed)
+check("an image limit that passed elsewhere leaves the report green", code == 0)
+
+past = [{"scope": "versions@36", "test": "B.*", "expires": datetime.date(2026, 12, 1), "reason": "x"}]
+code, text = run_report([green_job], known=past)
+check("a known failure past its date turns the report red", code == 1 and "past its date" in text)
+code, text = run_report([green_job], known=past, today="2026-11-30")
+check("a known failure before its date leaves the report green", code == 0)
+
+caught_job = entry(judge([[("A", "a", "failed")]], scope="counter-proof@36", fault="no-reconnect"), "counter-proof@36", "no-reconnect")
+code, text = run_report([green_job, caught_job], fault_list={"no-reconnect": (["suite"], ["A.a"], "boom")})
+check("a caught counter-proof row leaves the report green", code == 0 and "| no-reconnect | caught |" in text)
+code, text = run_report([green_job, caught_job], fault_list={"no-reconnect": (["suite"], ["A.a", "Z.z"], "boom")})
+check("a counter-proof row caught, but not as expected, turns the report red", code == 1 and "caught, but not as expected" in text)
+missed = entry(judge([[A]], scope="counter-proof@36", fault="no-reconnect"), "counter-proof@36", "no-reconnect")
+code, text = run_report([green_job, missed], fault_list={"no-reconnect": (["suite"], ["A.a"], "")})
+check("a counter-proof row NOT CAUGHT turns the report red", code == 1 and "**NOT CAUGHT**" in text)
+
+# The job's exit code: an environment failure is not green and fails the job.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "boots.txt").write_text("".join(f"boot {n}: Wi-Fi path to the host: {NO_PATH_LINE}" for n in (1, 2, 3)), encoding="utf-8")
+    (root / "environment-failure").write_text("environment failure\n", encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = verdict.main(["job", str(root), "--name", "1 Android versions, API 36, shard 1", "--scope", "versions@36",
+                             "--runs", "1", "--out", str(root / "out")])
+    check("a job that ends as an environment failure exits 1", code == 1)
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = verdict.main(["job", str(root), "--name", "Counter-proof x", "--scope", "counter-proof@36", "--fault", "x",
+                             "--runs", "1", "--out", str(root / "out")])
+    check("a fault job exits 0 whatever its verdict (the report judges it)", code == 0)
+
+# S1: the ear probe. A job says how many probes measured; each Android version that ran the probe
+# needs a measured early and a measured late probe over the run.
+EARLY, LATE = "EarDelayProbeTest", "EarDelayProbeLastTest"
+probe = "theCamerasSoundReachesTheSpeakerInTime"
+ear_allowed = [{"scope": "versions@35", "test": f"{EARLY}.*", "reason": "at times: driver"},
+               {"scope": "versions@35", "test": f"{LATE}.*", "reason": "at times: driver"}]
+measured = judge([[(EARLY, probe, "passed"), A, (LATE, probe, "skipped")], [(EARLY, probe, "skipped"), A, (LATE, probe, "passed")]],
+                 scope="versions@35", allowed=ear_allowed)
+check("the job counts the measured probes", measured["ear"] == {"early": [1, 2], "late": [1, 2]} and measured["verdict"] == "green")
+check("the job's summary says how many probes measured",
+      "ear probe measured in 2 of 4 probes (early 1 of 2, late 1 of 2)" in "\n".join(verdict.job_markdown(
+          {"name": "x", "runs": 2}, measured)))
+nothing = judge([[(EARLY, probe, "skipped"), A, (LATE, probe, "skipped")]] * 3, scope="versions@35", allowed=ear_allowed)
+check("a job whose probes all skipped stays green, its line in bold",
+      nothing["verdict"] == "green" and "**The ear probe measured in 0 of 6 probes" in "\n".join(verdict.job_markdown(
+          {"name": "x", "runs": 3}, nothing)))
+code, text = run_report([entry(nothing, "versions@35")], allowed=ear_allowed)
+check("an Android version without a measured probe turns the report red",
+      code == 1 and "Nothing measured on API 35" in text and "no early and no late" in text)
+code, text = run_report([entry(measured, "versions@35")], allowed=ear_allowed)
+check("one measured early and one measured late probe are enough", code == 0 and "| ear probe measured in 2 of 4" in text)
+only_early = judge([[(EARLY, probe, "passed"), A, (LATE, probe, "skipped")]] * 3, scope="versions@35", allowed=ear_allowed)
+code, text = run_report([entry(only_early, "versions@35")], allowed=ear_allowed)
+check("no measured late probe is red", code == 1 and "no late ear probe" in text)
+code, text = run_report([green_job])
+check("a run without the probe has no ear section", code == 0 and "### Ear probe" not in text)
+
+# S6: one text per expected test, as a regular expression.
+with tempfile.TemporaryDirectory() as folder:
+    path = Path(folder) / "faults.txt"
+    path.write_text("no-reconnect suite,soak O.back S.soak | back without a tap\\. State ALARM | back to connected after .*\\. State ALARM\n",
+                    encoding="utf-8")
+    parsed = verdict.read_faults(path)
+    check("faults.txt: one text per test", parsed["no-reconnect"][2] == ["back without a tap\\. State ALARM",
+                                                                      "back to connected after .*\\. State ALARM"])
+    path.write_text("x suite O.a O.b O.c | one | two\n", encoding="utf-8")
+    try:
+        verdict.read_faults(path)
+        check("faults.txt: two texts for three tests are refused", False)
+    except ValueError:
+        pass
+
+
+def failed_with(fault, name, message):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "rep-1" / "results"
+        path.mkdir(parents=True)
+        classname, method = name.split(".")
+        (path / "TEST-device.xml").write_text(f'<testsuite><testcase classname="io.example.{classname}" name="{method}">'
+                                              f'<failure>{message}</failure></testcase></testsuite>', encoding="utf-8")
+        (Path(folder) / "rep-1" / "status").write_text("1")
+        return {"meta": {"fault": fault}, "report": verdict.judge_job(verdict.read_runs(Path(folder), 1), "counter-proof@36", [], [], fault)}
+
+
+texts = {"no-reconnect": (["suite", "soak"], ["O.back", "S.soak"],
+                          ["waiting until the camera is back without a tap\\. State ALARM", "waiting until back to connected after .*\\. State ALARM"])}
+jobs = [failed_with("no-reconnect", "O.back", "Timed out after 60000 ms waiting until the camera is back without a tap. State ALARM, x"),
+        failed_with("no-reconnect", "S.soak", "Timed out after 60000 ms waiting until back to connected after the camera away for 50 s. State ALARM")]
+check("each expected test caught with its own text", verdict.counter_proof(jobs, texts)[0]["verdict"] == "caught")
+jobs[0] = failed_with("no-reconnect", "O.back", "Timed out after 5000 ms waiting until the alarm sound plays. State ALARM, x")
+row = verdict.counter_proof(jobs, texts)[0]
+check("State ALARM in another wait does not catch the fault", row["verdict"] != "caught" and "O.back" in row["missing"][0])
+
+# A connection lost inside the emulator: named only when the camera saw a silent connection and the
+# failing test's own connect in that second timed out (coordinator's rule, issue #361, question 2).
+CAMERA_SILENT = ("2026/12/25 12:33:09 INF [RTSP] [conn 127.0.0.1:43364] opened\n"
+                 "2026/12/25 12:33:15 INF [RTSP] [conn 127.0.0.1:55088] opened\n"
+                 "2026/12/25 12:33:16 INF [RTSP] [conn 127.0.0.1:43364] closed: EOF\n"
+                 "2026/12/25 12:33:16 INF [RTSP] [session a516952e] created by 127.0.0.1:55088\n")
+OWN_LOG = ("12:33:09.705 Monitor: connecting to main stream\n12:33:09.716 RtspClient: OPTIONS rtsp://127.0.0.1:43097/cam RTSP/1.0\n"
+           "12:33:12.723 Watchdog: CONNECTING -> INTERRUPTED, cause CONNECT_TIMEOUT\n")
+
+
+def lost_job(camera, own, outcome="failed"):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, [[A, ("S", "s", outcome)]])
+        (root / "camera.log").write_text(camera, encoding="utf-8")
+        (root / "rep-1" / "evidence").mkdir()
+        (root / "rep-1" / "evidence" / "S.s.diagnostic.txt").write_text(own, encoding="utf-8")
+        return verdict.judge_job(verdict.read_runs(root, 1), "versions@33", [], [], "", (), False,
+                                 verdict.silent_connections(root))
+
+
+report = lost_job(CAMERA_SILENT, OWN_LOG)
+check("a failure whose own connect timed out in the second of a silent connection is named after it and stays red",
+      report["lost_connection_failures"] == ["S.s"] and report["verdict"] == "red")
+check("the job's summary names the lost connection and the restart rule",
+      verdict.LOST_CONNECTION in "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, report)))
+check("a connection with a session is not silent",
+      lost_job(CAMERA_SILENT.replace("created by 127.0.0.1:55088", "created by 127.0.0.1:43364"), OWN_LOG)["lost_connection_failures"] == [])
+check("a connection open less than 5 s is not silent",
+      lost_job(CAMERA_SILENT.replace("12:33:16 INF [RTSP] [conn 127.0.0.1:43364]", "12:33:11 INF [RTSP] [conn 127.0.0.1:43364]"),
+               OWN_LOG)["lost_connection_failures"] == [])
+check("a connection whose request the camera logged is not silent",
+      lost_job(CAMERA_SILENT + "2026/12/25 12:33:10 DEB [RTSP] [conn 127.0.0.1:43364] [c->s] OPTIONS rtsp://x RTSP/1.0\n",
+               OWN_LOG)["lost_connection_failures"] == [])
+check("a connect ten seconds away from the silent connection names nothing",
+      lost_job(CAMERA_SILENT, OWN_LOG.replace("12:33:09.", "12:33:19.").replace("12:33:12.", "12:33:22."))["lost_connection_failures"] == [])
+check("without a timeout nothing is named",
+      lost_job(CAMERA_SILENT, OWN_LOG.replace("cause CONNECT_TIMEOUT", "cause SOUND_MISSING"))["lost_connection_failures"] == [])
+check("a timeout long after the connect names nothing",
+      lost_job(CAMERA_SILENT, OWN_LOG.replace("12:33:12.723", "12:34:30.723"))["lost_connection_failures"] == [])
+check("a line in that second that is no connect names nothing",
+      lost_job(CAMERA_SILENT, "12:33:09.700 Monitor: playback state 2\n12:33:12.723 Watchdog: cause CONNECT_TIMEOUT\n")
+      ["lost_connection_failures"] == [])
+check("a passing test is never named", lost_job(CAMERA_SILENT, OWN_LOG, "passed")["lost_connection_failures"] == [])
+check("without camera.log nothing is named", lost_job("", OWN_LOG)["lost_connection_failures"] == [])
+named = entry(lost_job(CAMERA_SILENT, OWN_LOG), "versions@33", name="1 Android versions, API 33, shard 1")
+code, text = run_report([named])
+check("the report lists the job as one that may be restarted once by hand, and stays red",
+      code == 1 and "May be restarted once by hand (issue #361)" in text and "| 1 Android versions, API 33, shard 1 | `S.s` | none |" in text)
+code, text = run_report([green_job])
+check("a run without such a failure has no restart section", "May be restarted" not in text)
+
+# The ear's "tonestop" (e2e/host-ear.py), on a made-up recording: the camera's tone, which stops
+# 800 ms after the mark and comes back 1.5 s later.
+spec = importlib.util.spec_from_file_location("host_ear", HERE.parent / "host-ear.py")
+host_ear = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(host_ear)
+
+
+def tone(seconds, amplitude=4096):
+    return [round(amplitude * math.sin(2 * math.pi * 1000 * i / host_ear.RATE)) for i in range(round(seconds * host_ear.RATE))]
+
+
+recording = tone(1.0) + tone(0.8) + [0] * round(1.5 * host_ear.RATE) + tone(1.0)
+before, control, stop = host_ear.tone_stop(recording, host_ear.RATE)
+check("the ear hears the tone before the mark", before > -30 and control < before - 20)
+check("the ear finds where the tone stops", stop is not None and 780 <= stop <= 800)
+_, _, stop = host_ear.tone_stop(tone(1.0) + tone(3.0), host_ear.RATE)
+check("a tone that never stops has no stop", stop is None)
+before, _, stop = host_ear.tone_stop([0] * (3 * host_ear.RATE), host_ear.RATE)
+check("silence before the mark is no tone", before == host_ear.SILENCE_DBFS and stop == 0)
+
+if FAILURES:
+    print(f"{FAILURES} check(s) failed")
+    sys.exit(1)
+print("all checks passed")

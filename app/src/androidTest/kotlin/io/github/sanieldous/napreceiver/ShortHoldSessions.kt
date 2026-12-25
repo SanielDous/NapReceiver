@@ -229,6 +229,11 @@ abstract class ShortHoldSessions {
         return hold
     }
 
+    /** What the player holds right now, as the controller and the level meter see it (EarDelayProbeTest of the big run). */
+    protected fun playerNow(): String =
+        sample(0).text.removePrefix("0 ms: ") + ", sound buffers of the session ${MonitorMode.levelMeter?.sessionBuffers}, " +
+            "first sound buffer at ${MonitorMode.levelMeter?.firstBufferAtMs} ms"
+
     private fun sample(sinceMs: Long): Sample {
         val held = checkNotNull(controller)
         val value = AtomicReference<Sample>()

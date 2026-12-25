@@ -1,0 +1,33 @@
+# The counter-proof of the big run (e2e/big-run/README.md): builds broken on purpose. Each must turn
+# the tests red; a fault that no test notices is a finding. The switches are in
+# app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt and exist only in debug builds.
+#
+# fault              where it runs        tests that must fail (Class.method or Class.*), at least these,
+#                                         then " | " and a text each of them must fail with, or one
+#                                         " | " text per test in their order; a text is a regular
+#                                         expression (verdict.py, read_faults)
+#                    suite: the shards of the whole suite on API 36, once
+#                    soak: the soak of block 2, 10 minutes
+#                    lifecycle: the steps of block 3
+# A fault is caught only when every test named here ran and failed (verdict.py, counter_proof). With
+# a text, the failure must carry it, and a test that fails for another reason (the camera did not
+# come up) catches nothing; without one, any failure counts, and the report says "caught by test
+# name only". The texts are those of the failures in run 51456837247. alarm-silent: the alarm sound
+# never plays, neither at the start nor when the tone check starts it again; the tests that hear the
+# tone expect "alarm sound" in their failure (OutageE2eTest's alarm case hears it since PR 335).
+# The text is looked for in the first lines of the failure (junit-summary.py keeps only those), so
+# it must stand in the assertion's message, not in the diagnostic log appended to it. no-grace-period:
+# the short hang became an alarm, so the outage never ended as INTERRUPTED -> CONNECTED.
+# no-reconnect and no-audio-watchdog name the wait that timed out, not only the state: "State ALARM"
+# stands in every wait that times out during an alarm, "State CONNECTED" also in "the test tone
+# arrives" (review of #275, round 4, S6; texts of run 51656579230).
+# lag-reconnect-restarts: a reconnect for the sound's lag (N3, PR 309) is told to the watchdog as a
+# stop and a new start, not as a renewal; the camera that dies at it raises no alarm, and the renewal
+# is never logged (texts of the tests' own messages, PR 309).
+alarm-silent         suite                OutageE2eTest.aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt AlarmRepeatE2eTest.anAcknowledgedAlarmSoundsAgainWhileTheCameraStaysAway AlarmPlayerTest.aPlayingToneIsLeftAloneOverSeveralChecks | alarm sound
+no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | waiting until the camera is back without a tap\. State ALARM | waiting until back to connected after .*\. State ALARM
+no-audio-watchdog    suite                CameraSoundE2eTest.aCameraWhoseSoundDiesWhileThePictureGoesOnRaisesTheAlarm | waiting until the outage is seen\. State CONNECTED
+no-wake-lock         suite,soak           SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind | monitoring runs without its wake lock
+no-grace-period      suite                OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm | its end is logged
+not-sticky           lifecycle            Lifecycle.kill | did not start the app's service again
+lag-reconnect-restarts suite             SoundLagE2eTest.aLagReconnectIntoACameraThatDiesAlarmsOnTime SoundLagE2eTest.soundFarBehindGetsANewConnectionThatIsNoOutage | waiting until the alarm\. State OFF | connected again:

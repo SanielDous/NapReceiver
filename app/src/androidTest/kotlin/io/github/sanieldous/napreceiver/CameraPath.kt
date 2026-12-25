@@ -51,8 +51,14 @@ internal fun ComposeTestRule.enterCamera(name: String, url: String, user: String
  * elsewhere when the tap arrives, and the tap then hits nothing (the cause of the timeouts of
  * `aCameraWithoutOnvifSaysSoAndKeepsTheAddress` and of the connection test before #114). Each
  * try waits [tryMs] for its result, so that a tap that worked is not repeated.
+ *
+ * The first tap waits, as [tapWhenAtRest] does, until the keyboard and [tag] have come to rest, so
+ * that it is aimed where the button stands; a node that does not come to rest (none, or several)
+ * is tapped as before, and the log says so.
  */
 internal fun ComposeTestRule.tapAfterTyping(tag: String, tryMs: Long = TAP_TRY_MS, done: () -> Boolean) {
+    if (done()) return
+    runCatching { waitUntilAtRest(tag) }.onFailure { Log.w(LOG_TAG, "tapping $tag without waiting for rest: ${it.message}") }
     repeat(TAP_TRIES) { round ->
         if (done()) return
         // Issue #183: a tap that needed repeating is told, so that a button users must tap twice

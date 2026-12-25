@@ -1,57 +1,32 @@
 #!/usr/bin/env bash
-# Decides which Android versions a nightly run (nightly.yml) tests (issue #156, spec 13.4 T4c).
-# Prints lines for $GITHUB_OUTPUT:
+# Decides what a nightly run (nightly.yml) tests (issue #156, spec 13.4 T4c). Prints lines for
+# $GITHUB_OUTPUT:
 #
-#   apis=36 37.0     the Android versions, separated by spaces
-#   matrix=<JSON>    the matrix of the test jobs
+#   apis=36          the Android versions, separated by spaces
+#   matrix=<JSON>    the matrix of the test jobs: each version in every shard of e2e/shard-args.sh
 #   reason=<text>    why, for the summary of the run
 #
-# Usage: nightly-plan.sh <event> <schedule> <api37>
-#   event      schedule, workflow_dispatch or pull_request
-#   schedule   the cron entry that started a scheduled run (github.event.schedule), else empty;
-#              the weekly one is "37 2 * * 6". Not the clock: scheduled runs may start hours late.
-#   api37      true when a manual run asks for API 37.0 as well
+# Usage: nightly-plan.sh <event>   (schedule, workflow_dispatch or pull_request)
 #
 # Every night runs API 36, changed or not: repeated nights on the same commit are how flaky tests
-# show. API 37.0, whose emulator image cannot decode the picture yet, runs only in the scheduled
-# night to Saturday (UTC), the one before the weekend, so that a fixed image is still noticed, and
-# in a manual run that asks for it.
+# show. The other Android versions (33, 35, 37 on its image 37.2) run in block 1 of the weekly big run
+# (big-run.yml, e2e/big-run/README.md), which replaced the weekly night with API 37.0.
 set -euo pipefail
 
-event=$1 schedule=$2 api37=$3
-weekly='37 2 * * 6'
-
-with_37=false
+event=${1:-}
 case "$event" in
-  schedule)
-    if [[ "$schedule" == "$weekly" ]]; then
-      with_37=true
-      reason="Weekly night: API 36 and API 37.0."
-    else
-      reason="API 36. API 37.0 runs in the night to Saturday (UTC) and when started by hand with it."
-    fi
-    ;;
-  workflow_dispatch)
-    if [[ "$api37" == true ]]; then
-      with_37=true
-      reason="Started by hand, with API 37.0."
-    else
-      reason="Started by hand, API 36 only."
-    fi
-    ;;
-  *)
-    reason="Trial run ($event), API 36 only."
-    ;;
+  schedule) reason="API 36. The other Android versions run in the weekly big run (big-run.yml)." ;;
+  workflow_dispatch) reason="Started by hand, API 36." ;;
+  *) reason="Trial run ($event), API 36." ;;
 esac
 
-if [[ "$with_37" == true ]]; then
-  apis="36 37.0"
-  matrix='{"api":["36","37.0"],"shard":[1,2,3,4,5,6],"include":[{"api":"37.0","optional":true}]}'
-else
-  apis="36"
-  matrix='{"api":["36"],"shard":[1,2,3,4,5,6]}'
-fi
+# The shards are those of e2e/shard-args.sh, however many it has.
+shards=()
+while bash "$(dirname "$0")/shard-args.sh" $((${#shards[@]} + 1)) > /dev/null 2>&1; do
+  shards+=($((${#shards[@]} + 1)))
+done
+((${#shards[@]} > 0)) || { echo "e2e/shard-args.sh names no shard" >&2; exit 1; }
 
-echo "apis=$apis"
-echo "matrix=$matrix"
+echo "apis=36"
+echo "matrix={\"api\":[\"36\"],\"shard\":[$(IFS=,; echo "${shards[*]}")]}"
 echo "reason=$reason"

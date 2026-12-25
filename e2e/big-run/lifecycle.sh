@@ -1,0 +1,475 @@
+#!/usr/bin/env bash
+# Block 3 of the big run (e2e/big-run/README.md): the real lifecycle. What the instrumented tests can
+# only stand in for (ResumeAfterDeathTest), done for real from the host with adb: the process is
+# killed, crashed and force-stopped, the phone reboots, the app is updated, the phone dozes.
+#
+# Usage: lifecycle.sh <runs> <out>
+#
+# Each case is a test case of the class io.github.sanieldous.napreceiver.Lifecycle:
+#
+#   kill                 kill -9 of the process while monitoring, as the low-memory killer does:
+#                        Android restarts the sticky service, monitoring resumes, the notice tells
+#                        the gap and names no error and no update (F41)
+#   crash                `am crash`: restarted, resumed, the notice names the error, the log the
+#                        last crash (F41, F43)
+#   force-stop           `am force-stop`: nothing restarts; opening the app shows the hint (F42)
+#   force-stop-reminder  the same with the reminder of 14.3 On: opening the app after a forced stop
+#                        shows no reminder of a restart (Android 15+ sends BOOT_COMPLETED to an app
+#                        that leaves the stopped state, though the phone did not restart)
+#   reboot               reboot with the reminder setting On: the notification of 14.3 appears;
+#                        monitoring does not start by itself (section 7); opening the app takes the
+#                        notification away and shows no hint of F42
+#   reboot-off           the same with the setting Off (its default): no notification
+#   update-same          `adb install -r` of the same build while monitoring: resumed, the notice
+#                        names the update and has no sound (F44)
+#   update-from-release  the debug build of the last release tag (LAST_RELEASE_APK) monitors, the
+#                        current build is installed over it: camera and settings survive, resumed (F44)
+#   doze                 screen off, unplugged, `deviceidle force-idle` for HOLD_S seconds: still
+#                        connected, no outage (N6)
+#   app-standby          standby bucket "restricted", screen off, unplugged: recorded only (spec T4e)
+#   battery-saver        battery saver on, screen off, unplugged: recorded only (spec T4e)
+#
+# The app is driven by the steps of LifecycleSteps (app/src/androidTestBigRun), started with
+# `am instrument --no-restart`: it attaches to the running process and leaves it running, where a
+# plain `am instrument` force-stops the app before and after. Every case begins clean (force-stop,
+# `pm clear`, permissions granted again) and restores the device in a trap. A failed case does not
+# stop the next.
+#
+# Writes per run k: <out>/rep-k/results/TEST-lifecycle.xml, <out>/rep-k/status (0 or 1) and
+# <out>/rep-k/evidence/<case>/ (steps, services, notifications, logcat, the app's log per step).
+#
+# LIFECYCLE_CASES picks cases (space-separated), HOLD_S the time in Doze, standby and battery saver.
+# The cases are called by name ("case_$case"), which shellcheck cannot follow.
+# shellcheck disable=SC2329
+set -uo pipefail
+
+runs=$1
+out=$2
+here=$(cd "$(dirname "$0")" && pwd)
+pkg=io.github.sanieldous.napreceiver.debug
+runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+steps=io.github.sanieldous.napreceiver.LifecycleSteps
+activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
+app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
+test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
+last_apk=${LAST_RELEASE_APK:-}
+read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+hold=${HOLD_S:-90}
+media=/sdcard/Android/media/$pkg/bigrun-lifecycle
+mkdir -p "$out"
+
+a() { timeout 120 adb "$@"; }
+sh() { timeout 120 adb shell "$@" | tr -d '\r'; }
+
+# --- one case ------------------------------------------------------------------------------------
+# Inside a case (a subshell): $case, $dir. fail records the first failure; note adds to system-out.
+
+note() { echo "$*" | tee -a "$dir/system-out.txt"; }
+fail() {
+  note "FAILED: $*"
+  [[ -s "$dir/failure.txt" ]] || echo "$*" > "$dir/failure.txt"
+  return 1
+}
+
+app_pid() { sh pidof "$pkg"; }
+# Captured first: with pipefail, grep -q ending a pipe early would fail it by SIGPIPE.
+service_runs() { local dump; dump=$(sh dumpsys activity services "$pkg"); grep -q 'ServiceRecord.*MonitorService' <<< "$dump"; }
+
+# The notifications of the app, from the dump of the notification service, record by record.
+notifications() {
+  sh dumpsys notification --noredact | awk -v pkg="pkg=$pkg " '
+    /NotificationRecord\(/ { keep = index($0, pkg) > 0 }
+    keep { print }'
+}
+has_notification() { local dump; dump=$(notifications); grep -q "NotificationRecord(.* id=$1 " <<< "$dump"; }
+
+evidence() { # evidence <label>
+  sh dumpsys activity services "$pkg" > "$dir/services-$1.txt" 2>&1
+  notifications > "$dir/notifications-$1.txt" 2>&1
+}
+
+# step <name> [-e key value ...]: a step of LifecycleSteps in the running process.
+step() {
+  local name=$1 output file
+  shift
+  file="$dir/step-$(printf %02d "$step_count")-$name.txt"
+  step_count=$((step_count + 1))
+  if [[ -z "$(app_pid)" ]]; then
+    fail "step $name: the app's process does not run (nothing to attach to)"
+    return 1
+  fi
+  # waitForActivitiesToComplete=false: the runner would finish the app's activities at the end.
+  output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" \
+    -e waitForActivitiesToComplete false "$@" "$runner" 2>&1 | tr -d '\r')
+  echo "$output" > "$file"
+  if grep -q '^OK (1 test)' <<< "$output"; then
+    note "step $name: passed"
+    return 0
+  fi
+  local reason
+  reason=$(awk '/INSTRUMENTATION_STATUS: stack=/ { found = 1; sub(/.*stack=/, "") } found && n < 30 { print; n++ }' <<< "$output")
+  [[ -n "$reason" ]] || reason=$(tail -n 15 <<< "$output")
+  screen "step-$name"
+  fail "step $name failed:
+$reason"
+}
+
+# The words of a string of the app in English, the language of the emulator.
+words() {
+  python3 -I - "$1" <<'EOF2'
+import sys
+import xml.etree.ElementTree as ET
+for item in ET.parse("app/src/main/res/values/strings.xml").getroot().iter("string"):
+    if item.get("name") == sys.argv[1]:
+        print("".join(item.itertext()).replace("\\'", "'").replace('\\"', '"'))
+EOF2
+}
+
+# The window in front, as uiautomator reads it, and a picture of it.
+screen() { # screen <label>
+  sh uiautomator dump /sdcard/bigrun-window.xml > /dev/null 2>&1
+  a pull /sdcard/bigrun-window.xml "$dir/window-$1.xml" > /dev/null 2>&1
+  a exec-out screencap -p > "$dir/screen-$1.png" 2> /dev/null
+}
+
+shows() { # shows <label> <text>: whether the window in front has the text
+  screen "$1"
+  grep -qF "text=\"$2\"" "$dir/window-$1.xml" 2> /dev/null
+}
+
+open_app() {
+  sh input keyevent KEYCODE_WAKEUP > /dev/null
+  sh wm dismiss-keyguard > /dev/null
+  sh am start -W -n "$activity" > "$dir/start-$step_count.txt"
+  local deadline=$((SECONDS + 20))
+  until [[ -n "$(app_pid)" ]]; do
+    ((SECONDS < deadline)) || { fail "the app did not start"; return 1; }
+    sleep 1
+  done
+  sleep 2
+}
+
+to_background() { # leaves the app as a user does at night: Home, screen off
+  sh input keyevent KEYCODE_HOME > /dev/null
+  sleep 1
+  sh input keyevent KEYCODE_SLEEP > /dev/null
+  # More than one sign of life (N7, every 5 s) on the disk.
+  sleep 7
+}
+
+wait_new_process() { # wait_new_process <old pid> <seconds> <what>
+  local old=$1 limit=$2 started=$SECONDS pid
+  while ((SECONDS - started < limit)); do
+    pid=$(app_pid)
+    if [[ -n "$pid" && "$pid" != "$old" ]] && service_runs; then
+      note "$3: the process runs again (pid $pid) after $((SECONDS - started)) s"
+      return 0
+    fi
+    sleep 1
+  done
+  evidence "no-restart"
+  fail "$3: Android did not start the app's service again within $limit s"
+}
+
+grant() {
+  sh pm grant "$pkg" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1
+  if (($(sh getprop ro.build.version.sdk) >= 37)); then
+    sh pm grant "$pkg" android.permission.ACCESS_LOCAL_NETWORK > /dev/null 2>&1
+  fi
+}
+
+restore_device() {
+  sh cmd deviceidle unforce > /dev/null 2>&1
+  sh dumpsys battery reset > /dev/null 2>&1
+  sh am set-standby-bucket "$pkg" active > /dev/null 2>&1
+  sh cmd power set-mode 0 > /dev/null 2>&1
+  sh settings put global low_power 0 > /dev/null 2>&1
+  sh cmd wifi set-wifi-enabled enabled > /dev/null 2>&1
+  sh input keyevent KEYCODE_WAKEUP > /dev/null 2>&1
+  sh wm dismiss-keyguard > /dev/null 2>&1
+  sh am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
+}
+
+clean_app() {
+  if [[ "$(installed_version)" != "$current_version" ]]; then
+    note "reinstalling the current build (found version $(installed_version))"
+    a uninstall "$pkg" > /dev/null 2>&1
+    a install -r -t "$app_apk" > /dev/null || { fail "could not install the current build"; return 1; }
+  fi
+  sh am force-stop "$pkg" > /dev/null
+  sh pm clear "$pkg" > /dev/null
+  sh rm -rf "$media" > /dev/null 2>&1
+  grant
+}
+
+installed_version() { local dump; dump=$(sh dumpsys package "$pkg"); grep -o 'versionCode=[0-9]*' <<< "$dump" | head -n 1; }
+
+case_kill() {
+  open_app && step prepare || return 1
+  to_background
+  local pid
+  pid=$(app_pid)
+  evidence "before"
+  sh run-as "$pkg" kill -9 "$pid"
+  note "killed pid $pid with SIGKILL"
+  wait_new_process "$pid" 90 "after the kill" || return 1
+  step expectResumed -e after kill
+}
+
+case_crash() {
+  open_app && step prepare || return 1
+  to_background
+  local pid
+  pid=$(app_pid)
+  evidence "before"
+  sh am crash "$pkg"
+  note "crashed pid $pid with am crash"
+  wait_new_process "$pid" 90 "after the crash" || return 1
+  step expectResumed -e after crash
+}
+
+case_force-stop() {
+  open_app && step prepare || return 1
+  to_background
+  evidence "before"
+  sh am force-stop "$pkg"
+  note "force-stopped; waiting 20 s"
+  sleep 20
+  evidence "after"
+  [[ -z "$(app_pid)" ]] || fail "F42, section 7: the process runs again after a forced stop (pid $(app_pid))"
+  ! service_runs || fail "section 7: the service runs again after a forced stop"
+  if has_notification 1; then fail "the notification of monitoring stands after a forced stop"; fi
+  open_app || return 1
+  sleep 3
+  local hint
+  hint=$(words home_ended_hint)
+  shows "opened" "$hint" || fail "F42: the home screen does not show \"$hint\" (window-opened.xml)"
+  step expectEndedHint
+}
+
+case_force-stop-reminder() {
+  open_app && step prepare -e reminder on || return 1
+  to_background
+  sh am force-stop "$pkg"
+  note "force-stopped with the reminder On"
+  sleep 5
+  open_app || return 1
+  sleep 5
+  evidence "opened"
+  if has_notification 6; then fail "14.3: after a forced stop and opening the app, the reminder of a restart stands, though the phone did not restart"; fi
+  # The app opening cancels it at once (MainActivity.onStart), but it was posted, with its sound:
+  # the event log of the notification service keeps every notification that was posted.
+  timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+  local posted
+  posted=$(grep -F "notification_enqueue" "$dir/events.txt" | grep -F "$pkg,6," | head -n 1)
+  if [[ -n "$posted" ]]; then
+    fail "14.3: after a forced stop the app posted the reminder of a restart, though the phone did not restart: $posted"
+  fi
+  step expectEndedHint -e reminder on
+}
+
+case_reboot() { reboot_case on; }
+case_reboot-off() { reboot_case off; }
+
+reboot_case() { # reboot_case on|off
+  local reminder=$1 deadline
+  open_app && step prepare -e reminder "$reminder" || return 1
+  to_background
+  evidence "before"
+  note "rebooting"
+  a reboot
+  sleep 5
+  timeout 700 bash "$here/emulator.sh" wait-boot || { fail "the emulator did not come back after the reboot"; return 1; }
+  bash "$here/../quiet-emulator.sh" > /dev/null 2>&1
+  note "booted; waiting until the broadcasts are delivered"
+  timeout 300 adb shell am wait-for-broadcast-idle > "$dir/broadcast-idle.txt" 2>&1 || note "wait-for-broadcast-idle did not end cleanly"
+  if [[ "$reminder" == on ]]; then
+    deadline=$((SECONDS + 120))
+    until has_notification 6; do
+      if ((SECONDS >= deadline)); then
+        evidence "after-boot"
+        fail "14.3: the reminder \"monitoring is off since the restart\" did not appear within 120 s"
+        break
+      fi
+      sleep 2
+    done
+    has_notification 6 && note "14.3: the reminder appeared"
+    # The control for force-stop-reminder: the event log shows a reminder that was posted.
+    timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+    grep -F "notification_enqueue" "$dir/events.txt" | grep -F "$pkg,6," | head -n 1 > "$dir/posted.txt"
+    [[ -s "$dir/posted.txt" ]] || fail "the event log does not show the reminder that was posted: the check of force-stop-reminder would see nothing"
+  else
+    sleep 15
+    if has_notification 6; then fail "14.3: the reminder appeared although the setting is Off"; fi
+  fi
+  evidence "after-boot"
+  timeout 60 adb logcat -d -b all > "$dir/logcat-boot.txt" 2>&1
+  grep 'napreceiver.*BootReceiver\|BOOT_COMPLETED' "$dir/logcat-boot.txt" | head -n 5 > "$dir/boot-receiver.txt"
+  if [[ -s "$dir/boot-receiver.txt" ]]; then note "logcat: $(head -n 1 "$dir/boot-receiver.txt")"; else note "logcat names no start for BootReceiver"; fi
+  ! service_runs || fail "section 7: monitoring started by itself after the reboot"
+  open_app || return 1
+  sleep 3
+  ! shows "opened" "$(words home_ended_hint)" || fail "F42: the home screen shows the hint for a run of an earlier start of the phone"
+  step expectAfterReboot -e reminder "$reminder"
+}
+
+case_update-same() {
+  open_app && step prepare || return 1
+  to_background
+  local pid
+  pid=$(app_pid)
+  evidence "before"
+  a install -r -t "$app_apk" > "$dir/install.txt" 2>&1 || { fail "adb install -r failed: $(cat "$dir/install.txt")"; return 1; }
+  note "installed the same build over itself"
+  wait_new_process "$pid" 90 "after the update" || return 1
+  step expectResumed -e after update
+}
+
+case_update-from-release() {
+  [[ -n "$last_apk" && -f "$last_apk" ]] || { fail "no build of the last release (LAST_RELEASE_APK)"; return 1; }
+  a uninstall "$pkg" > /dev/null 2>&1
+  a install -t "$last_apk" > "$dir/install-old.txt" 2>&1 || { fail "could not install the last release: $(cat "$dir/install-old.txt")"; return 1; }
+  grant
+  note "installed the last release ${LAST_RELEASE_TAG:-} ($(installed_version))"
+  open_app && step prepare || return 1
+  to_background
+  local pid
+  pid=$(app_pid)
+  evidence "before"
+  a install -r -t "$app_apk" > "$dir/install.txt" 2>&1 || { fail "adb install -r of the current build failed: $(cat "$dir/install.txt")"; return 1; }
+  note "installed the current build over it ($(installed_version))"
+  wait_new_process "$pid" 90 "after the update" || return 1
+  step expectResumed -e after update
+}
+
+# hold_in <what> <command to enter> <command to check>: screen off, unplugged, the state for $hold s.
+hold_in() {
+  local what=$1 enter=$2 check=$3 waited=0
+  open_app && step prepare || return 1
+  to_background
+  step mark || return 1
+  sh input keyevent KEYCODE_SLEEP > /dev/null
+  sh dumpsys battery unplug > /dev/null
+  sh "$enter" > /dev/null
+  note "$what: $(sh "$check")"
+  while ((waited < hold)); do
+    sleep 15
+    waited=$((waited + 15))
+    echo "$waited s: $(sh "$check"), service $(service_runs && echo runs || echo gone)" >> "$dir/hold.txt"
+  done
+  note "after $hold s: $(sh "$check")"
+  evidence "held"
+  restore_device
+  sleep 2
+}
+
+case_doze() {
+  hold_in "Doze" "cmd deviceidle force-idle deep" "cmd deviceidle get deep" || return 1
+  grep -q IDLE "$dir/hold.txt" || note "the phone never showed IDLE in Doze"
+  step expectContinued -e strict true
+}
+
+case_app-standby() {
+  hold_in "standby bucket" "am set-standby-bucket $pkg restricted" "am get-standby-bucket $pkg" || return 1
+  note "spec T4e: what happens in the standby bucket restricted is recorded, not judged"
+  step expectContinued -e strict false
+}
+
+case_battery-saver() {
+  hold_in "battery saver" "cmd power set-mode 1" "settings get global low_power" || return 1
+  note "spec T4e: what happens with battery saver on is recorded, not judged"
+  step expectContinued -e strict false
+}
+
+run_case() { # in a subshell
+  case=$1
+  dir=$2
+  step_count=1
+  mkdir -p "$dir"
+  trap 'restore_device' EXIT
+  restore_device
+  clean_app || return 1
+  timeout 60 adb logcat -c > /dev/null 2>&1
+  "case_$case"
+  local result=$?
+  # A check that failed and went on (fail without return) fails the case as well.
+  [[ -s "$dir/failure.txt" ]] && result=1
+  # What the app's steps kept, before the next case clears it.
+  a pull "$media" "$dir/app-log" > /dev/null 2>&1
+  timeout 60 adb logcat -d > "$dir/logcat.txt" 2>&1
+  grep ' LifecycleSteps: ' "$dir/logcat.txt" | sed 's/^.* LifecycleSteps: //' >> "$dir/system-out.txt"
+  # A step that failed early leaves monitoring running; the next case begins with a force-stop anyway.
+  [[ -n "$(app_pid)" ]] && step cleanup > /dev/null 2>&1
+  return $result
+}
+
+# --- the runs ------------------------------------------------------------------------------------
+
+write_results() { # write_results <run dir> <case> ...
+  python3 -I - "$@" <<'EOF'
+import sys
+from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
+
+run = Path(sys.argv[1])
+cases = sys.argv[2:]
+parts, failures, total = [], 0, 0.0
+for case in cases:
+    folder = run / "evidence" / case
+    seconds = float((folder / "seconds").read_text().strip()) if (folder / "seconds").is_file() else 0.0
+    total += seconds
+    out = (folder / "system-out.txt").read_text(encoding="utf-8", errors="replace") if (folder / "system-out.txt").is_file() else ""
+    failure = (folder / "failure.txt").read_text(encoding="utf-8", errors="replace").strip() if (folder / "failure.txt").is_file() else ""
+    result = (folder / "result").read_text().strip() if (folder / "result").is_file() else "missing"
+    if result != "0" and not failure:
+        failure = f"the case ended with {result} without a recorded reason"
+    body = ""
+    if failure:
+        failures += 1
+        body += f"<failure message={quoteattr(failure.splitlines()[0][:300])}>{escape(failure)}</failure>"
+    body += f"<system-out>{escape(out)}</system-out>"
+    parts.append(f'<testcase classname="io.github.sanieldous.napreceiver.Lifecycle" name={quoteattr(case)} time="{seconds:.1f}">{body}</testcase>')
+results = run / "results"
+results.mkdir(parents=True, exist_ok=True)
+(results / "TEST-lifecycle.xml").write_text(
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    f'<testsuite name="io.github.sanieldous.napreceiver.Lifecycle" tests="{len(cases)}" failures="{failures}" errors="0" skipped="0" time="{total:.1f}">\n'
+    + "\n".join(parts) + "\n</testsuite>\n",
+    encoding="utf-8",
+)
+print(f"{len(cases)} cases, {failures} failed")
+EOF
+}
+
+a install -r -t "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
+a install -r -t "$test_apk" || { echo "::error::Could not install the tests."; exit 1; }
+current_version=$(installed_version)
+echo "Installed the current build ($current_version)."
+bash "$here/../quiet-emulator.sh"
+# The screen stays on unless a case switches it off.
+sh settings put system screen_off_timeout 1800000 > /dev/null
+
+status=0
+for k in $(seq 1 "$runs"); do
+  echo "::group::Run $k of $runs"
+  run="$out/rep-$k"
+  mkdir -p "$run/evidence"
+  for c in "${cases[@]}"; do
+    echo "--- $c"
+    started=$SECONDS
+    (run_case "$c" "$run/evidence/$c")
+    echo "$?" > "$run/evidence/$c/result"
+    echo "$((SECONDS - started))" > "$run/evidence/$c/seconds"
+    echo "--- $c: $( [[ "$(cat "$run/evidence/$c/result")" == 0 ]] && echo passed || echo FAILED) in $((SECONDS - started)) s"
+  done
+  write_results "$run" "${cases[@]}"
+  if grep -q '<failure' "$run/results/TEST-lifecycle.xml"; then
+    echo 1 > "$run/status"
+    status=1
+  else
+    echo 0 > "$run/status"
+  fi
+  echo "::endgroup::"
+done
+restore_device
+exit "$status"

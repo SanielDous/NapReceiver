@@ -62,6 +62,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.BuildConfig
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
@@ -979,7 +980,12 @@ class MonitorService : MediaSessionService() {
         )
         // As a renewal (F5b): a change of mode to the same stream, no outage.
         renewingSinceMs = clock()
-        feed(WatchdogEvent.RenewalStarted)
+        if (Faults.lagReconnectRestarts) {
+            feed(WatchdogEvent.Stop)
+            feed(WatchdogEvent.Start)
+        } else {
+            feed(WatchdogEvent.RenewalStarted)
+        }
         renewalSessionId = sessionId + 1
         connect()
     }
@@ -1104,7 +1110,7 @@ class MonitorService : MediaSessionService() {
             callChanged(callNow())
             // Item 8 of the review: only sound of this session is proof of it, see connect().
             val buffers = if (levelMeter.session == sessionId) levelMeter.sessionBuffers else 0
-            if (buffers > tickBuffers) {
+            if (buffers > tickBuffers || Faults.noAudioWatchdog) {
                 lastAudioAtMs = clock()
                 if (firstSoundTickAtMs == 0L) firstSoundTickAtMs = lastAudioAtMs
                 feed(WatchdogEvent.AudioDecoded)
@@ -2631,7 +2637,7 @@ class MonitorService : MediaSessionService() {
 
     /** F16: waits 1, 2, 4, 8 seconds and then the longest wait of the settings, without end. */
     private fun scheduleReconnect() {
-        if (reconnectPending || !monitoring) return
+        if (reconnectPending || !monitoring || Faults.noReconnect) return
         attempt++
         // F38: a new address that brought nothing in two attempts was not the camera. Back at once.
         pendingMove?.let { move ->
@@ -3460,7 +3466,7 @@ class MonitorService : MediaSessionService() {
         // runs answers the same. Otherwise, as before, nothing is restarted.
         // The alarm that says monitoring ended is sticky as well: a process that dies under it is
         // started again, finds the same record and sounds it again. Acknowledging ends it.
-        val result = if (monitoring || endedAlarm != null) START_STICKY else START_NOT_STICKY
+        val result = if ((monitoring || endedAlarm != null) && !Faults.notSticky) START_STICKY else START_NOT_STICKY
         if (debuggable()) startResultForTests = result
         return result
     }
@@ -3868,7 +3874,7 @@ class MonitorService : MediaSessionService() {
         // N1: a notification about a mode left by a process that died; the first reading of this run
         // posts it again if the mode is still on.
         cancelDndNotice()
-        wakeLock.acquire()
+        if (!Faults.noWakeLock) wakeLock.acquire()
         MonitorMode.notice = ""
         startForeground(
             NOTIFICATION_ID,
@@ -3933,7 +3939,7 @@ class MonitorService : MediaSessionService() {
         // A timer of the earlier run would cut short a question asked in this one.
         handler.removeCallbacks(resetCard)
         updateButtons()
-        watchdog = Watchdog(settings.toWatchdogConfig())
+        watchdog = Watchdog(settings.toWatchdogConfig().let { if (Faults.noGracePeriod) it.copy(gracePeriod = Duration.ZERO) else it })
         reconnectPolicy = ReconnectPolicy(settings.maxReconnectDelaySeconds.seconds)
         MonitorMode.alarmRepeatMinutes = settings.alarmRepeatMinutes
         attempt = 0

@@ -120,7 +120,9 @@ jobs:
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
       - name: Check the shell scripts
-        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh
+        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/big-run/*.sh
+      - name: Check the scripts of the big run
+        run: python3 -I e2e/big-run/test_verdict.py
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
       - name: Check the release scripts
         run: |
@@ -391,6 +393,9 @@ jobs:
             exit 1
           }
           echo "Gradle and the scripts agree: $SMOKE_VERSION -> $expected, 0.100.0 refused."
+      # The counter-proof of the big run has switches in debug builds only (Faults.kt).
+      - name: Check that the release build carries no fault of the counter-proof
+        run: bash e2e/big-run/check-no-faults.sh release app/build/outputs/apk/play/release/*.apk
       - name: Start the test camera
         run: bash e2e/start-camera.sh
       # The audio path's packages come from a cache keyed on the runner image, so that a crawling

@@ -444,7 +444,7 @@ class ScreensUiTest {
         password.assert(!hasEditableText("secret"))
         eye.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_show_password))))
 
-        eye.performClick()
+        compose.tapWhenAtRest("camera_password_show")
         password.assert(hasEditableText("secret"))
         eye.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_hide_password))))
 
@@ -472,7 +472,7 @@ class ScreensUiTest {
 
         byHand()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
-        for (back in listOf({ compose.onNodeWithTag("camera_back").performClick() }, { compose.runOnIdle { dispatcher.onBackPressed() } })) {
+        for (back in listOf({ compose.tapWhenAtRest("camera_back") }, { compose.runOnIdle { dispatcher.onBackPressed() } })) {
             // One page back, without a question; then the question.
             back()
             compose.onNodeWithTag("camera_find").assertExists()
@@ -502,7 +502,7 @@ class ScreensUiTest {
         compose.setContent { NewCameraScreen(camera = STORED, monitoring = true, onBack = { left++ }) }
         compose.onNodeWithTag("camera_save").inReach().assertIsNotEnabled()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester2")
-        compose.onNodeWithTag("camera_back").performClick()
+        compose.tapWhenAtRest("camera_back")
         compose.onNodeWithTag("camera_discard_text").assertTextEquals(context.getString(R.string.camera_discard_text_monitoring))
         compose.onNodeWithTag("camera_discard_keep").performClick()
         compose.onNodeWithTag("camera_user").assertTextContains("tester2")
@@ -534,7 +534,7 @@ class ScreensUiTest {
         compose.waitUntil(10_000) { runCatching { acknowledge.assertIsDisplayed() }.isSuccess }
         acknowledge.assertTextEquals(context.getString(R.string.action_acknowledge))
         assertTrue("it stands at the top", acknowledge.getUnclippedBoundsInRoot().top >= compose.onNodeWithTag("camera_back").getUnclippedBoundsInRoot().bottom)
-        acknowledge.performClick()
+        compose.tapWhenAtRest("camera_acknowledge")
         compose.runOnIdle {
             assertEquals(1, acknowledged)
             assertEquals(0, left)
@@ -561,7 +561,7 @@ class ScreensUiTest {
         main.performScrollTo().performTextReplacement("rtsp://192.0.2.11:554/stream1")
         background.performScrollTo().performTextReplacement("")
         compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOff()
-        compose.onNodeWithTag("camera_back").performClick()
+        compose.tapWhenAtRest("camera_back")
         compose.onNodeWithTag("camera_discard").assertExists()
         compose.onNodeWithTag("camera_discard_keep").performClick()
 
@@ -569,7 +569,7 @@ class ScreensUiTest {
         main.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
         background.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream2")
         compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOn()
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle { assertEquals(stored, saved) }
         compose.onNodeWithTag("camera_back").performClick()
         assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
@@ -599,7 +599,7 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().assert(hasEditableText(moved.settings.mainUrl))
         compose.onNodeWithTag("camera_background_url").performScrollTo().assert(hasEditableText(moved.settings.backgroundUrl))
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Nursery")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             assertEquals(moved.copy(settings = moved.settings.copy(name = "Nursery")), saved)
             saved = null
@@ -827,7 +827,7 @@ class ScreensUiTest {
         val result = compose.onNodeWithTag("settings_search_result_reconnect_delay")
         result.assertTextContains(context.getString(R.string.setting_reconnect_delay_title))
         result.assertTextContains(context.getString(R.string.settings_group_alarm))
-        result.performClick()
+        compose.tapWhenAtRest("settings_search_result_reconnect_delay")
         compose.onNodeWithTag("settings_reconnect_delay").assertIsDisplayed()
         compose.onNodeWithTag("settings_advanced_alarm")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.settings_expanded)))
@@ -836,12 +836,12 @@ class ScreensUiTest {
         compose.onNodeWithTag("settings_search_result_reconnect_delay").assertExists()
         compose.onNodeWithTag("settings_search_field").performTextReplacement("nothing like this")
         compose.onNodeWithTag("settings_search_empty").assertExists()
-        compose.onNodeWithTag("settings_search_back").performClick()
+        compose.tapWhenAtRest("settings_search_back")
         compose.onNodeWithTag("settings_back").assertExists()
         // A row on the list itself is found as well, and the list comes back with it.
         compose.onNodeWithTag("settings_search").performClick()
         compose.onNodeWithTag("settings_search_field").performTextInput("setup")
-        compose.onNodeWithTag("settings_search_result_show_setup").performClick()
+        compose.tapWhenAtRest("settings_search_result_show_setup")
         compose.onNodeWithTag("settings_show_setup").assertIsDisplayed()
     }
 
@@ -856,6 +856,8 @@ class ScreensUiTest {
         compose.onNodeWithTag("settings_search_field").performTextInput("longest wait")
         // The results are there before the clock stops.
         compose.onNodeWithTag("settings_search_result_reconnect_delay").assertExists()
+        // The tap below runs on a stopped clock, so the keyboard is waited for before it stops.
+        compose.waitUntilAtRest("settings_search_result_reconnect_delay")
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("settings_search_result_reconnect_delay").performClick()
@@ -883,7 +885,7 @@ class ScreensUiTest {
         compose.onNodeWithTag("settings_search_field").performTextInput("Medienlautstarke")
         compose.onNodeWithTag("settings_search_result_volume_warning").assertTextContains("Medienlautstärke", substring = true)
         compose.onNodeWithTag("settings_search_field").performTextReplacement("Bild Sperrbildschirm")
-        compose.onNodeWithTag("settings_search_result_picture_lock_screen").performClick()
+        compose.tapWhenAtRest("settings_search_result_picture_lock_screen")
         compose.onNodeWithTag("settings_picture_lock_screen").assertIsDisplayed()
         compose.onNodeWithTag("screen_title").assertTextEquals("Anzeige")
     }
@@ -1083,7 +1085,7 @@ class ScreensUiTest {
             compose.onNodeWithTag("settings_search_field").performTextReplacement(words)
             compose.onNodeWithTag("settings_search_result_vpn_over_mobile_data").assertExists()
         }
-        compose.onNodeWithTag("settings_search_result_vpn_over_mobile_data").performClick()
+        compose.tapWhenAtRest("settings_search_result_vpn_over_mobile_data")
         compose.onNodeWithTag("settings_vpn_mobile").assertIsDisplayed()
         compose.onNodeWithTag("screen_title").assertTextEquals("Verbindung zur Kamera")
     }

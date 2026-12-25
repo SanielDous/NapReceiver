@@ -276,6 +276,8 @@ class NetworkFaultsE2eTest(private val case: Case) {
             val begin = SystemClock.elapsedRealtime()
             val problems = mutableListOf<String>()
             try {
+                // A Wi-Fi turned on during airplane mode in an earlier run would stay on now.
+                forgetWifiInAirplaneMode()
                 Phone.shell("cmd connectivity airplane-mode enable")
                 waitUntil("the alarm", DETECTION_MS + case.graceSeconds * 1_000L + DETECTION_TOLERANCE_MS + ALARM_TOLERANCE_MS + UI_MS) {
                     MonitorMode.state == WatchdogState.ALARM
@@ -439,7 +441,21 @@ class NetworkFaultsE2eTest(private val case: Case) {
     private fun networkBack() {
         Phone.shell("cmd connectivity airplane-mode disable")
         Phone.shell("cmd wifi set-wifi-enabled enabled")
+        forgetWifiInAirplaneMode()
         waitUntil("the Wi-Fi is back", WIFI_BACK_MS) { hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+    }
+
+    /**
+     * From Android 13 on, the Wi-Fi turned on while airplane mode is on is remembered: the next
+     * airplane mode leaves the Wi-Fi on, a choice of the user. [networkBack] can do that without
+     * meaning to, since airplane mode goes off asynchronously and the Wi-Fi may still see it on
+     * when it is told to turn on (big run 51600394062, API 36: "setWifiEnabled ... enable=true" at
+     * 15:50:20.601, "Settings changed for uri: content://settings/secure/wifi_apm_state" 15 ms
+     * later, and in the next run "Airplane mode toggled" without "Wifi disabled on APM", the alarm
+     * never came). Android keeps the choice in this setting; 0 is the state of a new phone.
+     */
+    private fun forgetWifiInAirplaneMode() {
+        Phone.shell("settings put secure wifi_apm_state 0")
     }
 
     @Suppress("DEPRECATION") // allNetworks: every network, not only the default one.

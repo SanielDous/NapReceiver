@@ -1,0 +1,25 @@
+# Tests that may be skipped in the big run, by block and Android version (e2e/big-run/README.md).
+# Any other skipped test turns the run red: a test that stops running unnoticed proves nothing.
+# Each entry holds only for its scopes, and only for a test that skips in every run of the job;
+# one whose reason begins with "at times:" also allows a skip beside passing runs.
+# The list of the pull requests (e2e/expected-skips.txt) is
+# not read here: it would allow its skips in every block (review of #275, M1).
+#
+# scope (block@api, * for any)   test (Class.method or Class.*)   reason
+versions@*       StoreScreenshotsTest.*                                  runs only in the store screenshot workflow
+counter-proof@*  StoreScreenshotsTest.*                                  runs only in the store screenshot workflow
+versions@*       AudibleSoundE2eTest.*                                   runs only in block 7 (audible-sound.yml, audibleSound=true)
+counter-proof@*  AudibleSoundE2eTest.*                                   runs only in block 7 (audible-sound.yml, audibleSound=true)
+versions@*       ReleaseSmokeTest.*                                      runs only against the release build (block 8)
+counter-proof@*  ReleaseSmokeTest.*                                      runs only against the release build (block 8)
+versions@33      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
+versions@35      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
+versions@36      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
+counter-proof@36 SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
+versions@35      WifiLossE2eTest.withTheWifiOffTheCameraIsNotReachedOverMobileData        image limit: the API 35 image connects no mobile data (connectivity.txt), so there is no network to refuse; runs on 33, 36, 37.2
+versions@35      WifiLossE2eTest.withTheVpnAllowedButNoVpnTheCameraIsNotReachedOverMobileData image limit: the API 35 image connects no mobile data (connectivity.txt), so there is no network to refuse; runs on 33, 36, 37.2
+versions@37*     PermissionSettingsTest.*                                on API 37 the local network access is a real runtime permission; the rationale path is a device test (spec 13.5)
+versions@35      EarDelayProbeTest.*                                     at times: the API 35 image's audio driver fails its writes now and then, most in the first minutes after boot ("pcm_writei failed"); the probe then measures nothing and skips. Trial 51600394062: skipped in 1 of 3 runs, measured 660 to 760 ms otherwise
+versions@35      EarDelayProbeLastTest.*                                 at times: as EarDelayProbeTest on API 35 (skipped in 1 of 3 runs of trial 51600394062, with 7 driver errors)
+versions@36      EarDelayProbeTest.*                                     at times: the API 36 image's audio driver fails its writes now and then, most in the first minutes after boot ("pcm_writei failed"); the probe then measures nothing and skips. Trial 51600394062: skipped in 1 of 3 runs, measured 700 to 760 ms otherwise
+versions@36      EarDelayProbeLastTest.*                                 at times: as EarDelayProbeTest on API 36 (skipped in 1 of 3 runs of trial 51600394062, with 79 driver errors)

@@ -7,12 +7,12 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.WindowInsetsController
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -180,15 +180,24 @@ class SystemBarsE2eTest {
         val appDark: Boolean get() = theme == Theme.DARK || phoneDark
     }
 
-    /** What the bars say about their symbols: dark ("light bars") only on the light app. */
+    /**
+     * What the bars say about their symbols: dark ("light bars") only on the light app.
+     *
+     * Read from the window's own controller, which holds the appearance the window gives Android.
+     * Not through `WindowInsetsControllerCompat`: up to Android 14 (API 34) its getters read the old
+     * flags of the decor view (`SYSTEM_UI_FLAG_LIGHT_STATUS_BAR`), which Android ignores once the
+     * app sets the appearance on the controller, as [io.github.sanieldous.napreceiver.ui.NapTheme]
+     * does. On Android 13 they said "light symbols" while the screen showed dark ones (big run
+     * 51206797252, recording of API 33).
+     */
     private fun assertBars(look: Look, where: String) {
         settle(SETTLE_MS)
         var lightStatus = false
         var lightNavigation = false
         checkNotNull(scenario).onActivity { activity ->
-            val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            lightStatus = bars.isAppearanceLightStatusBars
-            lightNavigation = bars.isAppearanceLightNavigationBars
+            val appearance = checkNotNull(activity.window.insetsController).systemBarsAppearance
+            lightStatus = (appearance and WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS) != 0
+            lightNavigation = (appearance and WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS) != 0
         }
         val wanted = !look.appDark
         assertEquals("$look, $where: dark symbols in the status bar", wanted, lightStatus)
