@@ -207,8 +207,7 @@ object MonitorMode {
 
     /**
      * Issue #356: with [noPictureTrack], the stream does describe a picture track, but no decoder of
-     * this phone takes it. Today the home screen shows the same words; the owner decides whether it
-     * gets words of its own. Set with [noPictureTrack].
+     * this phone takes it; the home screen says so in words of its own. Set with [noPictureTrack].
      */
     @Volatile
     var pictureUnplayable: Boolean = false

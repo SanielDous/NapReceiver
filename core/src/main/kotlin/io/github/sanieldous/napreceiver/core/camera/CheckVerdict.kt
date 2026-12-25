@@ -87,7 +87,7 @@ public enum class CheckVerdict {
                 !result.hasAudio || !soundArrived -> NO_SOUND
                 // Issue #323: a picture track no decoder of the phone takes is no picture. Issue
                 // #356: such a stream ([ConnectionTestResult.Reachable.pictureUnplayable]) has the
-                // same verdict and words until the owner decides.
+                // same verdict; only the words of the page differ.
                 result.hasPicture -> PICTURE_AND_SOUND
                 else -> SOUND_ONLY
             }

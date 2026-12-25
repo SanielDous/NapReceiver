@@ -101,6 +101,10 @@ The full guide, with the consequences of each step, is
 ## Cameras
 
 NapReceiver needs a camera with a local RTSP stream that carries sound.
+A picture is optional. If your phone has no decoder for the format of the
+camera's picture, monitoring works with sound alone, and the app says that this
+phone cannot show the picture. If the camera names another stream that may
+show a picture, the check when you add the camera says so.
 
 - [Setting up a camera](docs/camera-setup.md): prepare any camera so that it works and stays private.
 - [Cameras](docs/cameras.md): which models were tested, which should work and which do not.

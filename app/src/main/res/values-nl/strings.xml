@@ -202,6 +202,8 @@
     <string name="camera_test_ok">De verbinding werkt.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Deze stream heeft geen geluid, en de bewaking heeft geluid nodig. Zet de microfoon van de camera aan in de app van de fabrikant, of kies een andere stream.</string>
+    <string name="camera_test_unplayable_picture">Deze telefoon kan het beeld van deze stream niet tonen.</string>
+    <string name="camera_test_other_stream_hint">Heeft de camera nog een stream, dan toont die misschien wel beeld. Kies hem hierboven bij “Hoofdstream”.</string>
     <string name="camera_test_unreadable">De camera antwoordt, maar de stream kan niet worden gelezen. Controleer het deel van het adres na de laatste schuine streep, of probeer een andere stream van de camera.</string>
     <string name="camera_test_auth_failed">De camera weigert de gebruikersnaam of het wachtwoord. Het gaat om het account van de camera zelf, niet om je account bij de fabrikant (Tapo: “Camera-account” in de Tapo-app).</string>
     <string name="camera_test_not_found">De camera antwoordt, maar biedt op dit adres geen stream. Controleer het deel van het adres na de laatste schuine streep, of tik op “Hoofdstream” om de camera naar zijn streams te vragen.</string>
@@ -641,6 +643,9 @@
     <string name="camera_check_unplayable_picture_title">Wel geluid, maar deze telefoon kan het beeld niet tonen</string>
     <string name="camera_check_no_picture_box">Geen beeld van deze stream</string>
     <string name="camera_check_no_picture">De bewaking werkt: je hoort je kind en het alarm let op de verbinding met de camera. Deze stream heeft geen beeld.</string>
+    <string name="camera_check_unplayable_picture_box">Beeld in een formaat dat deze telefoon niet kan tonen</string>
+    <string name="camera_check_unplayable_picture">De bewaking werkt: je hoort je kind en het alarm let op de verbinding met de camera. Deze telefoon kan het beeld van deze stream niet tonen.</string>
+    <string name="camera_check_other_stream_hint">Een andere stream van de camera toont misschien wel beeld. Tik op “Andere stream kiezen”.</string>
     <string name="action_save_anyway">Toch opslaan</string>
     <string name="camera_check_failed_title">De controle is mislukt</string>
     <string name="camera_check_not_reached_title">Camera niet bereikt</string>

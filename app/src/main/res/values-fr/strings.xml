@@ -204,6 +204,8 @@
     <string name="camera_test_ok">La connexion fonctionne.</string>
     <string name="camera_test_track">%1$s : %2$s</string>
     <string name="camera_test_no_audio">Ce flux n’a pas de son, et la surveillance a besoin du son. Active le micro de la caméra dans l’appli de son fabricant, ou choisis un autre flux.</string>
+    <string name="camera_test_unplayable_picture">Ce téléphone ne peut pas afficher l’image de ce flux.</string>
+    <string name="camera_test_other_stream_hint">Si la caméra a un autre flux, il affiche peut-être une image. Choisis-le plus haut sous « Flux principal ».</string>
     <string name="camera_test_unreadable">La caméra répond, mais le flux ne peut pas être lu. Vérifie la partie de l’adresse après la dernière barre oblique, ou essaie un autre flux de la caméra.</string>
     <string name="camera_test_auth_failed">La caméra refuse le nom d’utilisateur ou le mot de passe. Il s’agit du compte propre à la caméra, pas de ton compte chez le fabricant (Tapo : « Compte de l’appareil photo » dans l’appli Tapo).</string>
     <string name="camera_test_not_found">La caméra répond, mais ne propose aucun flux à cette adresse. Vérifie la partie de l’adresse après la dernière barre oblique, ou appuie sur « Flux principal » pour demander ses flux à la caméra.</string>
@@ -649,6 +651,9 @@
     <string name="camera_check_unplayable_picture_title">Du son, mais ce téléphone ne peut pas afficher l’image</string>
     <string name="camera_check_no_picture_box">Pas d’image de ce flux</string>
     <string name="camera_check_no_picture">La surveillance fonctionne : tu entends ton enfant et l’alarme surveille la connexion à la caméra. Ce flux n’a pas d’image.</string>
+    <string name="camera_check_unplayable_picture_box">Image dans un format que ce téléphone ne peut pas afficher</string>
+    <string name="camera_check_unplayable_picture">La surveillance fonctionne : tu entends ton enfant et l’alarme surveille la connexion à la caméra. Ce téléphone ne peut pas afficher l’image de ce flux.</string>
+    <string name="camera_check_other_stream_hint">Un autre flux de la caméra affiche peut-être une image. Appuie sur « Choisir un autre flux ».</string>
     <string name="action_save_anyway">Enregistrer quand même</string>
     <string name="camera_check_failed_title">La vérification a échoué</string>
     <string name="camera_check_not_reached_title">Caméra injoignable</string>

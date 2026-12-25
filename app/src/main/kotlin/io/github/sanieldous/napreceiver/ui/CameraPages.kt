@@ -951,7 +951,7 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                stringResource(R.string.camera_check_no_picture_box),
+                stringResource(if (outcome.pictureUnplayable) R.string.camera_check_unplayable_picture_box else R.string.camera_check_no_picture_box),
                 modifier = Modifier
                     .padding(24.dp)
                     .align(Alignment.CenterHorizontally),
@@ -985,7 +985,16 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
     if (outcome.verdict.passed) ProvenStreams(outcome, report) else FailedStream(report)
     when (outcome.verdict) {
         // f3: monitoring works, and the page says what is missing.
-        CheckVerdict.SOUND_ONLY -> Text(stringResource(R.string.camera_check_no_picture))
+        CheckVerdict.SOUND_ONLY -> if (outcome.pictureUnplayable) {
+            Text(stringResource(R.string.camera_check_unplayable_picture))
+            // Issue #356: the stream choice stays as it is; the page points to another stream only
+            // where it offers one that may show a picture on this phone ("Anderen Stream wählen").
+            if (outcome.otherStreamHint) {
+                Text(stringResource(R.string.camera_check_other_stream_hint), modifier = Modifier.testTag("camera_check_other_stream_hint"))
+            }
+        } else {
+            Text(stringResource(R.string.camera_check_no_picture))
+        }
         // f2: the camera works, but is not saved without sound.
         CheckVerdict.NO_SOUND -> Text(
             stringResource(if (silentTrack) R.string.camera_check_sound_silent else R.string.camera_check_no_sound),

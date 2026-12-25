@@ -595,7 +595,10 @@ internal fun CameraEditPage(
                 )
             }
             if (checkedAt == CheckedAt.SAVE || checkedAt == CheckedAt.TEST) CheckFieldsLine()
-            testResults.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork, streamsButton = true) }
+            testResults.forEach { (label, result) ->
+                // Issue #356: another main stream is chosen above, where the app can ask the camera.
+                TestResult(label, result, onAllowLocalNetwork, streamsButton = true, otherStreamHint = label == R.string.camera_test_main && knownHost)
+            }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             // Issue #250, F1a: with one camera there is no list; a second one is added from here.

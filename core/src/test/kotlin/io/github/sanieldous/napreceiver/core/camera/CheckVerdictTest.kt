@@ -62,6 +62,8 @@ class CheckVerdictTest {
         assertFalse(ConnectionTestResult.Reachable(listOf(audio)).pictureUnplayable)
         assertFalse(ConnectionTestResult.Reachable(listOf(video, audio)).pictureUnplayable)
         assertEquals(listOf(audio), result.shownTracks)
+        assertEquals(setOf(video.mimeType), result.unplayablePictureFormats)
+        assertEquals(emptySet(), ConnectionTestResult.Reachable(listOf(video, audio)).unplayablePictureFormats)
         assertTrue(ConnectionTestResult.Reachable(listOf(video, audio)).hasPicture)
         assertEquals(listOf(video, audio), ConnectionTestResult.Reachable(listOf(video, audio)).shownTracks)
         // Without sound it stays no sound, whatever the picture.

@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
@@ -27,8 +29,8 @@ import org.junit.runner.RunWith
 /**
  * F8, issue #323: a camera whose picture is in a format no decoder of the phone takes. Media3
  * names the picture track unplayable and does not select it, so no decoder is ever tried and no
- * picture can come: the place of the picture says „Diese Kamera sendet kein Bild. Der Ton läuft.“,
- * as for a camera that sends sound only, not a dark, empty place beside "Connected".
+ * picture can come: the place of the picture says „Dieses Handy kann das Bild dieser Kamera nicht
+ * zeigen. Der Ton läuft.“ (issue #356), not a dark, empty place beside "Connected".
  *
  * The images of the emulator have a decoder for every picture format Media3 takes from RTSP
  * (the test writes them down), so the test takes every decoder away from the picture
@@ -73,8 +75,9 @@ class UnplayablePictureE2eTest {
 
     /**
      * F1, issue #323: the camera check judges the picture as monitoring does. With no decoder for
-     * the picture the page says „Ton ja, aber kein Bild“ and offers "Save anyway", as for a camera
-     * that sends sound only.
+     * the picture the page offers "Save anyway", as for a camera that sends sound only, and says
+     * „Ton ja, aber dieses Handy kann das Bild nicht zeigen“ (issue #356). The test of the stream
+     * in the camera's settings says so too, with the hint to another main stream.
      */
     @Test
     fun theCheckOfAPictureNoDecoderTakesSaysSoundWithoutAPicture() {
@@ -102,6 +105,25 @@ class UnplayablePictureE2eTest {
         )
         val live = DiagnosticLog.text().lines().lastOrNull { "live check: " in it }.orEmpty()
         assertTrue("the live check logs the picture as unplayable: $live", Regex("""video/avc[^,]* unplayable""") in live)
+        // Issue #356: words of its own in place of the picture and below it.
+        val text = { id: Int -> flow.context.getString(id) }
+        assertTrue("the box says why", compose.onAllNodes(hasText(text(R.string.camera_check_unplayable_picture_box)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("the page says why", compose.onAllNodes(hasText(text(R.string.camera_check_unplayable_picture)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        assertEquals("not the words of a stream without a picture", 0, compose.onAllNodes(hasText(text(R.string.camera_check_no_picture)), useUnmergedTree = true).fetchSemanticsNodes().size)
+        // Typed by hand, the camera named no other stream, and the page offers none: no hint to one.
+        assertEquals("no other stream is known, so no hint to one", 0, flow.count("camera_check_other_stream_hint"))
+        assertEquals("and no way to one", 0, flow.count("camera_check_streams"))
+
+        // In the camera's settings, the test of the stream says it too, and where another stream is chosen.
+        flow.save()
+        flow.waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        flow.waitForTag("camera_test")
+        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
+        flow.waitForTag("camera_test_unplayable_picture", CHECK_WAIT_MS)
+        compose.onNodeWithTag("camera_test_unplayable_picture").assertTextEquals(
+            text(R.string.camera_test_unplayable_picture) + " " + text(R.string.camera_test_other_stream_hint),
+        )
     }
 
     /** The video decoders of the image and the formats each takes, for the summary of the run. */

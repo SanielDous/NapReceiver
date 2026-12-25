@@ -141,17 +141,20 @@ public sealed interface ConnectionTestResult {
 
         /**
          * F8, F1, issue #323: a picture track this phone can play. One no decoder takes counts as
-         * none: "Ton ja, aber kein Bild" here, and the same words on the home screen as for a camera
-         * that sends sound only.
+         * none: the camera is saved like one that sends sound only (issue #356: with words of its
+         * own, [pictureUnplayable]).
          */
         public val hasPicture: Boolean get() = tracks.any { it.kind == TrackKind.VIDEO && it.playable }
 
         /**
          * Issue #356: the stream describes a picture track, but no decoder of this phone takes any
-         * of them. Today the same words as [hasPicture] false; the owner decides whether it gets
-         * words of its own.
+         * of them. The pages say so in words of their own ("dieses Handy kann das Bild nicht zeigen").
          */
         public val pictureUnplayable: Boolean get() = !hasPicture && tracks.any { it.kind == TrackKind.VIDEO }
+
+        /** Issue #356: the formats of the picture tracks no decoder of this phone takes, e.g. `video/hevc`. */
+        public val unplayablePictureFormats: Set<String>
+            get() = tracks.filter { it.kind == TrackKind.VIDEO && !it.playable }.map { it.mimeType.trim().lowercase() }.toSet()
 
         /** The tracks to name on the page: a picture track no decoder takes is no picture (issue #323). */
         public val shownTracks: List<StreamTrack> get() = tracks.filter { it.kind != TrackKind.VIDEO || it.playable }

@@ -913,9 +913,11 @@ class HomeLayoutUiTest {
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, Locale.ENGLISH)) {
             connected.copy(
                 stateText = words.getString(R.string.watchdog_connected),
-                pictureOld = kind != "none",
+                pictureOld = kind != "none" && kind != "unplayable",
                 videoOff = kind == "stuck",
-                noPictureTrack = kind == "none",
+                noPictureTrack = kind == "none" || kind == "unplayable",
+                // Issue #356: a picture track no decoder of this phone takes.
+                pictureUnplayable = kind == "unplayable",
             )
         }
         val forms = mutableMapOf<String, MutableList<String>>()
@@ -923,7 +925,7 @@ class HomeLayoutUiTest {
         var full: Float? = null
         for (locale in APP_LOCALES) {
             for (font in listOf(1f, 1.3f, 2f)) {
-                for (form in listOf("old", "stuck", "none")) {
+                for (form in listOf("old", "stuck", "none", "unplayable")) {
                     compose.runOnIdle {
                         words = resources(locale)
                         kind = form
@@ -933,6 +935,7 @@ class HomeLayoutUiTest {
                         when (form) {
                             "stuck" -> R.string.home_picture_stuck
                             "none" -> R.string.home_picture_none
+                            "unplayable" -> R.string.home_picture_unplayable
                             else -> R.string.home_picture_old
                         },
                     )

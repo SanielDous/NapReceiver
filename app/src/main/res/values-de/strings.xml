@@ -197,6 +197,8 @@
     <string name="camera_test_ok">Die Verbindung klappt.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Dieser Stream hat keinen Ton, und die Überwachung braucht Ton. Schalte in der App des Herstellers das Mikrofon der Kamera ein oder wähle einen anderen Stream.</string>
+    <string name="camera_test_unplayable_picture">Dieses Handy kann das Bild dieses Streams nicht zeigen.</string>
+    <string name="camera_test_other_stream_hint">Hat die Kamera einen weiteren Stream, zeigt er vielleicht ein Bild. Wähle ihn oben unter „Haupt-Stream“.</string>
     <string name="camera_test_unreadable">Die Kamera antwortet, aber der Stream lässt sich nicht lesen. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder versuche einen anderen Stream der Kamera.</string>
     <string name="camera_test_auth_failed">Die Kamera lehnt Benutzername oder Passwort ab. Gemeint ist das Konto der Kamera selbst, nicht dein Konto beim Hersteller (Tapo: „Kamerakonto“ in der Tapo-App).</string>
     <string name="camera_test_not_found">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder tippe auf „Haupt-Stream“, um die Kamera nach ihren Streams zu fragen.</string>
@@ -634,6 +636,9 @@
     <string name="camera_check_unplayable_picture_title">Ton ja, aber dieses Handy kann das Bild nicht zeigen</string>
     <string name="camera_check_no_picture_box">Kein Bild von diesem Stream</string>
     <string name="camera_check_no_picture">Die Überwachung funktioniert, du hörst dein Kind und der Alarm achtet auf die Verbindung zur Kamera. Ein Bild gibt es mit diesem Stream nicht.</string>
+    <string name="camera_check_unplayable_picture_box">Bild in einem Format, das dieses Handy nicht zeigen kann</string>
+    <string name="camera_check_unplayable_picture">Die Überwachung funktioniert, du hörst dein Kind und der Alarm achtet auf die Verbindung zur Kamera. Das Bild dieses Streams kann dieses Handy nicht zeigen.</string>
+    <string name="camera_check_other_stream_hint">Ein anderer Stream der Kamera zeigt vielleicht ein Bild. Tippe auf „Anderen Stream wählen“.</string>
     <string name="action_save_anyway">Trotzdem speichern</string>
     <string name="camera_check_failed_title">Die Prüfung ist fehlgeschlagen</string>
     <string name="camera_check_not_reached_title">Kamera nicht erreicht</string>

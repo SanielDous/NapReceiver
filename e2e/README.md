@@ -285,8 +285,12 @@ instrumentation argument `cameraVariety=all` the full set, in block 5 of the big
 `UnplayablePictureE2eTest` (in the pull request's shards) plays a picture that no decoder of the
 phone takes: the emulator's images decode every picture format Media3 takes from RTSP, so the test
 takes every decoder away from the picture (`MonitorService.noVideoDecoderForTests`) and expects
-the words of a camera without a picture (F8, issue #323), and „Ton ja, aber kein Bild“ from the
-camera check (F1). Its log names the image's video decoders.
+the words of a picture this phone cannot show in place of the picture (F8, issues #323 and #356),
+„Ton ja, aber dieses Handy kann das Bild nicht zeigen“ from the camera check (F1), no hint to
+another stream there (typed by hand, the camera named none), and the same sentence with the hint
+to „Haupt-Stream“ from the connection test in the camera's settings. Its log names the image's
+video decoders. The hint on the check page, with streams the camera named, is in `ScreenMatrixTest`
+(`camera-check-unplayable`); when it shows is decided in core (`StreamChoiceTest`).
 
 ## Store screenshots
 
