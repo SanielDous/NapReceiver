@@ -22,6 +22,10 @@ Each rule below is a phrase with the number in it; every rule must be found at l
 text reworded past its rule fails until the rule follows. Read are the site in English and German,
 README.md and the English and German store listings (check_texts.py compares the other eight
 listings with the English one).
+
+French typography of the app: in values-fr/strings.xml no plain space stands before ; : ! or ?
+after a word (the file's header asks for U+202F before ; ! ? and U+00A0 before :). A plain one
+there broke a line before the mark; review of PR #309 found one the eye cannot see.
 """
 
 import html
@@ -243,16 +247,38 @@ def check_numbers(corpus, values, errors, rules=RULES):
                           "make the rule follow the new wording")
 
 
+FRENCH_PLAIN_SPACE = re.compile(r"(?<=[\w»)]) (?=[;:!?])")
+
+
+def check_french_spaces(res, errors):
+    """A plain space before ; : ! or ? in the French strings of the app; returns the strings read."""
+    path = strings_file(res, "fr")
+    if not path.exists():
+        return 0
+    count = 0
+    for element in ET.parse(path).getroot().iter():
+        if element.tag in ("string", "item"):
+            count += 1
+            text = "".join(element.itertext())
+            for match in FRENCH_PLAIN_SPACE.finditer(text):
+                errors.append(f"{path}: {element.get('name') or element.get('quantity')}: a plain space before "
+                              f"“{text[match.end()]}” (“…{text[max(0, match.start() - 20):match.end() + 1]}”); "
+                              "use U+202F before ; ! ? and U+00A0 before :")
+    return count
+
+
 def main(argv):
     errors = []
     marked = check_app_labels(SITE, RES, errors)
     tables = check_permissions(SITE, MANIFEST, README, PERMISSION_TEST, errors)
     values = source_values(SETTINGS, GRADLE, errors)
     check_numbers(texts(SITE, README, LISTINGS), values, errors)
+    french = check_french_spaces(RES, errors)
     for error in errors:
         print(error)
     if not errors:
-        print(f"{marked} app labels, {tables} tables of permissions and {len(RULES)} rules for numbers checked.")
+        print(f"{marked} app labels, {tables} tables of permissions, {len(RULES)} rules for numbers and "
+              f"{french} French strings checked.")
     return 1 if errors else 0
 
 

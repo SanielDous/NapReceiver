@@ -30,11 +30,11 @@ import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CheckVerdict
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.StreamChoice
 import io.github.sanieldous.napreceiver.core.camera.StreamOffer
 import io.github.sanieldous.napreceiver.core.camera.StreamSelection
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.StreamTrial
-import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.discovery.ManualAddress
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
@@ -459,6 +459,13 @@ internal sealed interface CheckOutcome {
         val tracks: List<StreamTrack>,
         val background: Boolean,
         val backgroundFailed: StreamTrial? = null,
+        /** Issue #356: a picture track is described, but no decoder of this phone takes it. */
+        val pictureUnplayable: Boolean = false,
+        /**
+         * Issue #356: with [pictureUnplayable], the camera named another stream that may show a
+         * picture on this phone, and the page offers to choose it.
+         */
+        val otherStreamHint: Boolean = false,
     ) : CheckOutcome {
         /** The camera can be saved as checked, with its streams as they are. */
         val savable: Boolean get() = CheckVerdict.savedAsChecked(verdict, backgroundFailed)
@@ -576,11 +583,14 @@ private suspend fun runCheck(
                 if (state.rows.none { it.row == CheckRow.STREAMS }) set(CheckRow.STREAMS, RowStatus.DONE)
                 val verdict = CheckVerdict.of(result, live.soundArrived)
                 if (verdict == CheckVerdict.NO_SOUND) state.blockedFor = form.streamsKey()
-                set(CheckRow.PICTURE, if (result.tracks.any { it.kind == TrackKind.VIDEO }) RowStatus.DONE else RowStatus.FAILED)
+                // Issue #323: a picture track no decoder of the phone takes is no picture.
+                set(CheckRow.PICTURE, if (result.hasPicture) RowStatus.DONE else RowStatus.FAILED)
                 set(CheckRow.SOUND, if (verdict == CheckVerdict.NO_SOUND) RowStatus.FAILED else RowStatus.DONE)
                 state.outcome = CheckOutcome.Checked(
                     verdict = verdict,
-                    tracks = result.tracks,
+                    tracks = result.shownTracks,
+                    pictureUnplayable = result.pictureUnplayable,
+                    otherStreamHint = result.pictureUnplayable && otherStreamMayShowPicture(state, report, backgroundTrial, result),
                     background = background,
                     backgroundFailed = backgroundTrial?.takeIf { !CheckVerdict.backgroundPassed(it) },
                 )
@@ -746,6 +756,23 @@ private suspend fun runCheck(
         cameraAnswered = backgroundLive?.result is ConnectionTestResult.Reachable,
     )
     conclude(live, report, background = background != null, backgroundTrial = backgroundTrial)
+}
+
+/**
+ * Issue #356: the main stream's picture is one no decoder of this phone takes. The page points to
+ * another stream only where it offers to choose one (the camera named its streams) and where the
+ * app does not know that none of them shows a picture on this phone ([StreamChoice.otherMayShowPicture]).
+ */
+private fun otherStreamMayShowPicture(
+    state: AssistantState,
+    report: StreamReport,
+    backgroundTrial: StreamTrial?,
+    result: ConnectionTestResult.Reachable,
+): Boolean {
+    val found = state.foundStreams ?: return false
+    val main = report.main ?: return false
+    val trials = listOfNotNull(report.main, report.background, backgroundTrial) + report.skipped
+    return StreamChoice.otherMayShowPicture(found.map { it.offer() }, main.offer.url, result.unplayablePictureFormats, trials)
 }
 
 /** What [proveStreams] came to: the stream that decides the check, and what was proved of all. */

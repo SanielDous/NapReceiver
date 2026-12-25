@@ -32,7 +32,6 @@ object Interruption {
     /** "Ended unexpectedly": nothing is monitored. Rings like an alarm clock; see [NotificationChannels.ENDED]. */
     private const val CHANNEL_ENDED = NotificationChannels.ENDED
     private const val LOG_TAG = "Interruption"
-    private const val SILENT_GROUP = "interruption_silent"
 
     /** 0 to 4 are taken by the service and the notice after a restart of the phone. */
     private const val REQUEST_TAP = 5
@@ -132,7 +131,7 @@ object Interruption {
         val notification = builder.build()
         // Rings again and again until the user takes notice, like the alarm itself.
         if (ringing) notification.flags = notification.flags or Notification.FLAG_INSISTENT
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        NotificationGroups.post(context, NOTIFICATION_ID, notification)
         DiagnosticLog.add(LOG_TAG, "notice: monitoring ended ($ended), ringing=$ringing")
     }
 
@@ -146,10 +145,11 @@ object Interruption {
 
     /**
      * The way of the support library to post without sound: a member of a group that only lets
-     * its summary alert, and there is no summary.
+     * its summary alert. It stays in the group of the notices, whose summary never alerts
+     * (NotificationGroups), so nothing of the group makes a sound for it.
      */
     private fun Notification.Builder.silent(): Notification.Builder =
-        setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+        setGroup(NotificationGroups.NOTICES).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
 
     /**
      * F42: the app is in front with monitoring off. A run of this start of the phone that nobody
@@ -199,7 +199,7 @@ object Interruption {
             .silent()
             .build()
         quiet.flags = quiet.flags and Notification.FLAG_INSISTENT.inv()
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, quiet)
+        NotificationGroups.post(context, NOTIFICATION_ID, quiet)
     }
 
     /** F42: the user has seen the hint. Nothing more to say, also not after a restart of the phone. */
@@ -211,14 +211,14 @@ object Interruption {
     }
 
     fun cancel(context: Context) {
-        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        NotificationGroups.cancel(context, NOTIFICATION_ID)
     }
 
     private fun builder(context: Context, channel: String, title: String, text: String): Notification.Builder {
         NotificationChannels.ensure(context)
-        // A group of its own (NotificationGroups); silent() puts it in the group that is silent.
+        // In the group of the notices (NotificationGroups); silent() keeps it there without sound.
         return Notification.Builder(context, channel)
-            .alone(NotificationGroups.INTERRUPTION)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: the end of monitoring rings like the alarm and has its red.
             .setColor(context.getColor(if (channel == CHANNEL_ENDED) R.color.notification_alarm else R.color.notification_accent))
@@ -230,7 +230,7 @@ object Interruption {
     }
 
     private fun notify(context: Context, builder: Notification.Builder) {
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
+        NotificationGroups.post(context, NOTIFICATION_ID, builder.build())
     }
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(

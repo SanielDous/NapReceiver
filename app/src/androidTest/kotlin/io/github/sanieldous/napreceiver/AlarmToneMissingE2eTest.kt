@@ -15,6 +15,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,6 +56,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AlarmToneMissingE2eTest {
+
+    /** Outermost: a failed tear-down never hides the test's own failure in the report. */
+    @get:Rule(order = Int.MIN_VALUE)
+    val firstFailure = FirstFailureFirst()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
@@ -355,6 +362,29 @@ class AlarmToneMissingE2eTest {
     }
 
     /**
+     * F23 (review of PR #357): the test alarm under a mode that silences alarms, with monitoring
+     * off. The home screen has no note of #284 then, so the card's sentence naming the mode has
+     * its own button "Einstellung öffnen" below it, the only way to the mode on the screen; a tap
+     * opens Android's page for the mode, as on the alarm screen.
+     */
+    @Test
+    fun duringATestAlarmUnderAModeTheHomeScreenOpensAndroidsPageForTheMode() {
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        context.startService(MonitorService.testAlarmIntent(context))
+        Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
+        compose.waitUntil(UI_MS) { homeLine() == context.getString(R.string.alarm_tone_missing_dnd) }
+        compose.waitUntil(UI_MS) { tagCount("home_alarm_tone_missing_open_dnd") == 1 }
+        assertEquals("no second way to the mode", 0, tagCount("home_open_dnd"))
+        assertTrue("Android's page is not in front before the tap", !settingsInFront())
+
+        compose.onNodeWithTag("home_alarm_tone_missing_open_dnd").performScrollTo().performClick()
+        Phone.waitFor("Android's settings come to the front", UI_MS) { settingsInFront() }
+        assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
+        // Back to the app, as the user would go; the test alarm is acknowledged in tearDown.
+        Phone.shell("input keyevent KEYCODE_BACK")
+    }
+
+    /**
      * F23 (review of PR #344, S5): a mode that silences alarms ends while the test alarm sounds.
      * The sentence naming the mode leaves the home screen and the notification, which is written
      * again without alerting; nothing about the mode stays.
@@ -424,6 +454,15 @@ class AlarmToneMissingE2eTest {
         compose.onAllNodesWithTag("home_alarm_tone_missing").fetchSemanticsNodes()
             .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
     }.getOrNull()
+
+    private fun tagCount(tag: String): Int =
+        runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
+
+    /** An activity of Android's settings app is the resumed one, as the activity manager lists it. */
+    private fun settingsInFront(): Boolean =
+        Phone.shell("dumpsys activity activities").lineSequence()
+            .filter { "ResumedActivity" in it }
+            .any { "com.android.settings" in it }
 
     /** The alarm notification of the service; not the notice that monitoring ended (F41), which has an id of its own. */
     private fun alarmNotification(): Notification? =

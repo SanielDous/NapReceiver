@@ -3,7 +3,6 @@ package io.github.sanieldous.napreceiver
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -89,27 +88,38 @@ class ShortHoldE2eTest : ShortHoldSessions() {
         Log.i(TAG, "held before the controlling hold: $heldMs ms")
         // N3 (review of PR #304, round 4): after the settling, a session that started 250 ms ahead
         // holds about that; more than [HELD_MOST_MS], the bound of the lag right after a start,
-        // is a lag finding. The measure reads the player's position. On an image that reports the
+        // is a lag finding. The measure reads the player's position; on an image that reports the
         // position late (the argument positionReportedLate, set for the images listed in
-        // e2e/README.md, "The emulator's audio path", issue #348) it reads more than the player
-        // holds, so there it is logged only, and the hold is cut at [CONTROL_MOST_MS]; that it
-        // still ran the sound dry is asserted below all the same.
-        val positionReportedLate = InstrumentationRegistry.getArguments().getString("positionReportedLate") == "true"
-        if (positionReportedLate) {
-            Log.i(TAG, "held before the controlling hold not checked: the image reports the position late")
-        } else {
+        // e2e/README.md, "The emulator's audio path", issue #348) it reads the sound waiting before
+        // the level tap and adds the size of the audio track's buffer after it ([LiveLag], #309),
+        // so the checks apply on every image. The track holds at most its size, so there the figure
+        // counts no less than the lag read from the position counts on the other images, and the
+        // hold runs the output dry by [CONTROL_DRY_MS] as it does there; by at most that and the
+        // track's size, if the track were empty. That is the test's own limit on its stimulus, the
+        // camera's stall (N8 covers interruptions when a stream starts or changes, not a stall the
+        // test makes), not something the app must meet: the test keeps its dry part under a second.
+        if (LiveLag.reportedLate()) {
+            val trackMs = LiveLag(relay()).use { it.trackBufferMs() }
+            Log.i(TAG, "the audio track's buffer: $trackMs ms")
             assertTrue(
-                "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, more than " +
-                    "$HELD_MOST_MS ms: a finding on the lag of N3, not on the holds",
-                heldMs <= HELD_MOST_MS,
-            )
-            assertTrue(
-                "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, " +
-                    "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms: a finding on the lag of N3, " +
-                    "not on the holds",
-                heldMs + CONTROL_DRY_MS <= CONTROL_MOST_MS,
+                "the test's own limit on its stimulus: the audio track's buffer is $trackMs ms, so a hold sized to run the " +
+                    "output dry by $CONTROL_DRY_MS ms could run it dry by up to ${trackMs + CONTROL_DRY_MS} ms on this image, " +
+                    "more than the test allows itself ($TEST_DRY_MOST_MS ms); not an app requirement, and \"ran dry\" stays " +
+                    "the assertion",
+                trackMs + CONTROL_DRY_MS < TEST_DRY_MOST_MS,
             )
         }
+        assertTrue(
+            "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, more than " +
+                "$HELD_MOST_MS ms: a finding on the lag of N3, not on the holds",
+            heldMs <= HELD_MOST_MS,
+        )
+        assertTrue(
+            "the player holds $heldMs ms of sound after ${SETTLE_MS / 1_000} s of a session without a picture, " +
+                "more than a hold under $CONTROL_MOST_MS ms can run dry by $CONTROL_DRY_MS ms: a finding on the lag of N3, " +
+                "not on the holds",
+            heldMs + CONTROL_DRY_MS <= CONTROL_MOST_MS,
+        )
         val dryBefore = lastDryLine()
         val control = hold(0, minOf(maxOf(heldMs, 0L) + CONTROL_DRY_MS, CONTROL_MOST_MS), "in a session without a picture, the controlling hold")
         val dry = lastDryLine()
@@ -135,11 +145,18 @@ class ShortHoldE2eTest : ShortHoldSessions() {
 
         /**
          * The longest controlling hold: a second below the detection time of 3 s ([DETECTION_MS]),
-         * so that no outage is due. On an image that reports the position late (the argument
-         * positionReportedLate) [heldMs] is not asserted, so the controlling hold can reach these
-         * 2 s while the player really holds about 0.25 s: its dry part can then exceed the second
-         * of N8 by the test's own doing, not by the app's.
+         * so that no outage is due. [heldMs] is asserted on every image: on one that reports the
+         * position late (the argument positionReportedLate) it is the sound before the level tap
+         * and the size of the audio track's buffer after it (#309, issue #348), which counts no less
+         * than the lag read from the position on the other images, so the hold runs the output dry
+         * there too.
          */
         const val CONTROL_MOST_MS = 2_000L
+
+        /**
+         * The test's own limit on its stimulus: the dry part of the controlling hold stays under a
+         * second, as the other holds of this test do (the camera's stall; not an app requirement).
+         */
+        const val TEST_DRY_MOST_MS = 1_000L
     }
 }

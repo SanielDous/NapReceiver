@@ -161,6 +161,18 @@ class TcpRelay(
         }
 
     /**
+     * Review of #309: the sound is the payload type that the camera's session description names
+     * for its `m=audio`, also a dynamic one (L16 at 8 kHz, Opus), instead of the static one alone.
+     * Set before the connection. Needs [filtering].
+     */
+    @Volatile
+    var soundByDescription: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot tell the sound" }
+            field = value
+        }
+
+    /**
      * How long after it was opened a connection drops its video: a camera whose first key frame
      * comes late, while its sound flows from the start (issue #179). A connection takes the value
      * it finds when it opens. Needs [filtering].
@@ -565,6 +577,8 @@ class TcpRelay(
         var limitedRate = 0L
         var limitedSinceMs = 0L
         var limitedBytes = 0L
+        // Review of #309: the payload type of the sound as the session description names it, or -1.
+        var soundType = -1
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -591,7 +605,8 @@ class TcpRelay(
                         withheldFrames.incrementAndGet()
                         continue
                     }
-                    val isVideo = rtp && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES
+                    val payloadType = if (rtp && length >= RTP_HEADER) packet[1].toInt() and 0x7F else -1
+                    val isVideo = payloadType >= DYNAMIC_PAYLOAD_TYPES && payloadType != soundType
                     if (rtp && length >= RTP_HEADER && !isVideo && !audio) {
                         withheldFrames.incrementAndGet()
                         continue
@@ -654,6 +669,9 @@ class TcpRelay(
                     answers.incrementAndGet()
                     rtspMessage(first, input).also {
                         if (recording) rtsp += RtspMessage(connection, fromApp = false, it.toString(Charsets.UTF_8))
+                        if (soundByDescription) {
+                            SOUND_MEDIA.find(it.toString(Charsets.UTF_8))?.let { media -> soundType = media.groupValues[1].toInt() }
+                        }
                     }
                 }
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
@@ -884,6 +902,9 @@ class TcpRelay(
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
         private const val DYNAMIC_PAYLOAD_TYPES = 96
+
+        /** The first payload type of the sound in a session description. */
+        private val SOUND_MEDIA = Regex("""(?m)^m=audio \d+ \S+ (\d+)""")
 
         /** The states of [PacketCounter]. */
         private const val START = 0
