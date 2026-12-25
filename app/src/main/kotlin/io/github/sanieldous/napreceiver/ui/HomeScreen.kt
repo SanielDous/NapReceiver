@@ -423,7 +423,7 @@ fun HomeScreen(
                     top = {
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
-                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
+                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true }, onOpenDoNotDisturb = onOpenDoNotDisturb)
                         HearingHints(ui, muted, onRaiseVolume, onOpenDoNotDisturb)
                         DeviceNoteHints(ui, onOpenDoNotDisturb)
                     },
@@ -1102,7 +1102,15 @@ internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
  * [compact] window there is less room around it.
  */
 @Composable
-private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButtons: Int, choosable: Boolean = false, onChoose: () -> Unit = {}) {
+private fun StateCard(
+    ui: MonitorUi,
+    name: String,
+    compact: Boolean,
+    aboveButtons: Int,
+    choosable: Boolean = false,
+    onChoose: () -> Unit = {},
+    onOpenDoNotDisturb: () -> Unit = {},
+) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
@@ -1143,6 +1151,11 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButton
                     tag = "home_alarm_tone_missing",
                     color = if (alarm) content else NapTheme.extended.warning,
                     style = MaterialTheme.typography.titleMedium,
+                    // Review of PR #357: the way to the mode's page below its sentence, only while
+                    // monitoring is off (test alarm, the alarm that says monitoring ended). While
+                    // monitoring runs, the button of the notes below the card is that way
+                    // (DeviceNoteHints), and there is never a second one.
+                    onOpenSetting = if (ui.running) null else onOpenDoNotDisturb,
                 )
             }
             // F30: only while sound really arrives. The last level of a dead stream would lie.
@@ -1717,9 +1730,11 @@ private fun Picture(
         )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
-            // F8, issue #323: the stream has no picture track at all, only sound; a dark, empty
-            // picture beside "Connected" would look like a dark room or a fault.
-            ui.state == WatchdogState.CONNECTED && ui.noPictureTrack -> R.string.home_picture_none to R.drawable.ic_graphic_eq
+            // F8, issue #323: the stream has no picture track this phone can play; a dark, empty
+            // picture beside "Connected" would look like a dark room or a fault. Issue #356: for one
+            // that no decoder of this phone takes (ui.pictureUnplayable), words of its own.
+            ui.state == WatchdogState.CONNECTED && ui.noPictureTrack ->
+                (if (ui.pictureUnplayable) R.string.home_picture_unplayable else R.string.home_picture_none) to R.drawable.ic_graphic_eq
             // F5a: no new frame for a while; an old picture must not pass for a live one. Issue #180:
             // the decoder failed and the app keeps trying, or the camera sends no new picture.
             ui.state == WatchdogState.CONNECTED && ui.pictureOld && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
@@ -2170,6 +2185,11 @@ private fun Notices(
         Text(ui.streamHint, modifier = Modifier.testTag("home_stream_hint"))
     }
 
+    // N3, issue #301: quiet as well; monitoring and the alarm go on, the sound only comes late.
+    if (ui.running && ui.delayHint.isNotEmpty()) {
+        Text(ui.delayHint, modifier = Modifier.testTag("home_delay_hint"))
+    }
+
     // F28: stays until the phone is on the charger or monitoring ends.
     if (ui.batteryWarning.isNotEmpty()) {
         Text(
@@ -2526,6 +2546,7 @@ private val PLACEHOLDER_TEXTS = listOf(
     R.string.home_picture_old,
     R.string.home_picture_stuck,
     R.string.home_picture_none,
+    R.string.home_picture_unplayable,
 )
 
 /** The placeholder of the picture: its symbol, the gap below it, and its margins, with and without room. */

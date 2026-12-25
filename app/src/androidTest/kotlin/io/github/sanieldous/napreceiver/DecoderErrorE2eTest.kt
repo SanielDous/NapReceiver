@@ -133,6 +133,8 @@ class DecoderErrorE2eTest {
             watch.until("the home screen says the picture is stuck", OLD_MS) { MonitorMode.pictureOld && MonitorMode.videoDecoderFailing }
             watch.during(watch.offs.first() + FAILING_MS - watch.elapsed())
             assertTrue("the notice stayed: ${DiagnosticLog.text()}", MonitorMode.pictureOld && MonitorMode.videoDecoderFailing)
+            // F8, issue #323: a decoder that fails at run time is no picture track without a decoder.
+            assertFalse("the picture track still counts as playable", MonitorMode.noPictureTrack)
         } finally {
             keepFailing(false)
         }

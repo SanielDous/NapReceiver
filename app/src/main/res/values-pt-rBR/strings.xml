@@ -22,6 +22,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">stream em segundo plano não responde, usando o principal</string>
     <string name="home_stream_fallback">O stream em segundo plano não responde. Até o fim do monitoramento, o stream principal também é usado em segundo plano, o que gasta mais bateria e dados. Verifique os streams na página da câmera.</string>
+    <string name="home_sound_delayed">O som chega com alguns segundos de atraso. Geralmente a conexão com a câmera é lenta demais para o stream dela; nesse caso, ajuda uma melhor recepção de Wi-Fi ou um stream com taxa de dados menor.</string>
+    <string name="notification_sound_delayed">som com alguns segundos de atraso</string>
     <string name="camera_background_stream_failed">Durante este monitoramento, o stream em segundo plano não respondeu, então o stream principal é usado no lugar dele. Verifique os streams ou não escolha nenhum para o segundo plano.</string>
     <string name="channel_alarm">Alarme</string>
     <string name="watchdog_connecting">Conectando…</string>
@@ -204,6 +206,8 @@
     <string name="camera_test_ok">A conexão funciona.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Este stream não tem som, e o monitoramento precisa de som. Ative o microfone da câmera no app do fabricante ou escolha outro stream.</string>
+    <string name="camera_test_unplayable_picture">Este celular não consegue mostrar a imagem deste stream.</string>
+    <string name="camera_test_other_stream_hint">Se a câmera tiver outro stream, talvez ele mostre imagem. Escolha-o acima em “Stream principal”.</string>
     <string name="camera_test_unreadable">A câmera responde, mas o stream não pode ser lido. Verifique a parte do endereço depois da última barra ou tente outro stream da câmera.</string>
     <string name="camera_test_auth_failed">A câmera rejeita o nome de usuário ou a senha. Trata-se da conta da própria câmera, não da sua conta no fabricante (Tapo: “Conta da Câmera” no app Tapo).</string>
     <string name="camera_test_not_found">A câmera responde, mas não oferece nenhum stream neste endereço. Verifique a parte do endereço depois da última barra ou toque em “Stream principal” para pedir à câmera os streams dela.</string>
@@ -528,6 +532,7 @@
     <string name="home_picture_old">Nenhuma imagem nova da câmera no momento. O som continua.</string>
     <string name="home_picture_stuck">A imagem está congelada. O app continua tentando recuperá-la. O som continua.</string>
     <string name="home_picture_none">Esta câmera não envia imagem. O som está tocando.</string>
+    <string name="home_picture_unplayable">Este celular não consegue mostrar a imagem desta câmera. O som está tocando.</string>
     <string name="home_chip_battery_charging">%1$s, carregando</string>
     <string name="home_chip_battery_not_charging">%1$s, não está carregando</string>
     <string name="start_problem_alarm_volume_fixed_title">O volume do alarme não pode ser aumentado</string>
@@ -646,8 +651,12 @@
     <string name="camera_check_interrupted">A verificação foi cancelada porque o app foi para o segundo plano ou o monitoramento começou. Toque em “Verificar de novo”.</string>
     <string name="camera_save_check_cancel">Cancelar a verificação</string>
     <string name="camera_check_no_picture_title">Som sim, mas sem imagem</string>
+    <string name="camera_check_unplayable_picture_title">Som sim, mas este celular não consegue mostrar a imagem</string>
     <string name="camera_check_no_picture_box">Sem imagem deste stream</string>
     <string name="camera_check_no_picture">O monitoramento funciona: você ouve a criança, e o alarme vigia a conexão com a câmera. Este stream não tem imagem.</string>
+    <string name="camera_check_unplayable_picture_box">Imagem em um formato que este celular não consegue mostrar</string>
+    <string name="camera_check_unplayable_picture">O monitoramento funciona: você ouve a criança, e o alarme vigia a conexão com a câmera. Este celular não consegue mostrar a imagem deste stream.</string>
+    <string name="camera_check_other_stream_hint">Talvez outro stream da câmera mostre imagem. Toque em “Escolher outro stream”.</string>
     <string name="action_save_anyway">Salvar mesmo assim</string>
     <string name="camera_check_failed_title">A verificação falhou</string>
     <string name="camera_check_not_reached_title">Sem contato com a câmera</string>

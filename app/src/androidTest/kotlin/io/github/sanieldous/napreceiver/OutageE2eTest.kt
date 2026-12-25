@@ -512,9 +512,21 @@ class OutageE2eTest {
         waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Past the end of the longest wait of the settings, with room for a slow runner.
         SystemClock.sleep(SHORT.maxReconnectDelaySeconds * 1_000L + TICKS_MS)
+        // N3 (#309): the relay passes on the 8 to 9 s of sound it held, and the app may reconnect to
+        // the live stream for that lag, as a renewal; that is no attempt (CI run 51568341982: one
+        // at 10 s after "Verbunden"). Every connection beyond those is an attempt that tore down
+        // the session.
+        val lagReconnects = { Regex("reconnecting to the live stream").findAll(DiagnosticLog.text()).count() }
+        // A reconnect for lag that is just under way opens its connection right after its log line.
+        waitUntil("the connections settle", UI_MS) { relay().openedConnections.get() == connections + lagReconnects() }
         val log = DiagnosticLog.text()
+        assertTrue("at most one reconnect for the 8 to 9 s held (${lagReconnects()}): $log", lagReconnects() <= 1)
         assertEquals("no further attempt: $log", attemptsBefore + 1, attemptLines())
-        assertEquals("the session that brought its sound was left alone: $log", connections, relay().openedConnections.get())
+        assertEquals(
+            "the session that brought its sound was left alone by the attempts (reconnects for lag: ${lagReconnects()}): $log",
+            connections + lagReconnects(),
+            relay().openedConnections.get(),
+        )
         assertEquals(log, WatchdogState.CONNECTED, MonitorMode.state)
     }
 
@@ -962,11 +974,20 @@ class OutageE2eTest {
 
         /**
          * Issue #301: the camera's rate is measured this long; then the relay passes half of it for
-         * [SHORTAGE_MS] (PR #298 measured 10.9 s behind after 20 s at 50 %), then all of it, and
-         * the backlog reaches the player within [AFTER_SHORTAGE_MS].
+         * [SHORTAGE_MS], then all of it, and the backlog reaches the player within
+         * [AFTER_SHORTAGE_MS]. Measured on API 36: 7 s let the player play on 2508 ms after the link
+         * stopped (CI run 51573701659), 9 s 3111 ms (CI run 51584540570), and 11 s: "outage at
+         * 4009 ms, last sound at 5115 ms" (CI run 51624289691), so the player held at least 5.1 s
+         * of sound when the link stopped, over 2.5 s above [HELD_SOUND_MS]. The growth is not
+         * linear in the shortage, so no figure is promised beyond the bound asserted. The reconnect
+         * for lag cannot come first: the lag reaches 5 s only near the end of the shortage, and the
+         * reconnect needs it for 10 s more and a tick at which packets arrive, so it is due some
+         * 20 s after the shortage began, while the link stops 14 s after it began (11 s of shortage
+         * and [AFTER_SHORTAGE_MS]) and the outage comes about 4 s later. A shortage of 20 s built
+         * 9.5 s, reconnected, and left no held sound (CI run 51568341982).
          */
         const val RATE_SAMPLE_MS = 5_000L
-        const val SHORTAGE_MS = 20_000L
+        const val SHORTAGE_MS = 11_000L
         const val AFTER_SHORTAGE_MS = 3_000L
 
         /**

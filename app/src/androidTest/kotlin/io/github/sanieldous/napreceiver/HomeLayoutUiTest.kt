@@ -829,8 +829,10 @@ class HomeLayoutUiTest {
      * store phone at the normal font and on a small phone at twice the font; during the alarm the
      * picture stays at half its height at least (or keeps its size where even that is not
      * enough), the first line of the state stays in view above "Acknowledge alarm", which takes a
-     * tap, and the sentence and the button can be scrolled into view. All cases are looked at
-     * before the test fails.
+     * tap, and the sentence and the button can be scrolled into view. At every step there is
+     * exactly one way to the mode's page (review of PR #357); the test alarm and the alarm that
+     * says monitoring ended, with monitoring off, have it below the card's sentence instead. All
+     * cases are looked at before the test fails.
      */
     @Test
     fun anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge() {
@@ -874,6 +876,7 @@ class HomeLayoutUiTest {
                     for (tag in listOf("home_alarm_tone_missing", "home_open_dnd")) {
                         if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag"
                     }
+                    oneWayToTheMode("$what, during the alarm", "home_open_dnd")?.let { failures += it }
                     // Owner decision of 24.12.2026: during the alarm the card says it; the note is left out.
                     if (compose.onAllNodesWithTag("home_dnd_hint").fetchSemanticsNodes().isNotEmpty()) failures += "$what: the note on the mode stands beside the card's sentence"
                     runCatching { assertAlarmInReach(stateStart = true, what = what) }.onFailure { failures += it.message.orEmpty() }
@@ -888,12 +891,46 @@ class HomeLayoutUiTest {
                     for (tag in listOf("home_dnd_hint", "home_open_dnd")) {
                         if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) failures += "$what: no $tag after the acknowledge"
                     }
+                    oneWayToTheMode("$what, acknowledged", "home_open_dnd")?.let { failures += it }
+                    // Monitoring off: the test alarm, and the alarm that says monitoring ended (F41).
+                    val off = listOf(
+                        "test alarm" to MonitorUi(testAlarmSounding = true),
+                        "monitoring ended" to MonitorUi(
+                            alarmSounding = true,
+                            stateText = words.getString(R.string.alarm_title_ended),
+                            stateCause = words.getString(R.string.cause_ended_not_resumed),
+                        ),
+                    )
+                    for ((which, state) in off) {
+                        compose.runOnIdle { ui = state }
+                        compose.waitForIdle()
+                        oneWayToTheMode("$what, $which", "home_alarm_tone_missing_open_dnd")?.let { failures += it }
+                        // Review of PR #358: with the button below the card's sentence, the first
+                        // line of the state still stands above "Acknowledge alarm", which takes a
+                        // tap. Monitoring is off, so the start (or the way to the camera) stands
+                        // where mute and stop stand while monitoring runs.
+                        scrollBy(-FAR)
+                        val main = listOf("home_start", "home_setup_camera")
+                            .filter { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+                        if (main.isEmpty()) failures += "$what, $which: neither home_start nor home_setup_camera"
+                        runCatching { assertAlarmInReach(stateStart = true, what = "$what, $which", buttons = main) }
+                            .onFailure { failures += it.message.orEmpty() }
+                        runCatching { compose.onNodeWithTag("home_alarm_tone_missing_open_dnd").performScrollTo().assertIsDisplayed() }
+                            .onFailure { failures += "$what, $which: the button cannot be scrolled into view: ${it.message?.lineSequence()?.firstOrNull()}" }
+                    }
                 }
             }
             assertTrue(failures.joinToString("\n"), failures.isEmpty())
         } finally {
             AlarmToneNotes.fixedForTests = null
         }
+    }
+
+    /** Review of PR #357: of the two ways to the mode's page, exactly [expected] stands; else what is wrong. */
+    private fun oneWayToTheMode(what: String, expected: String): String? {
+        val counts = listOf("home_open_dnd", "home_alarm_tone_missing_open_dnd")
+            .associateWith { compose.onAllNodesWithTag(it).fetchSemanticsNodes().size }
+        return if (counts[expected] == 1 && counts.values.sum() == 1) null else "$what: the ways to the mode's page are $counts, expected one $expected"
     }
 
     /**
@@ -913,9 +950,11 @@ class HomeLayoutUiTest {
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, Locale.ENGLISH)) {
             connected.copy(
                 stateText = words.getString(R.string.watchdog_connected),
-                pictureOld = kind != "none",
+                pictureOld = kind != "none" && kind != "unplayable",
                 videoOff = kind == "stuck",
-                noPictureTrack = kind == "none",
+                noPictureTrack = kind == "none" || kind == "unplayable",
+                // Issue #356: a picture track no decoder of this phone takes.
+                pictureUnplayable = kind == "unplayable",
             )
         }
         val forms = mutableMapOf<String, MutableList<String>>()
@@ -923,7 +962,7 @@ class HomeLayoutUiTest {
         var full: Float? = null
         for (locale in APP_LOCALES) {
             for (font in listOf(1f, 1.3f, 2f)) {
-                for (form in listOf("old", "stuck", "none")) {
+                for (form in listOf("old", "stuck", "none", "unplayable")) {
                     compose.runOnIdle {
                         words = resources(locale)
                         kind = form
@@ -933,6 +972,7 @@ class HomeLayoutUiTest {
                         when (form) {
                             "stuck" -> R.string.home_picture_stuck
                             "none" -> R.string.home_picture_none
+                            "unplayable" -> R.string.home_picture_unplayable
                             else -> R.string.home_picture_old
                         },
                     )
@@ -1934,10 +1974,16 @@ class HomeLayoutUiTest {
     /**
      * "Acknowledge alarm" stands whole between the top bar and the gesture bar ([bottomDp]) and
      * takes a tap. The state stands above it, whole ([stateWhole]) or with its first line
-     * ([stateStart]). Mute and stop stand below it, or follow the content above it and come into
-     * view by scrolling, uncovered.
+     * ([stateStart]). Mute and stop ([buttons]; with monitoring off, the start) stand below it, or
+     * follow the content above it and come into view by scrolling, uncovered.
      */
-    private fun assertAlarmInReach(bottomDp: Int = 0, stateWhole: Boolean = false, stateStart: Boolean = false, what: String = "") {
+    private fun assertAlarmInReach(
+        bottomDp: Int = 0,
+        stateWhole: Boolean = false,
+        stateStart: Boolean = false,
+        what: String = "",
+        buttons: List<String> = listOf("home_mute", "home_stop"),
+    ) {
         val viewTop = viewTop()
         val viewBottom = bounds(SCREEN_TAG).bottom - bottomDp * density
         // Where it is and how large it is, not only the part that is in view.
@@ -1954,7 +2000,6 @@ class HomeLayoutUiTest {
         compose.onNodeWithTag("home_acknowledge").performClick()
         compose.runOnIdle { assertEquals("$what: the tap acknowledges", before + 1, acknowledged) }
 
-        val buttons = listOf("home_mute", "home_stop")
         val pinned = buttons.all { unclipped(it).top >= acknowledge.bottom - 1f && unclipped(it).bottom <= viewBottom + 1f }
         if (pinned) return
         // Mute and stop scroll with the content: at its end they stand above the acknowledge,

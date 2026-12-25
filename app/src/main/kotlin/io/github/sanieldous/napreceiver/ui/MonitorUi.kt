@@ -30,6 +30,8 @@ data class MonitorUi(
     val silenceHint: String = "",
     /** F18b: the main stream runs in place of the background stream that failed; empty if not. */
     val streamHint: String = "",
+    /** N3, issue #301: the sound stays behind and the app no longer reconnects for it; empty if not. */
+    val delayHint: String = "",
     val callHint: String = "",
     val noiseHint: String = "",
     /** F11, F33: no sound of the monitor on this phone, by the user's mute or by a call. */
@@ -72,6 +74,8 @@ data class MonitorUi(
     val noPictureTrack: Boolean = false,
     /** F5a, issue #280: the session has a picture track and no frame of it came yet; the sound plays. */
     val pictureAwaited: Boolean = false,
+    /** Issue #356: with [noPictureTrack], a picture track is described but no decoder takes it. */
+    val pictureUnplayable: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -117,6 +121,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     noticeStartFailed = notice.startFailed,
     silenceHint = MonitorMode.silenceText,
     streamHint = MonitorMode.streamText,
+    delayHint = MonitorMode.delayText,
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,
     silent = MonitorMode.volume == 0f,
@@ -139,6 +144,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     pictureOld = MonitorMode.pictureOld,
     noPictureTrack = MonitorMode.noPictureTrack,
     pictureAwaited = MonitorMode.pictureAwaited,
+    pictureUnplayable = MonitorMode.pictureUnplayable,
 )
 
 private const val REFRESH_MS = 250L

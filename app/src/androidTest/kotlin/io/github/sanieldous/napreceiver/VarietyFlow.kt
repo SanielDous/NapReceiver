@@ -189,8 +189,8 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
      * F8, issue #323: how often the words of a camera without a picture stand in place of the
      * picture. Throws where the screen cannot be read, so that a count of none is a real one.
      */
-    fun noPictureWords(): Int = compose.onAllNodes(
-        hasText(context.getString(R.string.home_picture_none)) and hasAnyAncestor(hasTestTag("home_no_picture")),
+    fun noPictureWords(words: Int = R.string.home_picture_none): Int = compose.onAllNodes(
+        hasText(context.getString(words)) and hasAnyAncestor(hasTestTag("home_no_picture")),
         useUnmergedTree = true,
     ).fetchSemanticsNodes().size
 
@@ -199,9 +199,9 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
      * the rule: the screen reads the state of the service on the clock of Compose, which moves only
      * while the rule waits (a plain sleep left the words of a fresh state unseen, CI run 51569789823).
      */
-    fun waitForNoPictureWords(count: Int, timeoutMs: Long = UI_MS) {
+    fun waitForNoPictureWords(count: Int, timeoutMs: Long = UI_MS, words: Int = R.string.home_picture_none) {
         try {
-            compose.waitUntil(timeoutMs) { runCatching { noPictureWords() == count }.getOrDefault(false) }
+            compose.waitUntil(timeoutMs) { runCatching { noPictureWords(words) == count }.getOrDefault(false) }
         } catch (e: ComposeTimeoutException) {
             throw AssertionError("$label: the words of a camera without a picture do not stand $count time(s); state ${MonitorMode.state}, no picture track ${MonitorMode.noPictureTrack}\n${tail()}", e)
         }

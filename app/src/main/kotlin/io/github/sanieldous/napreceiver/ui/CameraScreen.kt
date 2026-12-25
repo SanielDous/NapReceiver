@@ -778,6 +778,8 @@ internal fun TestResult(
     streamsButton: Boolean = false,
     // The text of a failure where the page has its own words for it.
     text: Int? = null,
+    // Issue #356: the page lets the user choose another main stream ("Haupt-Stream" above).
+    otherStreamHint: Boolean = false,
 ) {
     // TalkBack reads the outcome when it appears; nothing else on the screen changes then.
     val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -789,7 +791,8 @@ internal fun TestResult(
         when (result) {
             is ConnectionTestResult.Reachable -> {
                 Text(stringResource(R.string.camera_test_ok), modifier = announced)
-                result.tracks.forEach { track ->
+                // Issue #323: a picture track no decoder of the phone takes is not named as a picture.
+                result.shownTracks.forEach { track ->
                     val kind = when (track.kind) {
                         TrackKind.VIDEO -> R.string.track_video
                         TrackKind.AUDIO -> R.string.track_audio
@@ -797,6 +800,17 @@ internal fun TestResult(
                     }
                     val format = listOf(track.formatName, track.detail).filter { it.isNotEmpty() }.joinToString(", ")
                     Text(stringResource(R.string.camera_test_track, stringResource(kind), format))
+                }
+                // Issue #356: a picture no decoder of this phone takes; whether the camera has another
+                // stream is not known here, so the hint says "if".
+                if (result.pictureUnplayable) {
+                    Text(
+                        listOfNotNull(
+                            stringResource(R.string.camera_test_unplayable_picture),
+                            stringResource(R.string.camera_test_other_stream_hint).takeIf { otherStreamHint },
+                        ).joinToString(" "),
+                        modifier = Modifier.testTag("camera_test_unplayable_picture"),
+                    )
                 }
                 if (!result.hasAudio) {
                     Text(

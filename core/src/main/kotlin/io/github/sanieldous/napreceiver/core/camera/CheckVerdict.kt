@@ -85,7 +85,10 @@ public enum class CheckVerdict {
             is ConnectionTestResult.Failed -> NOT_REACHED
             is ConnectionTestResult.Reachable -> when {
                 !result.hasAudio || !soundArrived -> NO_SOUND
-                result.tracks.any { it.kind == TrackKind.VIDEO } -> PICTURE_AND_SOUND
+                // Issue #323: a picture track no decoder of the phone takes is no picture. Issue
+                // #356: such a stream ([ConnectionTestResult.Reachable.pictureUnplayable]) has the
+                // same verdict; only the words of the page differ.
+                result.hasPicture -> PICTURE_AND_SOUND
                 else -> SOUND_ONLY
             }
         }
