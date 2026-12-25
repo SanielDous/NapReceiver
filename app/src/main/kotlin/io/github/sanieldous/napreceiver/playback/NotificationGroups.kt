@@ -67,7 +67,7 @@ import java.util.concurrent.TimeUnit
  * under one header of the app. A tap on the header opens the app and takes nothing away. When the
  * user swipes away or taps the last notice, SystemUI takes the summary with it
  * (`NotifCollection.fetchSummaryToDismiss`); otherwise [tidy] takes it: after a cancel of the app,
- * when the app comes to the front, and every 30 s while monitoring runs.
+ * 1 s after every post, when the app comes to the front, and every 30 s while monitoring runs.
  */
 internal object NotificationGroups {
     const val MONITORING = "napreceiver.monitoring"
@@ -80,6 +80,9 @@ internal object NotificationGroups {
     const val FRESH_MS = 2_000L
 
     private const val REQUEST_OPEN = 20
+
+    /** When [post] looks again whether the summary stands, well before Android 16's 3 s. */
+    private const val SECOND_LOOK_MS = 1_000L
 
     private val lock = Any()
 
@@ -115,6 +118,11 @@ internal object NotificationGroups {
             channelOf[id] = channel
             notifications.notify(id, notification)
         }
+        // A second look: a removal of the summary without the app (the last notice swiped, "clear
+        // all") still queued in Android when [summaryStands] looked leaves this notice without its
+        // summary. Android 16 counts it 3 s after the post; this look puts the summary back at
+        // about 1 s, also with monitoring off, where nothing else would look.
+        worker.schedule({ tidy(app, emptySet()) }, SECOND_LOOK_MS, TimeUnit.MILLISECONDS)
     }
 
     /**
