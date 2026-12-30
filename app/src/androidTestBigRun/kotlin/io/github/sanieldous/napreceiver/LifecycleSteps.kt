@@ -5,6 +5,8 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -26,6 +28,7 @@ import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.RestartNotice
+import io.github.sanieldous.napreceiver.playback.RestartingNotice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -81,36 +84,8 @@ class LifecycleSteps {
     fun prepare() = step("prepare") {
         check(MonitorMode.state == WatchdogState.OFF) { "monitoring already runs: the case did not begin clean" }
         val url = arguments.getString("cameraUrl") ?: DEFAULT_CAMERA_URL
-        SetupMarker(context).finished = true
-        SettingsStore(context).save(
-            AppSettings(
-                gracePeriodSeconds = arguments.getString("grace")?.toInt() ?: GRACE_S,
-                detectionTimeSeconds = arguments.getString("detection")?.toInt() ?: AppSettings().detectionTimeSeconds,
-                startAfterBoot = arguments.getString("reminder") == "on",
-                // F8a: leaving the app must not keep it on screen in a small window.
-                pictureInPicture = false,
-            ),
-        )
-        val (user, password) = checkNotNull(RtspUrl.credentialsIn(url)) { "the test camera has credentials" }
-        val store = CameraStore(context)
-        val camera = Camera(
-            id = store.newId(),
-            settings = CameraSettings(name = CAMERA_NAME, mainUrl = RtspUrl.redacted(url)),
-            credentials = Credentials(user, password),
-        )
-        store.save(camera)
-        store.selectedId = camera.id
-        // What the start button sends (MainActivity.startMonitoring), past the checks before the start.
-        ContextCompat.startForegroundService(
-            context,
-            MonitorService.startIntent(
-                context,
-                camera.mainStreamUrl,
-                camera.backgroundStreamUrl,
-                camera.settings.audioOnlyInBackground,
-                cameraId = camera.id,
-            ),
-        )
+        val camera = store(url)
+        start(camera)
         waitUntil("monitoring is connected", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         val marker = MonitoringMarker(context)
         waitUntil("the marker names the run", 5_000) { marker.wasMonitoring && marker.cameraId == camera.id }
@@ -162,6 +137,76 @@ class LifecycleSteps {
             // F44: the notice comes without a sound.
             assertEquals("F44: no sound", Notification.GROUP_ALERT_SUMMARY, notice.groupAlertBehavior)
         }
+    }
+
+    /** The stored camera and settings of [prepare], without a start. */
+    @Test
+    fun storeOnly() = step("storeOnly") {
+        val camera = store(arguments.getString("cameraUrl") ?: DEFAULT_CAMERA_URL)
+        report("stored camera ${camera.id}")
+    }
+
+    /**
+     * F41, issue #316: the playback thread stands still for good. The alarm comes; the acknowledgement
+     * follows 3 s after this step, so that the step has ended when the app kills its process.
+     */
+    @Test
+    fun wedge() = step("wedge") {
+        assertEquals("monitoring is connected", WatchdogState.CONNECTED, MonitorMode.state)
+        MonitorService.playbackThreadHangsForTests = true
+        waitUntil("the alarm sounds", ALARM_MS) { MonitorMode.alarmSounding }
+        waitUntil("the wedge is seen", WEDGE_MS) {
+            "playback wedged: a stop of the player not carried out for" in DiagnosticLog.text()
+        }
+        // Null is what a process has that no test touched: the kill is the real one.
+        assertTrue("no stand-in for the end of the process", MonitorService.processEndForTests == null)
+        val app = context.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({ app.startService(MonitorService.acknowledgeIntent(app)) }, ACKNOWLEDGE_AFTER_MS)
+        report("the alarm sounds, wedge seen, acknowledgement in $ACKNOWLEDGE_AFTER_MS ms")
+    }
+
+    /** After [wedge], in the process Android started: the alarm sounded again, the camera is back, the notice names the error. */
+    @Test
+    fun expectResumedAfterWedge() = step("expectResumedAfterWedge") {
+        waitUntil("monitoring is connected again", RESUME_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        val log = DiagnosticLog.text()
+        val restarted = "started again by Android after the process ended: Resume, last crash: PlaybackWedged"
+        assertTrue("F41: the log says why the process ended", restarted in log)
+        assertTrue("the alarm of the outage sounded again", "alarm, cause " in log.substringAfter(restarted))
+        assertTrue("N4: nothing of the old log survived", "playback wedged: a stop" !in log)
+        waitUntil("the alarm ends with the camera", NOTICE_MS) { !MonitorMode.alarmSounding }
+        waitUntil("the notice names the error", NOTICE_MS) { context.getString(R.string.notice_after_error) in MonitorMode.notice }
+        val marker = MonitoringMarker(context)
+        assertTrue("the marker still says monitoring runs", marker.wasMonitoring)
+        assertEquals("the run is of the stored camera", storedCamera().id, marker.cameraId)
+        assertTrue(
+            "\"monitoring is restarting\" is gone",
+            notifications.activeNotifications.none { it.id == RestartingNotice.NOTIFICATION_ID },
+        )
+    }
+
+    /** Issue #316 with monitoring off: a start in a process whose playback is stuck. The app is in front. */
+    @Test
+    fun wedgeAtStart() = step("wedgeAtStart") {
+        MonitorService.playbackThreadHangsForTests = true
+        start(storedCamera())
+        val told = context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.start_failed_wedged)
+        waitUntil("the failed start says what to do", ALARM_MS) {
+            assertFalse("F22a: no alarm for a failed start", MonitorMode.alarmSounding)
+            MonitorMode.notice == told
+        }
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue("no stand-in for the end of the process", MonitorService.processEndForTests == null)
+    }
+
+    /** After [wedgeAtStart], in the process of the app opened anew: no hint of an interrupted run, and the start works. */
+    @Test
+    fun startAgain() = step("startAgain") {
+        assertFalse("a new process", MonitorService.playbackThreadHangsForTests)
+        assertEquals("nothing was resumed", WatchdogState.OFF, MonitorMode.state)
+        assertFalse("F42: nothing was interrupted", MonitorMode.endedUnexpectedly)
+        start(storedCamera())
+        waitUntil("monitoring is connected", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
 
     /**
@@ -355,6 +400,44 @@ class LifecycleSteps {
         MonitorMode.endedUnexpectedly = false
     }
 
+    /** The stored camera and settings of [prepare]. */
+    private fun store(url: String): Camera {
+        SetupMarker(context).finished = true
+        SettingsStore(context).save(
+            AppSettings(
+                gracePeriodSeconds = arguments.getString("grace")?.toInt() ?: GRACE_S,
+                detectionTimeSeconds = arguments.getString("detection")?.toInt() ?: AppSettings().detectionTimeSeconds,
+                startAfterBoot = arguments.getString("reminder") == "on",
+                // F8a: leaving the app must not keep it on screen in a small window.
+                pictureInPicture = false,
+            ),
+        )
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(url)) { "the test camera has credentials" }
+        val store = CameraStore(context)
+        val camera = Camera(
+            id = store.newId(),
+            settings = CameraSettings(name = CAMERA_NAME, mainUrl = RtspUrl.redacted(url)),
+            credentials = Credentials(user, password),
+        )
+        store.save(camera)
+        store.selectedId = camera.id
+        return camera
+    }
+
+    private fun start(camera: Camera) {
+        // What the start button sends (MainActivity.startMonitoring), past the checks before the start.
+        ContextCompat.startForegroundService(
+            context,
+            MonitorService.startIntent(
+                context,
+                camera.mainStreamUrl,
+                camera.backgroundStreamUrl,
+                camera.settings.audioOnlyInBackground,
+                cameraId = camera.id,
+            ),
+        )
+    }
+
     private fun storedCamera(): Camera {
         val store = CameraStore(context)
         val cameras = store.all()
@@ -454,8 +537,6 @@ class LifecycleSteps {
         /** The notification of the running service (MonitorService). */
         const val MONITOR_ID = 1
 
-        const val ALARM_MS = 90_000L
-
         /** From the kill to the alarm: Android restarts the service after a second or more. To be tightened with the measured times. */
         const val ALARM_AGAIN_MS = 30_000L
 
@@ -466,6 +547,11 @@ class LifecycleSteps {
         const val ALARM_STAYS_AWAY_MS = 4_000L
         const val LOOK_MS = 100L
         const val DAY_MS = 86_400_000L
+
+        /** Detection time 10 s and GRACE_S, with room; a start that fails takes the grace period as well. */
+        const val ALARM_MS = 120_000L
+        const val WEDGE_MS = 45_000L
+        const val ACKNOWLEDGE_AFTER_MS = 3_000L
         const val SETTLE_MS = 2_000L
         const val POLL_MS = 200L
         const val HANDLER_WAIT_MS = 60_000L

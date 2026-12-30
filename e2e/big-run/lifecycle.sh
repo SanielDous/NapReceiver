@@ -34,6 +34,11 @@
 #                        current build is installed over it: camera and settings survive, resumed (F44)
 #   doze                 screen off, unplugged, `deviceidle force-idle` for HOLD_S seconds: still
 #                        connected, no outage (N6)
+#   wedge                playback stuck in the process (test hook) while monitoring: the alarm, then,
+#                        once acknowledged, the app ends its own process for real; Android restarts the
+#                        service, the alarm sounds again, the camera comes back (F41, issue #316)
+#   wedge-off            the same at a start: it fails without an alarm; the process stays while the app
+#                        is in front, ends once it is left, nothing restarts, the next start connects
 #   app-standby          standby bucket "restricted", screen off, unplugged: recorded only (spec T4e)
 #   battery-saver        battery saver on, screen off, unplugged: recorded only (spec T4e)
 #
@@ -61,7 +66,7 @@ activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
 app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
-read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm wedge wedge-off force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -406,6 +411,58 @@ case_kill-under-alarm() {
   step expectBack
 }
 
+# Whether a notification of the app with this id was ever posted since the case began: the event log
+# keeps it also when it stood for a second only.
+was_posted() { # was_posted <id>
+  timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+  local posted
+  posted=$(grep -F "notification_enqueue" "$dir/events.txt" | grep -F "$pkg,$1," | head -n 1)
+  [[ -n "$posted" ]]
+}
+
+case_wedge() {
+  open_app && step prepare || return 1
+  to_background
+  local pid
+  pid=$(app_pid)
+  evidence "before"
+  # Returns with the acknowledgement still to come (3 s later): a step that is under way when the
+  # process dies would count as crashed.
+  step wedge || return 1
+  wait_new_process "$pid" 90 "after the wedge" || return 1
+  sh dumpsys activity exit-info "$pkg" > "$dir/exit-info.txt" 2>&1
+  note "exit: $(grep -m 1 'reason=' "$dir/exit-info.txt")"
+  was_posted 10 || fail "F41: \"monitoring is restarting\" (10) was never posted"
+  step expectResumedAfterWedge || return 1
+  if has_notification 10; then fail "F41: \"monitoring is restarting\" (10) still stands after the restart"; fi
+}
+
+case_wedge-off() {
+  # Stored first and opened anew: the app must stand on its home screen, not in the assistant.
+  open_app && step storeOnly || return 1
+  sh am force-stop "$pkg"
+  open_app || return 1
+  local pid started
+  pid=$(app_pid)
+  step wedgeAtStart || return 1
+  sleep 5
+  [[ "$(app_pid)" == "$pid" ]] || { fail "the process ended in front of the user"; return 1; }
+  sh input keyevent KEYCODE_HOME > /dev/null
+  started=$SECONDS
+  while [[ "$(app_pid)" == "$pid" ]]; do
+    ((SECONDS - started < 20)) || { evidence "not-ended"; fail "the process did not end within 20 s after the app was left"; return 1; }
+    sleep 1
+  done
+  note "the process ended $((SECONDS - started)) s after Home"
+  has_notification 3 || fail "F22a: the notification of the failed start did not outlive the process"
+  sleep 15
+  ! service_runs || fail "F41: the service runs again though nothing was monitored"
+  if was_posted 10; then fail "F41: a restart was announced though nothing was monitored"; fi
+  evidence "ended"
+  open_app || return 1
+  step startAgain
+}
+
 case_force-stop() {
   open_app && step prepare || return 1
   to_background
@@ -578,7 +635,9 @@ run_case() { # in a subshell
   clean_app || return 1
   # So that the log of the case is whole. A reboot sets the size back.
   timeout 60 adb logcat -G 16M > /dev/null 2>&1
-  timeout 60 adb logcat -c > /dev/null 2>&1
+  # With the event log, which a plain -c leaves: a notification posted in an earlier case would count
+  # as posted in this one.
+  timeout 60 adb logcat -b all -c > /dev/null 2>&1
   "case_$case"
   local result=$?
   # A check that failed and went on (fail without return) fails the case as well.
