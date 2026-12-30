@@ -26,7 +26,8 @@ emulator must not switch a test off unseen. What the pipeline's emulator (API 36
 test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices.
 A shard whose tests take more than 1140 s (19 minutes, about 23 on the clock of its 30-minute job)
 fails as well (`junit-summary.py --budget`): rebalance `shard-args.sh` with the times of that run.
-`test_shard_args.py` (job "CI scripts") checks that every test class runs in exactly one shard and that `ci.yml` starts them all. The
+`test_shard_args.py` (job "CI scripts") checks that every test class runs in exactly one shard, that `ci.yml` and the nightly run start them all,
+and that a file holds one test class of its name. The
 check `End-to-end tests` passes only when all seven shards passed, or when they were skipped because
 the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
