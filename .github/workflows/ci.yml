@@ -122,7 +122,7 @@ jobs:
       - name: Check the check of dropped notification updates
         run: python3 -I e2e/test_shed_notifications.py
       - name: Check the shell scripts
-        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh
+        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/watch-sheds.sh
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
       - name: Check the release scripts
         run: |
@@ -300,6 +300,7 @@ jobs:
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
+            bash e2e/watch-sheds.sh shed-watch
             ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS"
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.
@@ -313,7 +314,7 @@ jobs:
       # Issue #370: Android dropped an update of one of the app's notifications.
       - name: Check that Android dropped no update of the app's notifications
         if: always()
-        run: python3 -I e2e/shed-notifications.py "End-to-end tests, shard ${{ matrix.shard }} of 6" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/shed-notifications.py "End-to-end tests, shard ${{ matrix.shard }} of 6" shed-watch
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true
@@ -327,6 +328,7 @@ jobs:
             app/build/outputs/androidTest-results/
             app/build/outputs/connected_android_test_additional_output/
             camera.log
+            shed-watch/
           if-no-files-found: warn
 
   # Review T2: every other emulator test runs the debug build. This job builds the release build of
@@ -438,6 +440,7 @@ jobs:
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
+            bash e2e/watch-sheds.sh shed-watch
             ./gradlew :app:connectedPlayReleaseAndroidTest --offline -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ReleaseSmokeTest -Pandroid.testInstrumentationRunnerArguments.releaseSmoke=true
       - name: List the failed tests
         if: always()
@@ -448,7 +451,7 @@ jobs:
       # Issue #370: Android dropped an update of one of the app's notifications.
       - name: Check that Android dropped no update of the app's notifications
         if: always()
-        run: python3 -I e2e/shed-notifications.py "Release build smoke" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/shed-notifications.py "Release build smoke" shed-watch
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true
@@ -461,6 +464,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             camera.log
+            shed-watch/
           if-no-files-found: warn
 
   # The required check. It passes when every shard passed, or when the shards were skipped because

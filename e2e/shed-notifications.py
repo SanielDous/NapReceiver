@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fails a test run in which Android dropped an update of one of the app's notifications.
 
-Usage: shed-notifications.py <title> <results directory>
+Usage: shed-notifications.py <title> <directory of watch-sheds.sh>
 
 Issue #370. NotificationManagerService drops an update of a notification that stands or is still
 queued while the app's package posts more than five notifications a second, and logs (Android 13
@@ -10,21 +10,23 @@ to 17, same wording, `checkDisqualifyingFeatures`, at most once in 5 s for the w
     E NotificationService: Package enqueue rate is 5.95. Shedding 0|<package>|<id>|<tag>|<uid>. package=<package>
 
 A dropped update can be a lost ring or a notification that keeps an old state for good, and the
-app cannot see it. Each test has its own logcat (logcat-*.txt below the results directory); their
-windows may overlap, so each line counts once.
+app cannot see it. The lines come from notification-service.txt, which watch-sheds.sh records from the
+system log of the device during the run; the logcat that Gradle keeps per test does not hold them.
+A log that was read twice counts each line once.
 
 Which ids do not fail the run is listed in shed-ids.txt next to this script, shared with the big
 run's verdict:
 - "ignore": never counted (9001: UpdateBurst in the tests holds the rate at the limit on purpose);
 - "report": reported with a warning, the run does not fail (1: the monitoring notification, until
   PR #310 paces it).
-Any other shed of the app fails the run, with an error annotation. So does a results directory
-without a single logcat: then nothing was checked.
+Any other shed of the app fails the run, with an error annotation. So does a run without a recorded
+system log ("beginning of system" is missing): then nothing was checked.
 
 Android logs at most one shed in 5 s for the whole phone (MIN_PACKAGE_OVERRATE_LOG_INTERVAL), so
 any logged shed, an ignored or reported one included, hides every other shed in the 5 s after it.
-Prints the number of logcats read and what it found and, in GitHub Actions, adds it to the job
-summary. The files are read as data only.
+Prints what it found, the ignored sheds as well (the shard with UpdateBurst must show one, the proof
+that the recording works), and, in GitHub Actions, adds it to the job summary. The files are read as
+data only.
 """
 import os
 import re
@@ -55,14 +57,19 @@ def load_ids(path=IDS):
 IGNORED, REPORT_ONLY = load_ids()
 
 
-def logcats(directory):
-    return sorted(Path(directory).rglob("logcat-*.txt"))
+def logs(directory):
+    return sorted(Path(directory).rglob("notification-service.txt"))
+
+
+def recorded(directory):
+    """Whether the system log of the device was read at all."""
+    return any("beginning of system" in log.read_text(encoding="utf-8", errors="replace") for log in logs(directory))
 
 
 def sheds(directory):
     """The distinct shed lines of the app's package, with the id each one names."""
     found = {}
-    for log in logcats(directory):
+    for log in logs(directory):
         with open(log, encoding="utf-8", errors="replace") as text:
             for line in text:
                 match = LINE.search(line)
@@ -78,7 +85,8 @@ def sheds(directory):
 def classify(found):
     failing = [entry for entry in found if entry[1] not in IGNORED | REPORT_ONLY]
     reported = [entry for entry in found if entry[1] in REPORT_ONLY]
-    return failing, reported
+    ignored = [entry for entry in found if entry[1] in IGNORED]
+    return failing, reported, ignored
 
 
 def main(arguments):
@@ -86,19 +94,19 @@ def main(arguments):
         print(__doc__, file=sys.stderr)
         return 2
     title, directory = arguments
-    files = len(logcats(directory))
-    if files == 0:
-        line = f"{title}: no logcat-*.txt below {directory}, so nothing was checked for dropped notification updates."
+    if not recorded(directory):
+        line = f"{title}: no recorded system log below {directory}, so nothing was checked for dropped notification updates."
         print(line)
-        print(f"::error title=No logcat to check::{line}")
+        print(f"::error title=No system log to check::{line} See e2e/watch-sheds.sh.")
         return 1
-    failing, reported = classify(sheds(directory))
+    failing, reported, ignored = classify(sheds(directory))
     line = (
         f"{title}: {len(failing)} dropped updates of the app's notifications"
-        f" ({len(reported)} more reported only, ids {sorted(REPORT_ONLY)}), in {files} logcats."
+        f" ({len(reported)} more reported only, ids {sorted(REPORT_ONLY)};"
+        f" {len(ignored)} ignored, ids {sorted(IGNORED)})."
     )
     print(line)
-    for text, number, name in failing + reported:
+    for text, number, name in failing + reported + ignored:
         print(f"  id {number} in {name}: {text}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
