@@ -181,11 +181,16 @@ def faults(root):
     """The faults of the counter-proof: name -> (targets, expected catchers). The expected text after
     " | " is verdict.py's business; its words are no test names."""
     result = {}
+    switches = (root / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
     for line in (root / "e2e/big-run/faults.txt").read_text(encoding="utf-8").splitlines():
         line = "" if line.lstrip().startswith("#") else line.strip()
         if not line:
             continue
         name, targets, *expected = line.partition(" | ")[0].split()
+        if not re.fullmatch(r"[a-z-]+", name):  # what app/build.gradle.kts and check-no-faults.sh accept
+            raise SystemExit(f"faults.txt: a fault name has only small letters and hyphens, not {name!r}")
+        if f'"counterproof:{name}"' not in switches:
+            raise SystemExit(f"faults.txt: no switch in Faults.kt reads the fault {name!r}")
         result[name] = (targets.split(","), expected)
     return result
 
@@ -401,6 +406,9 @@ def main(argv=None):
     print(f"blocks={' '.join(chosen)}")
     print("matrix=" + json.dumps({"include": jobs}, separators=(",", ":")))
     print(f"audible={'true' if 'audible' in called else 'false'}")
+    # The fault the job "Compile" builds with: one the run picked, else the newest.
+    picked = [item["fault"] for item in jobs if item["fault"]] or list(faults(HERE.parent.parent))
+    print(f"fault={picked[-1]}")
     print(f"summary=Blocks: {', '.join(chosen)}; {len(jobs)} jobs; each test {arguments.repeats} times "
           "(the soak and the counter-proof once).")
     _, left_out = release_classes(HERE.parent.parent)

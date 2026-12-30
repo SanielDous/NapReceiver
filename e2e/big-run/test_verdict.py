@@ -457,8 +457,19 @@ with tempfile.TemporaryDirectory() as folder:
     (Path(folder) / "e2e/big-run").mkdir(parents=True)
     (Path(folder) / "e2e/big-run/faults.txt").write_text(
         "# x\nnot-sticky  lifecycle  Lifecycle.kill | did not start the service again\n", encoding="utf-8")
+    switches = Path(folder) / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt"
+    switches.parent.mkdir(parents=True)
+    switches.write_text('fault == "counterproof:not-sticky"', encoding="utf-8")
     check("plan.py reads no words of the expected text as tests",
           plan.faults(Path(folder)) == {"not-sticky": (["lifecycle"], ["Lifecycle.kill"])})
+    for bad, why in (("media3-off", "only small letters"), ("no-such-switch", "no switch in Faults.kt")):
+        (Path(folder) / "e2e/big-run/faults.txt").write_text(f"{bad} suite A.a\n", encoding="utf-8")
+        try:
+            plan.faults(Path(folder))
+            refused = ""
+        except SystemExit as stop:
+            refused = str(stop)
+        check(f"plan.py refuses the fault {bad}", why in refused)
 check("the release Faults.kt names no fault", "counterproof:" not in release)
 
 # The plan: every block plans, a block is found by number, and the shard of "all others" leaves the

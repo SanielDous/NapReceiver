@@ -83,6 +83,14 @@ debuggable, so every `…ForTests` switch of the app (also `…ForTestsMs`) is o
 for `createComposeRule` or a test that launches one. `plan.py` finds the others in the sources (`NEEDS_DEBUG`) and names them in the
 summary of "Plan".
 
+### The job "Compile"
+
+Between "Plan" and the matrix one job without an emulator builds the debug app with one fault of the
+counter-proof and its test APK, and compiles the release build. Nothing else starts before it is
+green, so new Kotlin that does not compile costs one runner and not one per job. One fault is enough:
+it is only a value of `BuildConfig`, and every build compiles all switches. "Plan" refuses a fault
+whose name the build would not accept or that no switch in `Faults.kt` reads.
+
 ### Adding a block
 
 1. Write the test class in `app/src/androidTestBigRun/kotlin`. That folder is built only with

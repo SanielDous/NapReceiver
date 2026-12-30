@@ -127,6 +127,7 @@ jobs:
       audible: ${{ steps.plan.outputs.audible }}
       repeats: ${{ steps.plan.outputs.repeats }}
       parallel: ${{ steps.plan.outputs.parallel }}
+      fault: ${{ steps.plan.outputs.fault }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,9 +169,46 @@ jobs:
             echo "Not run against the release build (they need the switches of debug builds): $(sed -n 's/^release_left_out=//p' "$RUNNER_TEMP/plan.txt")"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # One cheap job without an emulator before the matrix takes its runners: what does not compile
+  # stops the run here, not in every job. A fault is only a value of BuildConfig, so one build with
+  # a fault compiles every switch; that each fault has its switch is checked by the plan. The
+  # release build has its own Faults.kt, so it is compiled too.
+  compile:
+    name: Compile
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FAULT: ${{ needs.plan.outputs.fault }}
+      NAPRECEIVER_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Build the app with a fault, its tests, and compile the release build
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest :app:compilePlayReleaseKotlin \
+                -PbigRun=true "-PcounterProof=$FAULT" --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+              exit 0
+            fi
+            if ! grep -q 'status code 429' "$RUNNER_TEMP/gradle.log" || [[ $attempt == 3 ]]; then exit 1; fi
+            echo "::warning::Maven Central answered 429 Too Many Requests; trying again in $((attempt * 60)) s."
+            sleep $((attempt * 60))
+          done
+      - name: Check that the build carries its fault
+        run: bash e2e/big-run/check-no-faults.sh fault "$FAULT"
+
   run:
     name: ${{ matrix.name }}
-    needs: plan
+    needs: [plan, compile]
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
@@ -385,7 +423,7 @@ jobs:
   # Block 7, audible sound: a workflow of its own, called like a job.
   audible:
     name: 7 Audible sound, API 37.2
-    needs: plan
+    needs: [plan, compile]
     if: needs.plan.outputs.audible == 'true'
     uses: ./.github/workflows/audible-sound.yml
     with:
@@ -395,7 +433,7 @@ jobs:
 
   report:
     name: Report
-    needs: [plan, run, audible]
+    needs: [plan, compile, run, audible]
     # Also when a job hit its time limit (GitHub marks it cancelled) or the plan failed: only a run
     # cancelled as a whole has no report (review of #275, S2, S3).
     if: ${{ !cancelled() }}
@@ -454,6 +492,7 @@ jobs:
           COUNT: ${{ needs.plan.outputs.count }}
           AUDIBLE: ${{ needs.plan.outputs.audible }}
           PLAN: ${{ needs.plan.result }}
+          COMPILE: ${{ needs.compile.result }}
           AUDIBLE_RESULT: ${{ needs.audible.result }}
           SHARDS: ${{ inputs.shards }}
           TESTS: ${{ inputs.tests }}
@@ -461,6 +500,12 @@ jobs:
           mkdir -p verdicts
           if [[ "$PLAN" != success ]]; then
             printf '## Big run: red\n\nThe job "Plan" ended %s: no test ran. Run: %s\n' "$PLAN" "$RUN_URL" > report.md
+            echo "result=failure" >> "$GITHUB_OUTPUT"
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$COMPILE" != success ]]; then
+            printf '## Big run: red\n\nThe job "Compile" ended %s: no test ran. Run: %s\n' "$COMPILE" "$RUN_URL" > report.md
             echo "result=failure" >> "$GITHUB_OUTPUT"
             cat report.md >> "$GITHUB_STEP_SUMMARY"
             exit 0
