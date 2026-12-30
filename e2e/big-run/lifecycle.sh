@@ -16,6 +16,10 @@
 #                        group's summary of the first and takes the summary over; it posts the notice
 #                        anew, but not the summary (issue #370, PR #366). The first run finds
 #                        neither and must post the summary before the notice
+#   kill-under-alarm     the camera is away and the alarm sounds unacknowledged, screen off; killed:
+#                        the alarm sounds again by itself at once, posted by the new process, with
+#                        its notification and its screen; "acknowledge" ends it, and the camera that
+#                        comes back connects (F41, issue #370, PR #392)
 #   force-stop           `am force-stop`: nothing restarts; opening the app shows the hint (F42)
 #   force-stop-reminder  the same with the reminder of 14.3 On: opening the app after a forced stop
 #                        shows no reminder of a restart (Android 15+ sends BOOT_COMPLETED to an app
@@ -57,7 +61,7 @@ activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
 app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
-read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -182,6 +186,22 @@ grant() {
   fi
 }
 
+# The test camera of e2e/start-camera.sh; started again it keeps its container and its log.
+camera=napreceiver-camera
+camera_away() { docker stop -t 2 "$camera" > /dev/null && note "the camera is away"; }
+camera_back() {
+  [[ "$(docker inspect -f '{{.State.Running}}' "$camera")" == true ]] && return 0
+  local since deadline
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  docker start "$camera" > /dev/null || { fail "the test camera did not start again"; return 1; }
+  deadline=$((SECONDS + 30))
+  until [[ "$(docker logs --since "$since" "$camera" 2>&1)" == *"is publishing to path 'cam'"* ]]; do
+    ((SECONDS < deadline)) || { fail "the test camera did not publish again within 30 s"; return 1; }
+    sleep 1
+  done
+  note "the camera is back"
+}
+
 restore_device() {
   sh cmd deviceidle unforce > /dev/null 2>&1
   sh dumpsys battery reset > /dev/null 2>&1
@@ -303,6 +323,65 @@ case_takeover() {
   note "the process $second posted the notice (7) $notices time(s), the summary (20) $summaries time(s)"
   ((notices > 0)) || fail "the process $second posted no notice (7)"
   ((summaries == 0)) || fail "issue #370: the new process posted the summary again ($summaries time(s)) instead of taking over the one that stands"
+}
+
+# Work for Android's notification service from outside the app, whose process dies here: with it the
+# cancel of the old alarm notification takes longer. The shell posts, so the app's own rate stays.
+notification_load() {
+  sh 'i=0; while [ $i -lt 150 ]; do cmd notification post -t load bigrun "$i"; i=$((i+1)); done' > /dev/null 2>&1
+}
+
+screen_on() { local power; power=$(sh dumpsys power); grep -q 'mWakefulness=Awake' <<< "$power"; }
+
+alarm_screen_in_front() {
+  local activities
+  activities=$(sh dumpsys activity activities)
+  screen_on && grep -qE 'ResumedActivity.*AlarmActivity' <<< "$activities"
+}
+
+case_kill-under-alarm() {
+  # Android 14+ allows the alarm screen only to apps that may use full-screen notifications (F24).
+  sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
+  open_app && step prepare -e grace 10 -e detection 3 || return 1
+  to_background
+  camera_away || { fail "the test camera did not stop"; return 1; }
+  step expectAlarm || return 1
+  # The alarm switched the screen on. Off again, so that only a new alarm can open the screen.
+  sh input keyevent KEYCODE_SLEEP > /dev/null
+  sleep 7
+  local pid new deadline
+  pid=$(app_pid)
+  evidence "before"
+  has_notification 2 || { fail "the notification of the alarm (2) does not stand before the kill"; return 1; }
+  screen_on && { fail "the screen is on before the kill; it would prove nothing afterwards"; return 1; }
+  notification_load &
+  local load=$!
+  sleep 1
+  local killed_at
+  killed_at=$(sh date +%s%3N)
+  sh run-as "$pkg" kill -9 "$pid"
+  note "killed pid $pid with SIGKILL under the alarm at $killed_at"
+  wait_new_process "$pid" 90 "after the kill" || { wait "$load"; return 1; }
+  new=$(app_pid)
+  step expectAlarmAgain -e killedAt "$killed_at"
+  deadline=$((SECONDS + 5))
+  until alarm_screen_in_front; do
+    ((SECONDS < deadline)) || { evidence "no-screen"; screen "no-screen"; fail "the alarm screen is not in front after the restart"; break; }
+    sleep 1
+  done
+  wait "$load"
+  sh am force-stop com.android.shell > /dev/null 2>&1
+  evidence "after"
+  screen "after"
+  local posts
+  posts=$(posts_of "$new" 2)
+  note "the process $new posted the alarm notification (2) $posts time(s)"
+  ((posts > 0)) || fail "the process $new posted no alarm notification (2)"
+  [[ "$(app_pid)" == "$new" ]] || fail "the process $new ended meanwhile"
+  step acknowledge
+  # Only now: a camera that is back earlier would silence the alarm (F25) and the case prove nothing.
+  camera_back || return 1
+  step expectBack
 }
 
 case_force-stop() {
@@ -472,7 +551,7 @@ run_case() { # in a subshell
   dir=$2
   step_count=1
   mkdir -p "$dir"
-  trap 'restore_device' EXIT
+  trap 'camera_back; restore_device' EXIT
   restore_device
   clean_app || return 1
   # So that the log of the case is whole. A reboot sets the size back.

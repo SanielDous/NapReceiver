@@ -17,4 +17,6 @@ internal object Faults {
     const val quietByUpdate: Boolean = false
     const val noHeldSound: Boolean = false
     const val media3StuckDetector: Boolean = false
+    const val alarmNoticeLost: Boolean = false
+    const val alarmGuardOff: Boolean = false
 }

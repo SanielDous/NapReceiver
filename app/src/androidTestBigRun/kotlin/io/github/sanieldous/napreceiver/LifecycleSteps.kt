@@ -1,9 +1,11 @@
 package io.github.sanieldous.napreceiver
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -31,6 +33,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Block 3 of the big run, the real lifecycle (e2e/big-run/lifecycle.sh): steps the host calls one by
@@ -55,7 +61,8 @@ import java.io.File
  * note (see [keepCrashHandler]).
  *
  * Arguments (`-e`): `case` names the case in the evidence; `reminder` (on/off) for `prepare`;
- * `after` (kill, crash, update) for `expectResumed`; `strict` (true/false) for `expectContinued`.
+ * `after` (kill, crash, update) for `expectResumed`; `strict` (true/false) for `expectContinued`;
+ * `grace` and `detection` (seconds) for `prepare`.
  */
 @RunWith(AndroidJUnit4::class)
 class LifecycleSteps {
@@ -77,7 +84,8 @@ class LifecycleSteps {
         SetupMarker(context).finished = true
         SettingsStore(context).save(
             AppSettings(
-                gracePeriodSeconds = GRACE_S,
+                gracePeriodSeconds = arguments.getString("grace")?.toInt() ?: GRACE_S,
+                detectionTimeSeconds = arguments.getString("detection")?.toInt() ?: AppSettings().detectionTimeSeconds,
                 startAfterBoot = arguments.getString("reminder") == "on",
                 // F8a: leaving the app must not keep it on screen in a small window.
                 pictureInPicture = false,
@@ -225,6 +233,111 @@ class LifecycleSteps {
         assertFalse("no alarm", MonitorMode.alarmSounding)
     }
 
+    /** The outage of the camera that went away is an alarm: it sounds, and its notification stands. */
+    @Test
+    fun expectAlarm() = step("expectAlarm") {
+        waitUntil("the alarm sounds", ALARM_MS) { MonitorMode.alarmSounding && Phone.alarmAudibleProblem().isEmpty() }
+        waitUntil("the notification of the alarm stands", ALARM_STANDS_BY_MS) { alarmNotice() != null }
+        assertAlarmNotice()
+        assertEquals("the outage goes on", WatchdogState.ALARM, MonitorMode.state)
+    }
+
+    /**
+     * F41, issue #370: in the process Android started after the old one died under that alarm, at
+     * `killedAt` (epoch milliseconds of the phone). Nobody opened the app or tapped anything. The
+     * outage keeps its clock, so the alarm is due at once and is heard again by itself; from
+     * [ALARM_STANDS_BY_MS] after its start its notification, posted anew, and its screen stand at
+     * every look. The step attaches seconds after the restart and reads the start in the app's log.
+     */
+    @Test
+    fun expectAlarmAgain() = step("expectAlarmAgain") {
+        val killedAt = checkNotNull(arguments.getString("killedAt")) { "killedAt is missing" }.toLong()
+        waitUntil("the alarm is heard again", killedAt + ALARM_AGAIN_MS - System.currentTimeMillis()) {
+            MonitorMode.alarmSounding && Phone.alarmAudibleProblem().isEmpty()
+        }
+        report("the alarm was heard at the latest ${System.currentTimeMillis() - killedAt} ms after the kill")
+        val starts = alarmStarts()
+        assertEquals("one alarm began in this process: $starts", 1, starts.size)
+        val began = LocalTime.parse(starts.single().substringBefore(' '))
+        val killed = Instant.ofEpochMilli(killedAt).atZone(ZoneId.systemDefault()).toLocalTime()
+        val afterKill = Math.floorMod(Duration.between(killed, began).toMillis(), DAY_MS)
+        report("the alarm began $afterKill ms after the kill, ${killedAt + afterKill - processStartedAt()} ms after the start of the process")
+        assertTrue("the alarm began within $ALARM_AGAIN_MS ms of the kill: $afterKill ms", afterKill <= ALARM_AGAIN_MS)
+
+        val judgedFrom = killedAt + afterKill + ALARM_STANDS_BY_MS
+        val until = maxOf(judgedFrom, System.currentTimeMillis()) + ALARM_WATCH_MS
+        var looks = 0
+        while (System.currentTimeMillis() < until) {
+            assertTrue("the alarm goes on sounding", MonitorMode.alarmSounding)
+            val now = System.currentTimeMillis()
+            val shown = notifications.activeNotifications.firstOrNull { it.id == ALARM_ID }
+            if (now >= judgedFrom) {
+                looks++
+                val since = "${now - killedAt - afterKill} ms after it began"
+                if (shown == null) throw AssertionError("issue #370: the alarm sounds without its notification, $since")
+                assertTrue("the notification is a new one, $since", shown.postTime > killedAt)
+                assertTrue("the alarm screen is in front, the phone is on, $since", Phone.interactive() && alarmScreenOnTop())
+            }
+            SystemClock.sleep(LOOK_MS)
+        }
+        report("$looks looks, the notification and the screen of the alarm at each")
+        assertAlarmNotice()
+        assertEquals("the alarm is audible", "", Phone.alarmAudibleProblem())
+        assertEquals("the outage goes on", WatchdogState.ALARM, MonitorMode.state)
+        assertFalse("F41: it is the alarm of the outage, not of the interruption", MonitorMode.alarmOfInterruption)
+        assertEquals("still one alarm: ${alarmStarts()}", 1, alarmStarts().size)
+        val log = DiagnosticLog.text()
+        log.lines().filter { "resuming monitoring" in it || "alarm, cause" in it || "posted again" in it }.forEach { report("log: $it") }
+        assertTrue("the service was started by Android", "started again by Android after the process ended" in log)
+    }
+
+    private fun alarmStarts(): List<String> = DiagnosticLog.text().lines().filter { "Watchdog: alarm, cause" in it }
+
+    private fun processStartedAt(): Long =
+        System.currentTimeMillis() - SystemClock.elapsedRealtime() + Process.getStartElapsedRealtime()
+
+    /** The alarm screen is the top activity of a task of the app; the host asks Android whether it is resumed. */
+    private fun alarmScreenOnTop(): Boolean = context.getSystemService(ActivityManager::class.java).appTasks
+        .any { runCatching { it.taskInfo.topActivity?.className }.getOrNull() == AlarmActivity::class.java.name }
+
+    private fun assertAlarmNotice() {
+        val notice = checkNotNull(alarmNotice()) { "issue #370: the alarm sounds without its notification" }
+        report("alarm notification: \"${notice.extras.getString(Notification.EXTRA_TITLE)}\" / \"${notice.extras.getCharSequence(Notification.EXTRA_TEXT)}\"")
+        assertNotNull("the notification has the alarm screen", notice.fullScreenIntent)
+        assertEquals(
+            "the notification has \"acknowledge\"",
+            listOf(context.getString(R.string.action_acknowledge)),
+            notice.actions.orEmpty().map { it.title.toString() },
+        )
+    }
+
+    /** "Acknowledge" after the restart: the sound and the notification go, and the notification stays away. */
+    @Test
+    fun acknowledge() = step("acknowledge") {
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is silent", 10_000) { !MonitorMode.alarmSounding && Phone.alarmPlayers().none { Phone.started(it) } }
+        waitUntil("the notification of the alarm is gone", ALARM_GONE_MS) { alarmNotice() == null }
+        val until = SystemClock.elapsedRealtime() + ALARM_STAYS_AWAY_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            assertFalse("the alarm stays acknowledged", MonitorMode.alarmSounding)
+            assertTrue("the notification of the alarm stays away", alarmNotice() == null)
+            SystemClock.sleep(LOOK_MS)
+        }
+        assertEquals("monitoring still runs, the outage goes on", WatchdogState.ALARM, MonitorMode.state)
+        assertTrue("the notification of monitoring stands", notifications.activeNotifications.any { it.id == MONITOR_ID })
+    }
+
+    /** The camera is back: monitoring is connected again, and no alarm is left. */
+    @Test
+    fun expectBack() = step("expectBack") {
+        waitUntil("monitoring is connected again", RESUME_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("the notification of the alarm is gone", NOTICE_MS) { alarmNotice() == null }
+        assertFalse("no alarm", MonitorMode.alarmSounding)
+        storedCamera()
+    }
+
+    private fun alarmNotice(): Notification? = notifications.activeNotifications.firstOrNull { it.id == ALARM_ID }?.notification
+
     /** Ends what a case left: monitoring, an alarm, the stores, the notifications. */
     @Test
     fun cleanup() = step("cleanup") {
@@ -334,6 +447,25 @@ class LifecycleSteps {
         /** Android restarts a sticky service after about a second; the first connection takes seconds. */
         const val RESUME_MS = 90_000L
         const val NOTICE_MS = 20_000L
+
+        /** The notification of the alarm (MonitorService, NOTIFICATION_ALARM). */
+        const val ALARM_ID = 2
+
+        /** The notification of the running service (MonitorService). */
+        const val MONITOR_ID = 1
+
+        const val ALARM_MS = 90_000L
+
+        /** From the kill to the alarm: Android restarts the service after a second or more. To be tightened with the measured times. */
+        const val ALARM_AGAIN_MS = 30_000L
+
+        /** The app posts the notification at most 2 s after the sound and looks once more 1 s later. */
+        const val ALARM_STANDS_BY_MS = 4_000L
+        const val ALARM_WATCH_MS = 6_000L
+        const val ALARM_GONE_MS = 2_000L
+        const val ALARM_STAYS_AWAY_MS = 4_000L
+        const val LOOK_MS = 100L
+        const val DAY_MS = 86_400_000L
         const val SETTLE_MS = 2_000L
         const val POLL_MS = 200L
         const val HANDLER_WAIT_MS = 60_000L

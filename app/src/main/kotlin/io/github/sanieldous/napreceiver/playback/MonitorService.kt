@@ -4870,6 +4870,11 @@ class MonitorService : MediaSessionService() {
      */
     private fun postAlarm(post: () -> Unit) {
         forgetAlarmPost()
+        if (Faults.alarmNoticeLost && oldAlarmCancelled) {
+            // A change of the text does not post it either.
+            alarmPostWaits = true
+            return
+        }
         val wait = oldAlarmCancelled && alarmListed()
         oldAlarmCancelled = false
         if (!wait) {
@@ -4901,6 +4906,7 @@ class MonitorService : MediaSessionService() {
     }
 
     private fun lookAfterAlarm(oncePerhapsTooEarly: Boolean = false, afterMs: Long = ALARM_STANDS_MS) {
+        if (Faults.alarmGuardOff) return
         val look = Runnable {
             alarmPost = null
             val shown = alarmNotificationShown ?: return@Runnable

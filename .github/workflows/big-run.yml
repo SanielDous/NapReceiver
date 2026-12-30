@@ -286,7 +286,7 @@ jobs:
             sleep $((attempt * 60))
           done
       - name: Build the last release for the update case
-        if: matrix.kind == 'lifecycle'
+        if: matrix.kind == 'lifecycle' && matrix.cases == ''
         # Block 3, case update-from-release: the debug build of the newest release tag, from its own
         # worktree, with the version of that release (e2e/big-run/lifecycle.sh installs it first).
         run: |
@@ -374,6 +374,9 @@ jobs:
         if: matrix.kind == 'lifecycle'
         timeout-minutes: ${{ matrix.test_timeout }}
         continue-on-error: ${{ matrix.fault != '' }}
+        env:
+          # Empty: every case.
+          LIFECYCLE_CASES: ${{ matrix.cases }}
         run: bash e2e/big-run/lifecycle.sh "$RUNS" "$BIG_RUN_OUT"
       - name: Stop the capture
         if: always()

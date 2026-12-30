@@ -60,6 +60,10 @@ class Block:
     # A block that is not sharded but too long for one job: one job per part, each with the
     # block's arguments and its own (label, [arguments]).
     parts: list = field(default_factory=list)
+    # Kind lifecycle: the cases that run on these other Android versions as well (lifecycle.sh,
+    # LIFECYCLE_CASES); the versions of `apis` run every case.
+    other_apis: list = field(default_factory=list)
+    other_cases: str = ""
     # The shard whose job also runs the ear's probe of the real delay to the speaker, first and
     # last (EAR_CLASSES; e2e/README.md, "Images that report their play position late"); 0 for none.
     ear_shard: int = 0
@@ -85,7 +89,8 @@ BLOCKS = [
         arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],
         repeats=False, timeout=200,
     ),
-    Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90),
+    # kill-under-alarm also on the versions that handle the alarm's notification differently (PR #392).
+    Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90, other_apis=["33", "35"], other_cases="kill-under-alarm"),
     # Block 4: every network fault on the camera's leg (scenario 11, #298); the pull requests run a
     # sample of three cases. WifiWithoutInternetE2eTest (app/src/androidTestBigRun, #353): the camera
     # over a Wi-Fi without internet beside mobile data, about 130 s and two Wi-Fi toggles, too long
@@ -221,6 +226,7 @@ def job(block, api, shard, arguments, runs, fault="", label="", ear=False):
         "timeout": block.timeout,
         "scope": f"{block.name if not fault else 'counter-proof'}@{api}",
         "ear": "true" if ear else "",
+        "cases": "",
     }
 
 
@@ -342,7 +348,9 @@ def plan(arguments, root=HERE.parent.parent):
         apis = apis_override or block.apis
         runs = arguments.repeats if block.repeats else 1
         if block.kind == "lifecycle":
-            jobs += [job(block, api, "", [], runs) for api in apis]
+            for api in apis_override or block.apis + block.other_apis:
+                some = "" if api in block.apis else block.other_cases
+                jobs.append(dict(job(block, api, "", [], runs, label=some), cases=some))
         else:
             extra = []
             if name == "soak":

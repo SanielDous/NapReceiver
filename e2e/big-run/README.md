@@ -117,6 +117,7 @@ case is a test case `Lifecycle.<case>` in `<out>/rep-<k>/results/TEST-lifecycle.
 | `kill` | `kill -9` of the process while monitoring, as the low-memory killer does | Android starts the sticky service again; monitoring of the same stored camera with the stored settings is connected again; "Monitoring runs again" names the gap, no error, no update; no alarm (F41) |
 | `crash` | `am crash` | the same, and the notice says "after an error", the log has the last crash (F41, F43) |
 | `takeover` | `kill -9`, resumed, and `kill -9` again while "Monitoring runs again" (7) and the summary of its group (20) stand | the first new process, which finds neither, posts 20 before 7; the second new process posts the notice anew and takes the summary over: no post of 20 with its pid in the event log; both stand once at the end (issue #370) |
+| `kill-under-alarm` | the test camera is stopped until the alarm sounds, the screen is switched off, then `kill -9` under the unacknowledged alarm | the outage keeps its clock: one alarm is heard again by itself within 30 s of the kill (the time is recorded); from 4 s after its start its notification, posted anew by the new process, and its screen stand at every look (100 ms) of at least 6 s; "acknowledge" ends the sound, the notification stays away for 4 s and monitoring goes on; only then the camera is started again, and it connects (F41, issue #370) |
 | `force-stop` | `am force-stop`, 20 s, then the app is opened | nothing starts again; the home screen shows the hint of F42; the marker stays |
 | `force-stop-reminder` | the same with the reminder of 14.3 On | no reminder of a restart is posted, not even for the moment until the app cancels it (the event log of the notification service, `notification_enqueue`): since Android 15 an app that leaves the stopped state gets `BOOT_COMPLETED`, though the phone did not restart; `reboot` checks that the event log shows a reminder that was posted |
 | `reboot` | `adb reboot` with the reminder of 14.3 On | the reminder appears; monitoring does not start (section 7); opening the app takes it away and shows no hint of F42 |
@@ -347,6 +348,8 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `quiet-by-update` | the acknowledgement posts the quiet notice over the ringing one instead of cancelling that first; Android drops the update in a burst (issue #370) |
 | `no-held-sound` | sound the player holds without playing it, and a playback thread that stands still, are not told to the watchdog: with a format that may be silent the app stays "connected" (F19a, issue #312) |
 | `media3-stuck-detector` | Media3's own judgement of a stuck player stays on: a quiet camera becomes an outage (F19a, issue #312) |
+| `alarm-notice-lost` | after a restart under an alarm the alarm sounds, but its notification is never posted, and the look 1 s later that would repair it is off as well (PR #392) |
+| `alarm-guard-off` | only that look is off: a notification of the alarm that Android dropped does not come back (PR #392) |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so
