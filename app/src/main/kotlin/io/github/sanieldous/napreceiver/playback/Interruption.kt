@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
@@ -32,12 +34,29 @@ object Interruption {
     /** "Ended unexpectedly": nothing is monitored. Rings like an alarm clock; see [NotificationChannels.ENDED]. */
     private const val CHANNEL_ENDED = NotificationChannels.ENDED
     private const val LOG_TAG = "Interruption"
-    private const val SILENT_GROUP = "interruption_silent"
 
     /** 0 to 4 are taken by the service and the notice after a restart of the phone. */
     private const val REQUEST_TAP = 5
     private const val REQUEST_OPEN = 6
     private const val REQUEST_FULL_SCREEN = 7
+
+    /** [keepQuietly]: how soon it looks whether a cancelled notice is gone. */
+    private const val GONE_MS = 50L
+
+    /** [keepQuietly]: when it looks at what stands after its post. */
+    private const val STANDS_MS = 250L
+
+    /**
+     * [keepQuietly] ends after this many looks, about 1 s if Android lists the old notice all that
+     * time. The last one cancels it once more and posts the quiet one without waiting any longer.
+     */
+    private const val MAX_LOOKS = 20
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The next look of [keepQuietly], while one is due; the notice may be missing for that moment. */
+    @Volatile
+    private var quietLook: Runnable? = null
 
     /** Why monitoring could not be resumed. */
     enum class Ended {
@@ -94,6 +113,37 @@ object Interruption {
         afterUpdate: Boolean = false,
         endedBeforeUpdate: Boolean = false,
     ) {
+        forgetQuietLook()
+        NotificationGroups.post(context, NOTIFICATION_ID, endedNotification(context, ended, afterError, ringing, afterUpdate, endedBeforeUpdate))
+        DiagnosticLog.add(LOG_TAG, "notice: monitoring ended ($ended), ringing=$ringing")
+    }
+
+    /**
+     * F41: the alarm that said monitoring ended is acknowledged. The notice stays, or comes back if
+     * it was swiped away, and never rings on; see [keepQuietly]. Only a test passes [looksLeft], to
+     * reach the last look at once.
+     */
+    fun endedAcknowledged(
+        context: Context,
+        ended: Ended,
+        afterError: Boolean,
+        afterUpdate: Boolean,
+        endedBeforeUpdate: Boolean,
+        looksLeft: Int = MAX_LOOKS,
+    ) = keepQuietly(
+        context,
+        endedNotification(context, ended, afterError, ringing = false, afterUpdate, endedBeforeUpdate),
+        looksLeft = looksLeft,
+    )
+
+    private fun endedNotification(
+        context: Context,
+        ended: Ended,
+        afterError: Boolean,
+        ringing: Boolean,
+        afterUpdate: Boolean,
+        endedBeforeUpdate: Boolean,
+    ): Notification {
         val reason = reason(afterError, afterUpdate, endedBeforeUpdate)
         val text = context.getString(
             if (ended == Ended.REPEATED) R.string.notice_ended_repeated else R.string.notice_ended_text,
@@ -132,8 +182,58 @@ object Interruption {
         val notification = builder.build()
         // Rings again and again until the user takes notice, like the alarm itself.
         if (ringing) notification.flags = notification.flags or Notification.FLAG_INSISTENT
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
-        DiagnosticLog.add(LOG_TAG, "notice: monitoring ended ($ended), ringing=$ringing")
+        return notification
+    }
+
+    /**
+     * Leaves [quiet] standing, the notice that monitoring ended without its ring, whatever Android
+     * drops. A quiet post over a ringing notice is an update, and Android drops updates without a
+     * word while the app posts more than about five a second (issue #370): the notice would ring on
+     * after the acknowledgement until somebody saw it. So:
+     * - the quiet notice stands already: nothing is posted;
+     * - anything else stands under this number: it is cancelled, which Android never drops and which
+     *   ends its sound at once. Only when Android no longer lists it the quiet one is posted, a new
+     *   notification then, which Android never drops either;
+     * - none stands (swiped away): the quiet one is posted;
+     * - after a post one more look: a ring still on its way when this began is cancelled as well.
+     *   If nothing stands then, the user took it away, and it does not come back.
+     *
+     * For about [GONE_MS] no notice stands; should the process die just then, the hint of the home
+     * screen (F42) is what is left. Every caller and every look is on the main thread, where the
+     * notice is posted and cancelled too, so nothing taken away meanwhile comes back.
+     */
+    private fun keepQuietly(context: Context, quiet: Notification, posted: Boolean = false, looksLeft: Int = MAX_LOOKS) {
+        forgetQuietLook()
+        val app = context.applicationContext
+        val listed = runCatching {
+            app.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == NOTIFICATION_ID }
+        }.getOrNull()?.notification
+        val postNow = listed == null
+        when {
+            listed == null && posted -> return
+            listed == null -> {
+                NotificationGroups.post(app, NOTIFICATION_ID, quiet)
+                DiagnosticLog.add(LOG_TAG, "notice: posted without its ring")
+            }
+            listed.channelId == CHANNEL_ENDED && listed.flags and Notification.FLAG_INSISTENT == 0 -> return
+            // Not through NotificationGroups: the notice comes back in a moment, and the summary
+            // of the notices stays for it.
+            else -> {
+                NotificationChannels.cancel(app, NOTIFICATION_ID)
+                // The last look: Android handles the cancel and then this post, in that order. It may
+                // count the post as an update and drop it, but nothing rings either way.
+                if (looksLeft == 0) NotificationGroups.post(app, NOTIFICATION_ID, quiet)
+            }
+        }
+        if (looksLeft == 0) return
+        val look = Runnable { keepQuietly(app, quiet, posted = postNow, looksLeft = looksLeft - 1) }
+        quietLook = look
+        main.postDelayed(look, if (postNow) STANDS_MS else GONE_MS)
+    }
+
+    private fun forgetQuietLook() {
+        quietLook?.let(main::removeCallbacks)
+        quietLook = null
     }
 
     /** The sentence after the notice that says why monitoring was interrupted, if one is known. */
@@ -146,10 +246,11 @@ object Interruption {
 
     /**
      * The way of the support library to post without sound: a member of a group that only lets
-     * its summary alert, and there is no summary.
+     * its summary alert. It stays in the group of the notices, whose summary never alerts
+     * (NotificationGroups), so nothing of the group makes a sound for it.
      */
     private fun Notification.Builder.silent(): Notification.Builder =
-        setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+        setGroup(NotificationGroups.NOTICES).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
 
     /**
      * F42: the app is in front with monitoring off. A run of this start of the phone that nobody
@@ -178,11 +279,11 @@ object Interruption {
      * the service still sounds the alarm, whose notice stays until it is acknowledged.
      */
     fun hintShown(context: Context) {
-        if (!MonitorMode.alarmSounding && endedNotice(context) != null) cancel(context)
+        if (!MonitorMode.alarmSounding && endedShown(context)) cancel(context)
     }
 
-    /** Whether the notice that monitoring ended is shown. */
-    fun endedShown(context: Context): Boolean = endedNotice(context) != null
+    /** Whether the notice that monitoring ended is shown, or about to be again ([keepQuietly]). */
+    fun endedShown(context: Context): Boolean = quietLook != null || endedNotice(context) != null
 
     /** The notice that monitoring ended, if it is shown. */
     private fun endedNotice(context: Context): Notification? =
@@ -190,7 +291,7 @@ object Interruption {
             .firstOrNull { it.id == NOTIFICATION_ID && it.notification.channelId == CHANNEL_ENDED }
             ?.notification
 
-    /** Posts a ringing notice that monitoring ended again, without sound and without the alarm screen. */
+    /** Puts a quiet notice in the place of a ringing one that monitoring ended, without the alarm screen. */
     private fun quieten(context: Context) {
         val notice = endedNotice(context) ?: return
         if (notice.flags and Notification.FLAG_INSISTENT == 0) return
@@ -199,7 +300,7 @@ object Interruption {
             .silent()
             .build()
         quiet.flags = quiet.flags and Notification.FLAG_INSISTENT.inv()
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, quiet)
+        keepQuietly(context, quiet)
     }
 
     /** F42: the user has seen the hint. Nothing more to say, also not after a restart of the phone. */
@@ -211,12 +312,15 @@ object Interruption {
     }
 
     fun cancel(context: Context) {
-        NotificationChannels.cancel(context, NOTIFICATION_ID)
+        forgetQuietLook()
+        NotificationGroups.cancel(context, NOTIFICATION_ID)
     }
 
     private fun builder(context: Context, channel: String, title: String, text: String): Notification.Builder {
         NotificationChannels.ensure(context)
+        // In the group of the notices (NotificationGroups); silent() keeps it there without sound.
         return Notification.Builder(context, channel)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: the end of monitoring rings like the alarm and has its red.
             .setColor(context.getColor(if (channel == CHANNEL_ENDED) R.color.notification_alarm else R.color.notification_accent))
@@ -228,7 +332,8 @@ object Interruption {
     }
 
     private fun notify(context: Context, builder: Notification.Builder) {
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
+        forgetQuietLook()
+        NotificationGroups.post(context, NOTIFICATION_ID, builder.build())
     }
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
