@@ -38,6 +38,10 @@ class NotificationChannelsTest {
     fun setUp() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         notifications.cancelAll()
+        // Android carries the removal out a little later, and it then also takes what the test has
+        // posted meanwhile (run 52805801021, API 36: asked at 18:58:07.401, id 2 posted 2 ms later
+        // and removed at .408 with the reason "cancelled by the app"). So let it finish first.
+        SystemClock.sleep(REMOVAL_ENDS_MS)
     }
 
     @After
@@ -125,7 +129,7 @@ class NotificationChannelsTest {
         // the app does not move; it does not count here.
         val before = notifications.activeNotifications.filter { it.notification.channelId == OLD_CHANNEL }.map { it.id }.toSet()
         if (!before.containsAll(setOf(ALARM_ID, NOTICE_ID))) {
-            throw AssertionError("Android dropped the test's own post before the app ran: on the old channel ${before.sorted()}\n${diagnosis()}")
+            throw AssertionError("one of the test's own posts was dropped or removed before the app ran: on the old channel ${before.sorted()}\n${diagnosis()}")
         }
         assertTrue("the notification of the burst stands", notifications.activeNotifications.any { it.id == BURST_ID })
 
@@ -228,6 +232,7 @@ class NotificationChannelsTest {
         const val WAIT_MS = 10_000L
         const val POLL_MS = 100L
         const val RATE_DECAYS_MS = 3_000L
+        const val REMOVAL_ENDS_MS = 1_000L
         const val REMOVALS = 60
         const val RATE_LINES = 30
         val ALL = listOf(
