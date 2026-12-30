@@ -163,6 +163,34 @@ class ResumeAfterDeathTest {
 
         val restartedAt = SystemClock.elapsedRealtime()
         restart()
+        // F11: no "stop" beside the alarm, though the service went in front a moment before with a
+        // notification that had one. The service takes the button away at once, before it posts the
+        // alarm notification (issue #275: the removal never waits for the pace). But Android does
+        // not promise to show them in that order: a notification posted with startForeground goes
+        // through the activity manager's own handler, so the older one with "stop" can land after
+        // the one without. The service writes the latter once more after half a second, which puts
+        // it right. So the button may show for up to a second beside the alarm, and never after.
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (true) {
+            val active = notifications.activeNotifications
+            if (active.any { it.id == NOTIFICATION_ALARM }) {
+                assertTrue("the ongoing notification stands beside the alarm", active.any { it.id == NOTIFICATION_ONGOING })
+                break
+            }
+            assertTrue("the alarm notification comes", SystemClock.elapsedRealtime() < deadline)
+            SystemClock.sleep(ALARM_POLL_MS)
+        }
+        SystemClock.sleep(BUTTON_GONE_MS)
+        val watchUntil = SystemClock.elapsedRealtime() + NO_BUTTON_WATCH_MS
+        while (SystemClock.elapsedRealtime() < watchUntil) {
+            val ongoing = notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
+            assertTrue("the ongoing notification stands beside the alarm", ongoing != null)
+            assertTrue(
+                "no button beside the alarm: ${ongoing?.actions?.map { it.title }}",
+                ongoing?.actions.isNullOrEmpty(),
+            )
+            SystemClock.sleep(ALARM_POLL_MS)
+        }
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         // The tone itself, on the alarm stream, not only the flag of the app.
         waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
@@ -391,6 +419,49 @@ class ResumeAfterDeathTest {
         val record = marker.record()
         assertEquals(1, record.deathsInRow)
         assertTrue(record.startedMs > record.heartbeatMs)
+    }
+
+    /**
+     * Issue #370: Android does not let the service go in front for the alarm that says monitoring
+     * ended, while the app posts more than five notifications a second. The notice is posted once,
+     * ringing: a quiet post and a ringing one right after it would make the ringing one an update,
+     * and Android drops updates above that rate (the "Shedding" of NotificationManagerService).
+     * The test keeps the rate up with updates of a notification of its own, from the same package.
+     *
+     * Without the fix it fails for two reasons, depending on the version. From Android 15 on, a key
+     * that is still queued counts as an update: the ringing post is dropped and the notice stands
+     * without [Notification.FLAG_INSISTENT]. On Android 13 and 14 only a listed key counts, and with
+     * an assistant that delays posts the ringing one may arrive; there the structural assertion
+     * fails, that the log holds exactly one post of the notice, ringing.
+     */
+    @Test
+    fun aRefusedForegroundUnderTheEndedAlarmRingsAlsoInABurstOfUpdates() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        MonitorService.refuseForegroundForTests = true
+        // The camera of the run has been deleted meanwhile: the alarm that says monitoring ended.
+        marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+        val burst = UpdateBurst(context).apply { start() }
+        try {
+            // Long enough for the rate of the package to stand at the limit.
+            SystemClock.sleep(UpdateBurst.WARM_UP_MS)
+            restart()
+            notice()
+            // What Android would have taken of a second post has arrived by now.
+            SystemClock.sleep(2_000)
+        } finally {
+            burst.stop()
+        }
+        val ended = notice()
+        assertTrue("the notice rings: flags ${ended.flags}", ended.flags and Notification.FLAG_INSISTENT != 0)
+        assertTrue("the notice has the alarm screen", ended.fullScreenIntent != null)
+        // Android 16 marks a notification it bundles silent, which takes its sound and alarm screen.
+        assertTrue("the notice is not made silent: flags ${ended.flags}", ended.flags and FLAG_SILENT == 0)
+        // Posted once, ringing: no quiet post before it that would make the ringing one an update.
+        val posts = DiagnosticLog.text().lines().filter { "notice: monitoring ended" in it }
+        assertEquals(posts.joinToString("\n"), listOf(true), posts.map { "ringing=true" in it })
+        assertFalse(MonitorMode.alarmSounding)
     }
 
     /** A death under the alarm that said monitoring ended, after a crash: the notice rings by itself from the start. */
@@ -1104,6 +1175,9 @@ class ResumeAfterDeathTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
 
+        /** `Notification.FLAG_SILENT`, hidden in the SDK: set by Android 16 on what it bundles. */
+        const val FLAG_SILENT = 0x20000
+
         /** Longer than detection and grace period, and long enough to be told in minutes. */
         const val LONG_GAP_MS = 180_000L
 
@@ -1112,6 +1186,14 @@ class ResumeAfterDeathTest {
 
         /** The id of the alarm notification of the service. */
         const val NOTIFICATION_ALARM = 2
+
+        /** The id of the ongoing notification of the service. */
+        const val NOTIFICATION_ONGOING = 1
+        const val ALARM_POLL_MS = 10L
+
+        /** The service's second write comes 500 ms after the first; not a longer wait than this. */
+        const val BUTTON_GONE_MS = 1_000L
+        const val NO_BUTTON_WATCH_MS = 1_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

@@ -129,6 +129,7 @@ import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.video.SessionFirstFrame
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
+import io.github.sanieldous.napreceiver.core.view.NotificationPacer
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -2539,8 +2540,20 @@ class MonitorService : MediaSessionService() {
             // Where Android shows the plain notification instead of the card, its buttons are
             // words: the question names the one to tap.
             val text = if (cardQuestion == CardQuestion.STOP) getString(R.string.notification_confirm_stop) else details
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, text, shownPicture))
+            writeOngoing(ongoingContent(title, text, shownPicture))
         }
+    }
+
+    /** See [writeOngoing]. */
+    private val ongoingPacer = NotificationPacer(ONGOING_GAP_MS)
+    private var pendingOngoing: OngoingContent? = null
+
+    /** What the last write of the ongoing notification showed. */
+    private var ongoingWritten: OngoingContent? = null
+    private val writePendingOngoing = Runnable {
+        val content = pendingOngoing ?: return@Runnable
+        pendingOngoing = null
+        if (monitoring) writeOngoing(content)
     }
 
     /**
@@ -3540,10 +3553,7 @@ class MonitorService : MediaSessionService() {
             return
         }
         // What the card says once the resumed run has begun, in an outage of the interruption.
-        val inFront = goInFront(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
-        )
+        val inFront = goInFrontOngoing(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted))
         if (!inFront) {
             Interruption.notifyEnded(
                 this,
@@ -3585,12 +3595,21 @@ class MonitorService : MediaSessionService() {
         return result.isSuccess
     }
 
+    /** [goInFront] with the ongoing notification, which counts for its pace (see [writeOngoing]). */
+    private fun goInFrontOngoing(title: String, text: String): Boolean {
+        val content = ongoingContent(title, text, picture = null)
+        val inFront = goInFront(NOTIFICATION_ID, buildNotification(content))
+        if (inFront) wroteOngoingInFront(content)
+        return inFront
+    }
+
     /**
      * Ends the service when it has nothing to do. A service that the receiver of an update started
      * in front (issue #98) leaves the front first; stopping it alone would be a start in front that
      * never came, which Android punishes with the end of the process.
      */
     private fun leaveFront() {
+        forgetPendingOngoing()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
     }
@@ -3606,10 +3625,7 @@ class MonitorService : MediaSessionService() {
         // A start of the user came first, or the alarm that said monitoring ended sounds, or a
         // test alarm: the service stands in front already.
         if (monitoring || endedAlarm != null || testAlarm) return
-        val inFront = goInFront(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
-        )
+        val inFront = goInFrontOngoing(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted))
         if (!inFront) {
             Interruption.notifyEnded(
                 this,
@@ -3648,9 +3664,14 @@ class MonitorService : MediaSessionService() {
      * F41: monitoring could not be resumed and is off for the rest of the night unless somebody
      * notices. A notification alone could be swallowed by "do not disturb" or a silent phone, so
      * the real alarm sounds, without a stream, until the user acknowledges it. The notification
-     * comes first, without sound, so that it is there whatever happens to the alarm. Only if
-     * Android does not let the service go in front, the notification is all that is left, and it
-     * rings by itself.
+     * comes with it, without sound, and stays after the acknowledgement. Only if Android does not
+     * let the service go in front, the notification is all that is left, and it rings by itself.
+     *
+     * Issue #370: the service tries to go in front first, and the notification is posted after
+     * that, once, quiet or ringing. The gap this leaves: should the process die in the milliseconds
+     * between going in front and that post, no notification stands until Android starts the
+     * service again (until #370 the quiet one did; it did not ring either). After a crash under
+     * this alarm (ringFirst) the notification rings from the start and is posted before the attempt.
      */
     // The alarm has no fixed end; the lock is released when it is acknowledged.
     @SuppressLint("WakelockTimeout")
@@ -3664,9 +3685,27 @@ class MonitorService : MediaSessionService() {
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
         )
-        Interruption.notifyEnded(this, ended, afterError, ringing = ringFirst, afterUpdate = afterUpdate, endedBeforeUpdate = late)
-        if (!goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))) {
+        // Issue #370: the notice is posted once, quiet or ringing. Android drops an update of a
+        // notification that stands (from Android 15 on also one still queued) while the app posts
+        // more than about five a second. A quiet post and a ringing one milliseconds later made the
+        // ring such an update: the last resort of F41 could stay silent. The notice may stand
+        // already under this number ("runs again" of an earlier resume, or quiet from the run
+        // before), so the single post can be an update as well; it gets through because it is the
+        // app's first post after the restart: after more than about 0.67 s without a post the rate
+        // is below the limit, whatever it was before. The summary of the notices (NotificationGroups)
+        // is posted before it only when Android does not list it. A notice that stands has its
+        // summary, so an update has none in front of it; without a standing notice the ring is a
+        // new notification, which Android never drops.
+        // After a crash under this alarm the notice rings from the start, posted before the
+        // attempt, in case going in front ends the process once more; it needs no second post.
+        if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        val inFront = goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
+        if (!ringFirst) {
+            Interruption.notifyEnded(this, ended, afterError, ringing = !inFront, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        if (!inFront) {
             stopUnlessStartedAgain()
             return
         }
@@ -3702,7 +3741,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarmTitle = ""
         MonitorMode.causeText = ""
         showAcknowledgeButton(false)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (!acknowledged) return
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
         marker.endedAcknowledged = true
@@ -3795,7 +3834,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.testAlarmSounding = false
         testAlarmEnded(how, tone)
         DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (leaveFront) leaveFront()
     }
 
@@ -3873,11 +3912,9 @@ class MonitorService : MediaSessionService() {
         cancelDndNotice()
         wakeLock.acquire()
         MonitorMode.notice = ""
-        startForeground(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.watchdog_connecting), ""),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        )
+        val connecting = ongoingContent(getString(R.string.watchdog_connecting), "", picture = null)
+        startForeground(NOTIFICATION_ID, buildNotification(connecting), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        wroteOngoingInFront(connecting)
         monitoring = true
         // 14.3: from here on monitoring counts as running until the user stops it or the start fails.
         // F41: a resumed run keeps its record and counts the resume, against a loop.
@@ -3892,7 +3929,7 @@ class MonitorService : MediaSessionService() {
         } else {
             marker.resumed(clock())
             // The alarm notification of the process that died would stay next to "receiving sound".
-            getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+            NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         }
         lastHeartbeatMs = clock()
         pendingResumeNotice = resume != null
@@ -4057,7 +4094,7 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         // The alarm notification goes in every case. During monitoring the service is in front with
         // its own notification, never with this one.
-        notifications.cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (back != null) showBackNotice(back)
     }
 
@@ -4067,8 +4104,7 @@ class MonitorService : MediaSessionService() {
      * alarm with its running clock would stay. The alarm notification is cancelled instead.
      */
     private fun showBackNotice(text: String) {
-        val notifications = getSystemService(NotificationManager::class.java)
-        notifications.cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         NotificationGroups.post(this, NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
     }
 
@@ -4102,7 +4138,7 @@ class MonitorService : MediaSessionService() {
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         // Together, so that the summary of the notices goes with the last of them.
         NotificationGroups.cancel(this, NOTIFICATION_MOVED, NOTIFICATION_BACK, NOTIFICATION_BATTERY)
         MonitorMode.batteryText = ""
@@ -4464,6 +4500,7 @@ class MonitorService : MediaSessionService() {
         currentTlsPin = null
         player.stop()
         player.clearMediaItems()
+        forgetPendingOngoing()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
     }
@@ -4493,6 +4530,7 @@ class MonitorService : MediaSessionService() {
         stopWatching()
         monitoring = false
         handler.removeCallbacks(resetCard)
+        forgetPendingOngoing()
         handler.removeCallbacks(alarmToneNoteTick)
         alarmPlayer.stop()
         worker.shutdownNow()
@@ -4703,7 +4741,16 @@ class MonitorService : MediaSessionService() {
      * The ongoing notification. [title] is the short state, the same as on the media card, never a
      * fixed "monitoring is on" that would stand also during an alarm; [text] the details below it.
      */
-    private fun buildNotification(title: String, text: String, picture: ByteArray? = null): Notification {
+    private fun buildNotification(content: OngoingContent): Notification =
+        buildNotification(content.title, content.text, content.picture, content.buttons, content.pictureOnLockScreen)
+
+    private fun buildNotification(
+        title: String,
+        text: String,
+        picture: ByteArray?,
+        buttons: OngoingButtons,
+        pictureOnLockScreen: Boolean,
+    ): Notification {
         val builder = Notification.Builder(this, CHANNEL_MONITORING).alone(NotificationGroups.MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
@@ -4712,7 +4759,7 @@ class MonitorService : MediaSessionService() {
             // from the session. Without the lock screen chosen, what the lock screen may show of
             // this notification has no picture either.
             builder.setLargeIcon(Icon.createWithData(picture, 0, picture.size))
-            if (!pictureOnLockScreen) builder.setPublicVersion(buildNotification(title, text))
+            if (!pictureOnLockScreen) builder.setPublicVersion(buildNotification(title, text, null, buttons, pictureOnLockScreen))
         }
         builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
@@ -4729,14 +4776,103 @@ class MonitorService : MediaSessionService() {
         // for places that show the plain notification, and they follow the card: "stop" asks
         // first (F11), "confirm" never stands where "stop" was, and during the alarm and the lock
         // after it there is none.
-        when {
-            acknowledgeOffered || clock() < cardLockedUntilMs -> Unit
-            cardQuestion == CardQuestion.STOP -> builder
+        when (buttons) {
+            OngoingButtons.NONE -> Unit
+            OngoingButtons.ANSWER_STOP -> builder
                 .addAction(notificationAction(R.string.action_cancel, ACTION_CANCEL, REQUEST_CANCEL))
                 .addAction(notificationAction(R.string.action_confirm, ACTION_CONFIRM, REQUEST_CONFIRM))
-            else -> builder.addAction(notificationAction(R.string.action_stop, ACTION_ASK_STOP, REQUEST_STOP))
+            OngoingButtons.STOP -> builder.addAction(notificationAction(R.string.action_stop, ACTION_ASK_STOP, REQUEST_STOP))
         }
         return builder.build()
+    }
+
+    /** The buttons of the plain notification. */
+    private enum class OngoingButtons { NONE, ANSWER_STOP, STOP }
+
+    private fun ongoingButtons(): OngoingButtons = when {
+        acknowledgeOffered || clock() < cardLockedUntilMs -> OngoingButtons.NONE
+        cardQuestion == CardQuestion.STOP -> OngoingButtons.ANSWER_STOP
+        else -> OngoingButtons.STOP
+    }
+
+    /**
+     * What the ongoing notification shows, to tell whether it changed. The picture counts by
+     * identity: every new picture is a new array, and comparing the bytes would cost for nothing.
+     */
+    private class OngoingContent(
+        val title: String,
+        val text: String,
+        val picture: ByteArray?,
+        val buttons: OngoingButtons,
+        val pictureOnLockScreen: Boolean,
+    ) {
+        override fun equals(other: Any?): Boolean = other is OngoingContent &&
+            title == other.title && text == other.text && picture === other.picture &&
+            buttons == other.buttons && pictureOnLockScreen == other.pictureOnLockScreen
+
+        override fun hashCode(): Int = title.hashCode() * 31 + text.hashCode()
+    }
+
+    private fun ongoingContent(title: String, text: String, picture: ByteArray?): OngoingContent =
+        OngoingContent(title, text, picture, ongoingButtons(), pictureOnLockScreen)
+
+    /**
+     * Writes the ongoing notification, paced by [ongoingPacer]: Android sheds an app's updates
+     * of notifications above five a second, the alarm's among them. A change within the gap is
+     * written at its end, the latest only; the same content is not written again.
+     */
+    private fun writeOngoing(content: OngoingContent) {
+        forgetPendingOngoing()
+        // Never later: a change of the picture, so that the notification shows the card's (F11a);
+        // above all one that has to go (with an outage, when the screen goes off, N4). And the
+        // "stop" button that has no place beside the alarm (F11), also right after going in front.
+        // All of them are rare.
+        val before = ongoingWritten
+        val urgent = before != null && (
+            before.picture !== content.picture ||
+                (before.buttons != OngoingButtons.NONE && content.buttons == OngoingButtons.NONE)
+            )
+        val wait = ongoingPacer.waitMs(content, clock(), urgent, ::ongoingStands) ?: return
+        if (wait > 0) {
+            pendingOngoing = content
+            handler.postDelayed(writePendingOngoing, wait)
+            return
+        }
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(content))
+        wroteOngoing(content, unpaced = urgent)
+    }
+
+    /**
+     * Notes a write of the ongoing notification. One that did not wait for the gap (urgent, or in
+     * front) may come right behind other posts and be shed by Android, which the app cannot see:
+     * it is written once more at the end of the gap, so that what stands is what was meant.
+     */
+    private fun wroteOngoing(content: OngoingContent, unpaced: Boolean) {
+        ongoingPacer.wrote(content, clock(), unpaced)
+        ongoingWritten = content
+        if (unpaced) {
+            pendingOngoing = content
+            handler.postDelayed(writePendingOngoing, ONGOING_GAP_MS)
+        }
+    }
+
+    /**
+     * The service went in front, never delayed, with [content]: that write counts for the pace as
+     * well, and one that was due before is overtaken by it.
+     */
+    private fun wroteOngoingInFront(content: OngoingContent) {
+        forgetPendingOngoing()
+        wroteOngoing(content, unpaced = true)
+    }
+
+    private fun ongoingStands(): Boolean = runCatching {
+        getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == NOTIFICATION_ID }
+    }.getOrDefault(true)
+
+    /** Nothing written later: the notification went with the front, or a new one came in front. */
+    private fun forgetPendingOngoing() {
+        handler.removeCallbacks(writePendingOngoing)
+        pendingOngoing = null
     }
 
     private fun notificationAction(name: Int, action: String, request: Int): Notification.Action =
@@ -4828,6 +4964,12 @@ class MonitorService : MediaSessionService() {
         private const val BATTERY_CHECK_SECONDS = 30
         private const val BATTERY_FIRST_CHECK_SECONDS = 5
         private const val NOTIFICATION_ID = 1
+
+        /**
+         * At least this long between two writes of the ongoing notification, at most two a second:
+         * Android sheds an app's updates above five a second, and the alarm's would go with them.
+         */
+        private const val ONGOING_GAP_MS = 500L
         private const val NOTIFICATION_ALARM = 2
 
         /** F25: "connection is back", apart from the alarm (Interruption uses 7, RestartNotice 6). */

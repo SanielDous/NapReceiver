@@ -96,6 +96,9 @@ internal object NotificationGroups {
     private var summaryChannel: String? = null
     private var summaryPostedAt = 0L
 
+    /** Under [lock]: [tidy] cancelled the summary since its last post; Android may still list it. */
+    private var summaryCancelled = false
+
     /** [tidy] runs here, in the order of the cancels, apart from the caller. */
     private val worker = Executors.newSingleThreadScheduledExecutor()
 
@@ -113,6 +116,7 @@ internal object NotificationGroups {
                 runCatching { notifications.notify(SUMMARY_ID, summary(app, channel)) }
                 summaryChannel = channel
                 summaryPostedAt = now
+                summaryCancelled = false
             }
             fresh[id] = now
             channelOf[id] = channel
@@ -130,14 +134,18 @@ internal object NotificationGroups {
      * the updates of an app that posts more than five times a second (`mMaxPackageEnqueueRate`;
      * CI 51806440177: the quiet update of "Überwachung beendet" after the acknowledge was lost when
      * every notice brought its summary), so the summary is posted only when it is missing: when
-     * [tidy] cancelled it since its last post ([summaryChannel] is null), or Android does not list
-     * it. A summary just posted and not listed yet is posted once more, which costs one post; a
+     * [tidy] cancelled it since its last post ([summaryCancelled]), or Android does not list it. One
+     * left by a process that died stands and is taken over with its channel, so that the ring of
+     * "Überwachung beendet" after a restart stays the app's first post (issue #370). A summary just
+     * posted and not listed yet is posted once more, which costs one post; a
      * summary taken away without the app (SystemUI with the last notice, "clear all", Android with
      * its switched-off channel) must never be counted as standing (CI 51812874553).
      */
     private fun summaryStands(notifications: NotificationManager): Boolean {
-        if (summaryChannel == null) return false
-        return runCatching { notifications.activeNotifications.any { it.id == SUMMARY_ID } }.getOrDefault(false)
+        if (summaryCancelled) return false
+        val listed = runCatching { notifications.activeNotifications.firstOrNull { it.id == SUMMARY_ID } }.getOrNull() ?: return false
+        if (summaryChannel == null) summaryChannel = listed.notification.channelId
+        return true
     }
 
     /** Cancels the notices [ids], without waiting; the summary goes after them if no other notice stands. */
@@ -146,8 +154,8 @@ internal object NotificationGroups {
             fresh.remove(it)
             channelOf.remove(it)
         }
-        val notifications = context.getSystemService(NotificationManager::class.java)
-        ids.forEach { notifications.cancel(it) }
+        // Through NotificationChannels: a notice taken away is never moved to its new channel again.
+        ids.forEach { NotificationChannels.cancel(context, it) }
         val app = context.applicationContext
         val gone = ids.toSet()
         worker.execute { tidy(app, gone) }
@@ -169,8 +177,14 @@ internal object NotificationGroups {
         val listed = runCatching { notifications.activeNotifications }.getOrNull() ?: return
         val listedNotices = listed.filter { it.notification.group == NOTICES && it.id != SUMMARY_ID }
             .associate { it.id to it.notification.channelId }
-        val summaryListed = listed.any { it.id == SUMMARY_ID }
-        val channels = (listedNotices.values + channelOf.values + listOfNotNull(synchronized(lock) { summaryChannel })).toSet()
+        val listedSummary = listed.firstOrNull { it.id == SUMMARY_ID }
+        val summaryListed = listedSummary != null
+        val summaryOn = synchronized(lock) {
+            // Left by a process that died: taken over as in [summaryStands], not posted again.
+            if (summaryChannel == null && !summaryCancelled) summaryChannel = listedSummary?.notification?.channelId
+            summaryChannel
+        }
+        val channels = (listedNotices.values + channelOf.values + listOfNotNull(summaryOn)).toSet()
         val open = channels.filter { channel ->
             runCatching { notifications.getNotificationChannel(channel) }.getOrNull()
                 ?.let { it.importance != NotificationManager.IMPORTANCE_NONE } == true
@@ -186,6 +200,7 @@ internal object NotificationGroups {
                 // Also a summary not listed yet: a cancel of nothing does no harm.
                 notifications.cancel(SUMMARY_ID)
                 summaryChannel = null
+                summaryCancelled = true
                 return@synchronized
             }
             val postedJustNow = now - summaryPostedAt < FRESH_MS
@@ -197,6 +212,7 @@ internal object NotificationGroups {
             runCatching { notifications.notify(SUMMARY_ID, summary(context, channel)) }
             summaryChannel = channel
             summaryPostedAt = now
+            summaryCancelled = false
         }
         if (again) worker.schedule({ tidy(context, emptySet()) }, FRESH_MS, TimeUnit.MILLISECONDS)
     }
