@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -28,6 +29,9 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.RestartingNotice
+import io.github.sanieldous.napreceiver.playback.WedgedProcess
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -46,7 +50,8 @@ import org.junit.runner.RunWith
  * did in runs 51382166548 and 51365071996): the outage comes first (issue #312), then the stop of
  * the next attempt waits behind the thread. The process cannot die under the instrumentation: the
  * service ends as if it had died ([MonitorService.processEndForTests]) and the test starts it the
- * way Android's restart does, as [ResumeAfterDeathTest] does. What this does not prove: that a
+ * way Android's restart does, as [ResumeAfterDeathTest] does. While monitoring is off nothing is
+ * resumed (S1 of the review of PR #367). What this does not prove: that a
  * real `Process.killProcess` is followed by Android's restart of the sticky service, and how soon
  * (device test, spec section 9).
  */
@@ -83,7 +88,7 @@ class WedgedPlaybackE2eTest {
 
     @After
     fun tearDown() {
-        MonitorService.processEndForTests = null
+        // The hook of the end goes last: without it a wedge would end the process of the tests.
         MonitorService.playbackThreadHangsForTests = false
         try {
             // The alarm that says monitoring ended has no monitoring to stop.
@@ -102,6 +107,8 @@ class WedgedPlaybackE2eTest {
             DeviceChecks.fixedForTests = null
         }
         Cleanup.waitUntilServiceIsGone(context)
+        instrumentation.runOnMainSync { WedgedProcess.forget() }
+        MonitorService.processEndForTests = null
     }
 
     /**
@@ -145,12 +152,26 @@ class WedgedPlaybackE2eTest {
         Log.i(TAG, "the process ended ${SystemClock.elapsedRealtime() - acknowledgedAt} ms after the acknowledgement")
         // What the death leaves for the next process: the run and the outage with its clock.
         assertTrue(marker.wasMonitoring)
+        // M1 of the review: the one trace on the screen should Android not start the service again.
+        waitUntil("the notice that monitoring restarts", UI_MS) { restartingNotice() != null }
+        Cleanup.waitUntilServiceIsGone(context)
+        val restarting = checkNotNull(restartingNotice()) { "the notice stands after the service is gone" }.notification
+        assertEquals(context.getString(R.string.notice_restarting_title), restarting.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("a channel without a sound", NotificationChannels.NOTICES, restarting.channelId)
+        assertEquals("no notification of the service itself", 0, restarting.flags and Notification.FLAG_FOREGROUND_SERVICE)
         val kept = checkNotNull(marker.record().outage)
         assertEquals(outage.outageSinceMs, kept.outageSinceMs)
         assertEquals(outage.interruptedSinceMs, kept.interruptedSinceMs)
 
         restartAsAndroidDoes()
         assertTrue(DiagnosticLog.text(), "started again by Android after the process ended: Resume, last crash: PlaybackWedged" in DiagnosticLog.text())
+        waitUntil("the resumed service takes the notice away", UI_MS) { restartingNotice() == null }
+        // S5: what the log said before the end is in the log of the next process.
+        assertTrue(DiagnosticLog.text(), "${MonitorService.BEFORE_THE_END} " in DiagnosticLog.text())
+        assertTrue(
+            DiagnosticLog.text(),
+            DiagnosticLog.text().lines().any { MonitorService.BEFORE_THE_END in it && "playback wedged: a stop of the player not carried out for" in it },
+        )
         // The outage keeps its clock: its grace period is over, so its alarm sounds again at once,
         // an ordinary one about that outage, not the one of the interruption.
         waitUntil("the alarm sounds again", UI_MS) { MonitorMode.alarmSounding }
@@ -184,7 +205,7 @@ class WedgedPlaybackE2eTest {
             waitUntil("the alarm before end $end", RESUMED_WEDGE_MS) { MonitorMode.alarmSounding }
             assertEquals("no end while the alarm sounds", end - 1, ends.get())
             waitUntil("the wedge before end $end", RESUMED_WEDGE_MS) {
-                "playback wedged: a stop of the player not carried out for" in DiagnosticLog.text().substringAfterLast(LAST_DECISION)
+                "playback wedged: a stop of the player not carried out for" in ownLog().substringAfterLast(LAST_DECISION)
             }
             context.startService(MonitorService.acknowledgeIntent(context))
             waitUntil("end $end of the process", UI_MS) { ends.get() == end }
@@ -203,6 +224,80 @@ class WedgedPlaybackE2eTest {
         assertTrue(MonitorMode.alarmSounding)
         Log.i(TAG, "a wedge that stays: ${ends.get()} ends, then the alarm that monitoring ended")
     }
+
+    /**
+     * S1 of the review: the wedge is there before the first connection. The start fails without an
+     * alarm (F22a) and says what to do; the process stays while the app is in front, ends once the
+     * app is left, resumes nothing, and the next start (in a new process) works.
+     */
+    @Test
+    fun aStartInAWedgedProcessFailsAndTheProcessEndsOnceTheAppIsLeft() {
+        SettingsStore(context).save(AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5))
+        endWithoutTheHang()
+        MonitorService.playbackThreadHangsForTests = true
+        val id = storeCamera()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, "", cameraId = id))
+        waitUntil("the start failed", START_FAILS_MS) {
+            assertFalse("F22a: no alarm for a start that failed", MonitorMode.alarm || MonitorMode.alarmSounding)
+            MonitorMode.noticeStartFailed
+        }
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        val hint = context.getString(R.string.start_failed_wedged)
+        assertTrue(MonitorMode.notice, hint in MonitorMode.notice)
+        settle(IN_FRONT_MS)
+        assertEquals("no end of the process in front of the user", 0, ends.get())
+
+        // Home: the activity is stopped, not gone.
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the process ends once the app is left", UI_MS) { ends.get() == 1 }
+        assertTrue(DiagnosticLog.text(), "the app ends its process while nothing is monitored" in DiagnosticLog.text())
+        assertFalse("nothing to resume", marker.wasMonitoring)
+        assertTrue("no restart is announced", restartingNotice() == null)
+        val said = notifications.activeNotifications.map { it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty() }
+        assertTrue("F22a: what the failed start said outlives the process: $said", said.any { hint in it })
+
+        // The new process: a service and a playback thread of its own, no hang.
+        scenario?.close()
+        scenario = null
+        Cleanup.waitUntilServiceIsGone(context)
+        startAndLeave()
+        assertEquals(1, ends.get())
+    }
+
+    /** S1: the user stops monitoring while the playback is wedged, before the alarm: no alarm, and the same end. */
+    @Test
+    fun aStopWhileThePlaybackIsWedgedEndsTheProcessOnceTheAppIsLeft() {
+        // The default grace period: the stop comes before the alarm.
+        SettingsStore(context).save(AppSettings(detectionTimeSeconds = 3))
+        endWithoutTheHang()
+        startAndLeave()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        MonitorService.playbackThreadHangsForTests = true
+        waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        context.startService(MonitorService.stopIntent(context))
+        waitUntil("monitoring is off", UI_MS) { MonitorMode.state == WatchdogState.OFF }
+        waitUntil("the wedge is seen after the stop", WEDGED_AFTER_MS + TICKS_MS) {
+            "playback wedged while monitoring is off" in DiagnosticLog.text()
+        }
+        settle(IN_FRONT_MS)
+        assertEquals("no end of the process in front of the user", 0, ends.get())
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the process ends once the app is left", UI_MS) { ends.get() == 1 }
+        assertFalse(MonitorMode.alarm || MonitorMode.alarmSounding)
+        assertFalse("nothing to resume", marker.wasMonitoring)
+        assertTrue("no restart is announced", restartingNotice() == null)
+    }
+
+    /** Counts the end of the process; the hang ends with it, as the thread of a dead process does. */
+    private fun endWithoutTheHang() {
+        MonitorService.processEndForTests = {
+            ends.incrementAndGet()
+            MonitorService.playbackThreadHangsForTests = false
+        }
+    }
+
+    private fun restartingNotice() = notifications.activeNotifications.firstOrNull { it.id == RestartingNotice.NOTIFICATION_ID }
 
     /** Starts monitoring of the stored camera from the app and leaves the app, so that only the service holds the run. */
     private fun startAndLeave() {
@@ -224,12 +319,15 @@ class WedgedPlaybackE2eTest {
         scenario?.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         context.startService(Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_RESTARTED_FOR_TESTS))
-        waitUntil("the service decided", UI_MS) { "started again by Android after the process ended" in DiagnosticLog.text().substringAfterLast(LAST_END) }
+        waitUntil("the service decided", UI_MS) { "started again by Android after the process ended" in ownLog().substringAfterLast(LAST_END) }
         // The app is left again: the next end of the service is not held up by its binding.
         waitUntil("the service runs or rings", UI_MS) { MonitorMode.state != WatchdogState.OFF || MonitorMode.alarmSounding }
         scenario?.close()
         scenario = null
     }
+
+    /** The log without the lines a restarted service took over from the log before the end. */
+    private fun ownLog(): String = DiagnosticLog.text().lines().filterNot { MonitorService.BEFORE_THE_END in it }.joinToString("\n")
 
     private fun storeCamera(): String {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
@@ -293,6 +391,12 @@ class WedgedPlaybackE2eTest {
 
         /** The first attempt after the outage (its wait included), and the 10 s its stop waits. */
         const val WEDGE_MS = 45_000L
+
+        /** A start that never connects: detection time, grace period, and the time to give up. */
+        const val START_FAILS_MS = 60_000L
+
+        /** How long the test watches that the process stays while the app is in front. */
+        const val IN_FRONT_MS = 4_000L
 
         /** A resumed run: its start, the outage or its first attempt, and the 10 s its stop waits. */
         const val RESUMED_WEDGE_MS = 60_000L

@@ -55,6 +55,7 @@
     <string name="notice_back_text">The connection was interrupted for %1$s.</string>
     <string name="notice_start_failed_title">Monitoring is not running</string>
     <string name="notice_start_failed_text">%1$s. Monitoring did not start. Tap to open the app.</string>
+    <string name="start_failed_wedged">Playback is stuck inside the app. Leave the app for a few seconds, open it again and start monitoring.</string>
     <string name="alarm_since">For %1$s</string>
     <string name="alarm_tone_missing">The alarm sound is not playing right now. The phone vibrates, and the app starts the sound again.</string>
     <string name="alarm_tone_missing_volume_zero">The alarm sound is not playing because the alarm volume is off. The phone vibrates. Turn up the alarm volume, and the sound starts within a few seconds.</string>
@@ -338,6 +339,8 @@
     <string name="notice_resumed_seconds">Monitoring was interrupted for about %1$d s and runs again.</string>
     <string name="notice_resumed_minutes">Monitoring was interrupted for about %1$d min and runs again.</string>
     <string name="notice_after_error">The app had stopped after an error.</string>
+    <string name="notice_restarting_title">Restarting monitoring</string>
+    <string name="notice_restarting_text">Playback got stuck, so the app is restarting. If this message is still here in a minute, nothing is being monitored: open the app and start monitoring.</string>
     <string name="notice_ended_title">Monitoring ended unexpectedly</string>
     <string name="notice_ended_text">Nothing is being monitored right now. Tap to start it again.</string>
     <string name="notice_ended_repeated">The app stopped several times in a row, so it does not start monitoring by itself any more. Nothing is being monitored right now. Tap to start it again.</string>

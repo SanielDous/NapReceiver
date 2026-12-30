@@ -14,8 +14,18 @@ class PlaybackWedgeTest {
     private var nowMs = 5_000_000L
     private val wedge = PlaybackWedge { nowMs }
 
+    /** [ms] pass with the main thread ticking once a second, and once at the end of a rest. */
     private fun pass(ms: Long) {
-        nowMs += ms
+        var left = ms
+        while (left >= 1_000) {
+            nowMs += 1_000
+            left -= 1_000
+            wedge.tick()
+        }
+        if (left > 0) {
+            nowMs += left
+            wedge.tick()
+        }
     }
 
     @Test
@@ -133,5 +143,98 @@ class PlaybackWedgeTest {
         assertFalse(may(WatchdogState.CONNECTING))
         assertFalse(may(WatchdogState.CONNECTED))
         assertFalse(may(WatchdogState.OFF))
+    }
+
+    /** Review of PR #367, S4: time in which the whole process stood still does not count. */
+    @Test
+    fun `a process that stood still is no wedge at its first tick afterwards`() {
+        val stop = wedge.stopOrdered()
+        pass(500)
+        // Nothing of the process runs for a minute (a debugger, a stop of the process).
+        nowMs += 60_000
+        wedge.tick()
+        assertTrue(wedge.waitingMs()!! >= PlaybackWedge.WEDGED_AFTER_MS)
+        assertFalse(wedge.wedged(), "two ticks lived, not ten")
+        // The playback thread runs again and carries the stop out before the main thread saw ten ticks.
+        pass(3_000)
+        wedge.stopDone(stop)
+        pass(60_000)
+        assertFalse(wedge.wedged())
+    }
+
+    @Test
+    fun `after a standstill the wait needs ten lived ticks`() {
+        wedge.stopOrdered()
+        nowMs += 60_000
+        repeat(PlaybackWedge.WEDGED_AFTER_TICKS - 1) {
+            wedge.tick()
+            assertFalse(wedge.wedged(), "tick ${it + 1}")
+            nowMs += 1_000
+        }
+        wedge.tick()
+        assertTrue(wedge.wedged())
+    }
+
+    @Test
+    fun `a new beginning of the wait counts the ticks anew`() {
+        wedge.stopOrdered()
+        pass(9_000)
+        // Sound arrives: the wait begins anew, with its ticks.
+        wedge.soundArrived()
+        nowMs += 20_000
+        wedge.tick()
+        assertFalse(wedge.wedged(), "one tick since the sound")
+        pass(9_000)
+        assertTrue(wedge.wedged())
+    }
+
+    /**
+     * Review of PR #367, S3: the end of a connect is written before the connect is cleared. The
+     * moment between the two writes cannot be reached from one thread; what can: at no point after
+     * the end does the old end of a connect count.
+     */
+    @Test
+    fun `the end of a connect is never read with the end of an earlier one`() {
+        wedge.connecting(true)
+        pass(2_000)
+        wedge.connecting(false)
+        wedge.stopOrdered()
+        wedge.connecting(true)
+        pass(30_000)
+        assertNull(wedge.waitingMs(), "a connect runs")
+        wedge.connecting(false)
+        assertEquals(0, wedge.waitingMs(), "counted from this end, not from the earlier one 30 s ago")
+        pass(9_999)
+        assertFalse(wedge.wedged())
+    }
+
+    @Test
+    fun `a stop behind a connect waits, but is no wedge`() {
+        assertFalse(wedge.waits())
+        assertNull(wedge.behindConnectMs())
+        wedge.connecting(true)
+        pass(3_000)
+        val stop = wedge.stopOrdered()
+        pass(25_000)
+        assertTrue(wedge.waits())
+        assertEquals(25_000, wedge.behindConnectMs())
+        assertNull(wedge.waitingMs())
+        assertFalse(wedge.wedged())
+        wedge.connecting(false)
+        assertNull(wedge.behindConnectMs())
+        wedge.stopDone(stop)
+        assertFalse(wedge.waits())
+    }
+
+    /** Review of PR #367, S1: while nothing is monitored the process ends only out of the user's sight. */
+    @Test
+    fun `while monitoring is off the process may end only once the app is left, with nothing typed and nothing sounding`() {
+        assertTrue(PlaybackWedge.mayEndWhileOff(WatchdogState.OFF, sounding = false, startedActivities = 0, inputPageOpen = false))
+        assertFalse(PlaybackWedge.mayEndWhileOff(WatchdogState.OFF, sounding = false, startedActivities = 1, inputPageOpen = false))
+        assertFalse(PlaybackWedge.mayEndWhileOff(WatchdogState.OFF, sounding = false, startedActivities = 0, inputPageOpen = true))
+        assertFalse(PlaybackWedge.mayEndWhileOff(WatchdogState.OFF, sounding = true, startedActivities = 0, inputPageOpen = false))
+        for (state in WatchdogState.entries - WatchdogState.OFF) {
+            assertFalse(PlaybackWedge.mayEndWhileOff(state, sounding = false, startedActivities = 0, inputPageOpen = false), "$state")
+        }
     }
 }

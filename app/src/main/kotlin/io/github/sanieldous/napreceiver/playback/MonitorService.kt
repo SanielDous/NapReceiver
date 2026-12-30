@@ -2408,7 +2408,12 @@ class MonitorService : MediaSessionService() {
                         }
                     }
                 }
-                MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + causeInApp)
+                // Issue #316: a start cannot work in a process whose playback is wedged. It ends once
+                // the app is left (WedgedProcess), so that is what to do.
+                val wedgedHint = if (wedge.wedged() || WedgedProcess.seen) getString(R.string.start_failed_wedged) else null
+                MonitorMode.tellStartFailed(
+                    getString(R.string.notice_start_failed_title) + ": " + causeInApp + (wedgedHint?.let { " $it" } ?: ""),
+                )
                 // Issue #250, F22a: the notification names the camera, so that whoever started the
                 // camera at home while at the grandparents' sees it at once. Read from the store by
                 // the id of the run, on the screen only: N4, a name never goes into the log.
@@ -2424,7 +2429,7 @@ class MonitorService : MediaSessionService() {
                             getString(R.string.notice_start_failed_text, cause)
                         } else {
                             getString(R.string.notice_start_failed_text_camera, cameraName, cause)
-                        },
+                        } + (wedgedHint?.let { " $it" } ?: ""),
                         warning = true,
                     ),
                 )
@@ -2940,6 +2945,9 @@ class MonitorService : MediaSessionService() {
     /** Issue #316: the wedge that waits now was written to the log; once. */
     private var wedgeLogged = false
 
+    /** Issue #316: the long wait behind a connect that runs now was written to the log; once. */
+    private var connectWaitLogged = false
+
     /**
      * Issue #316 (decision of 23.12.2026): playback wedged in the process ([PlaybackWedge]): a stop
      * of the player has waited 10 s for the playback thread, outside a connect to the camera, with
@@ -2957,24 +2965,40 @@ class MonitorService : MediaSessionService() {
      */
     private fun endProcessIfWedged() {
         if (!monitoring) return
-        val waitedMs = wedge.waitingMs()
-        if (waitedMs == null || waitedMs < PlaybackWedge.WEDGED_AFTER_MS) {
+        wedge.tick()
+        val behindConnectMs = wedge.behindConnectMs() ?: 0
+        if (behindConnectMs < PlaybackWedge.WEDGED_AFTER_MS) {
+            connectWaitLogged = false
+        } else if (!connectWaitLogged) {
+            connectWaitLogged = true
+            DiagnosticLog.add(LOG_TAG, "a stop of the player waits ${behindConnectMs / 1000} s behind a connect to the camera, no wedge")
+        }
+        if (!wedge.wedged()) {
             wedgeLogged = false
             return
         }
         if (!wedgeLogged) {
             wedgeLogged = true
-            DiagnosticLog.add(LOG_TAG, "playback wedged: a stop of the player not carried out for ${waitedMs / 1000} s, no sound since")
+            DiagnosticLog.add(LOG_TAG, "playback wedged: a stop of the player not carried out for ${(wedge.waitingMs() ?: 0) / 1000} s, no sound since")
+            // S1: should monitoring end without an alarm (a failed start, a stop), the process
+            // ends once the app is left; while monitoring runs, nothing happens there.
+            WedgedProcess.watch(this, wedge)
         }
         if (!PlaybackWedge.mayEndProcess(watchdog.snapshot)) return
         val now = clock()
         DiagnosticLog.add(LOG_TAG, "the app ends its process to resume monitoring in a new one (playback wedged)")
         // F41: what the next process needs, on the disk before the end. The outage and its clock
-        // are there already (feed); the last sign of life and the note are written now.
+        // are there already (feed); the last sign of life and the note are written now, the note
+        // with the last lines of the log, which die with the process (S5).
         marker.lastHeartbeat(now)
-        CrashNote.noteEndOfProcess(this, WEDGE_NOTE, now)
+        CrashNote.noteEndOfProcess(this, WEDGE_NOTE, now, DiagnosticLog.text().lines().filterNot { BEFORE_THE_END in it })
+        // M1: the one trace on the screen should Android not start the service again; the
+        // service's own notification goes with the process, this one stays.
+        RestartingNotice.post(this)
         val forTests = if (debuggable()) processEndForTests else null
         if (forTests != null) {
+            // What the process saw dies with it.
+            WedgedProcess.forget()
             endAsIfDeadForTests()
             forTests()
             return
@@ -3604,6 +3628,9 @@ class MonitorService : MediaSessionService() {
      * alarm says so.
      */
     private fun resumeAfterDeath(afterUpdate: Boolean = false) {
+        // Issue #316: the restart the old process announced has come; whatever is decided below
+        // says what follows (a resumed run, or the alarm that monitoring ended).
+        RestartingNotice.cancel(this)
         // A start of the user came first: nothing to resume.
         if (monitoring) return
         // The alarm that said monitoring ended was acknowledged; a second tap or a command handed
@@ -3625,6 +3652,8 @@ class MonitorService : MediaSessionService() {
             (if (afterUpdate) "started after an update of the app: " else "started again by Android after the process ended: ") +
                 decision.javaClass.simpleName + (crash?.let { ", last crash: ${it.line}" } ?: ""),
         )
+        // Issue #316 (S5): what the log of the process that ended itself said last.
+        crash?.tail?.forEach { DiagnosticLog.add(LOG_TAG, "$BEFORE_THE_END $it") }
         // The notices say "after an error in the app" only for a crash the app noted itself.
         val afterError = crash != null && !afterUpdate
         resumedAfterUpdate = afterUpdate
@@ -4071,6 +4100,8 @@ class MonitorService : MediaSessionService() {
         alarmsTotal = 0
         lastAudioAtMs = 0
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
+        // Issue #316: a restart the app announced is over; this run is the user's.
+        RestartingNotice.cancel(this)
         runId++
         looking = false
         pendingMove = null
@@ -4480,6 +4511,8 @@ class MonitorService : MediaSessionService() {
         }
         rtspSources.setSocketFactory(
             TimedSocketFactory(
+                connectTimeoutMs = connectTimeoutMsForTests.takeIf { it > 0 && debuggable() }
+                    ?: TimedSocketFactory.DEFAULT_CONNECT_TIMEOUT_MS,
                 guardRtp = guardRtp,
                 onRtpInfo = { channel, clockHz, rtpTime, firstTimestamp ->
                     handler.post { rtpInfoDiffers(id, channel, clockHz, rtpTime, firstTimestamp) }
@@ -4537,6 +4570,7 @@ class MonitorService : MediaSessionService() {
         firstFrame.sessionBegins()
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
+        if (debuggable()) hangPlaybackThreadForTests()
         // Issue #316: a stop the playback thread does not carry out is the sign of a wedge.
         val stop = wedge.stopOrdered()
         player.stop()
@@ -4577,6 +4611,8 @@ class MonitorService : MediaSessionService() {
     private fun monitoringWasOn(): Boolean = currentItem != null
 
     private fun stopMonitoring() {
+        // Issue #316: stopped by the user, or a start that failed: no restart is coming.
+        RestartingNotice.cancel(this)
         endTestAlarm(TestAlarm.End.STOPPED, leaveFront = false)
         stopWatching()
         monitoring = false
@@ -4597,7 +4633,12 @@ class MonitorService : MediaSessionService() {
         }
         currentItem = null
         currentTlsPin = null
+        // Issue #316 (S1): this stop shows a wedge as well as those of the attempts do. Nothing
+        // ticks here any more, so it is watched where the service's end does not matter.
+        val stop = wedge.stopOrdered()
         player.stop()
+        player.createMessage { _, _ -> wedge.stopDone(stop) }.send()
+        WedgedProcess.watch(this, wedge)
         player.clearMediaItems()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
@@ -4984,6 +5025,9 @@ class MonitorService : MediaSessionService() {
         /** Debug builds: how often a playback thread held for tests looks whether it may go on. */
         private const val HANG_POLL_MS = 20L
 
+        /** Issue #316: marks a line of the log of the process that ended itself, in the log of the next. */
+        const val BEFORE_THE_END = "before the end:"
+
         /**
          * Issue #316: the line the next process writes into its log as "last crash" after the app
          * ended its own process. Fixed: no address, no camera name, no credentials.
@@ -5162,12 +5206,24 @@ class MonitorService : MediaSessionService() {
 
         /**
          * Issue #316: set by tests, the app does not end its process for a wedged playback, which
-         * would end the tests too; it ends the service as if the process had died and calls this.
+         * would end the tests too; it ends the service as if the process had died and calls this
+         * (while monitoring is off, [WedgedProcess] only calls this). Null, as in every process
+         * that a test did not touch, ends the process for real: the lifecycle block of the big run
+         * drives that (`am instrument --no-restart`, see the pull request of issue #316).
          * Debug builds only: a release build never asks for it.
          */
         @Volatile
         @VisibleForTesting
         var processEndForTests: (() -> Unit)? = null
+
+        /**
+         * Issue #316, tests: the time limit of a connect to the camera in ms, 0 for the app's own
+         * (F16). Longer than the 10 s of a wedge it stands for a name that is looked up without an
+         * answer: the connect holds the playback thread, and the stops behind it wait. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var connectTimeoutMsForTests: Int = 0
 
         /**
          * F5a, issue #180: tests make every new video decoder fail at its setup, as a real one can

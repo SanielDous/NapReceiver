@@ -57,6 +57,7 @@ import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import io.github.sanieldous.napreceiver.playback.RestartNotice
+import io.github.sanieldous.napreceiver.playback.StartedActivities
 import io.github.sanieldous.napreceiver.ui.AppScreen
 import io.github.sanieldous.napreceiver.ui.PictureInPictureWish
 import io.github.sanieldous.napreceiver.ui.appBarStyle
@@ -137,6 +138,8 @@ class MainActivity : ComponentActivity() {
     private val sendBounds = Runnable { updatePictureInPicture() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Issue #316: the process never ends under a started activity (WedgedProcess).
+        StartedActivities.register(this)
         // Issue #114, edge to edge: every screen is drawn behind the system bars and keeps clear of
         // them, of a cutout and of the keyboard itself (window insets). The symbols of the bars
         // follow the theme of the app (NapTheme), also after a turn or a change of the phone's
@@ -145,7 +148,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
         CrashNote.install(this)
-        CrashNote.untold(this)?.let { DiagnosticLog.add("App", "app ended after an error before this start: $it") }
+        CrashNote.untold(this)?.let { note ->
+            DiagnosticLog.add("App", "app ended after an error before this start: ${note.line}")
+            // Issue #316: where Android did not start the service again, its last lines are told here.
+            note.tail.forEach { DiagnosticLog.add("App", "${MonitorService.BEFORE_THE_END} $it") }
+        }
         // N4, issue #142: a log file shared in an earlier run of the app does not stay in its cache.
         val appContext = applicationContext
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()

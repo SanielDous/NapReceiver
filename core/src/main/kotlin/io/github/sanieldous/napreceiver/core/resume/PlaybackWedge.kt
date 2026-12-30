@@ -21,8 +21,15 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
  *   attempts end by their time, and the stops between them are carried out at once.
  * - Sound that arrives proves the thread works.
  *
- * Thread use: [stopOrdered], [soundArrived] and [waitingMs] on the main thread; [stopDone] and
- * [connecting] on the playback thread.
+ * The wait counts only in time the main thread lived (review of PR #367, S4): besides the wall
+ * clock, [tick] counts the ticks it saw the same stop wait, and [wedged] asks for both. A process
+ * that stood still as a whole (a debugger, a stop of the process) thus never looks wedged at its
+ * first tick afterwards, before the playback thread had a chance to run.
+ *
+ * Thread use: [stopOrdered], [soundArrived], [tick], [waitingMs] and [wedged] on the main thread;
+ * [stopDone] and [connecting] on the playback thread. [connecting] writes the end of a connect
+ * before it clears the connect (review of PR #367, S3): a reader that sees no connect running then
+ * sees its end too, never the end of an earlier one.
  */
 public class PlaybackWedge(private val clock: () -> Long) {
 
@@ -41,6 +48,10 @@ public class PlaybackWedge(private val clock: () -> Long) {
 
     @Volatile
     private var lastConnectEndMs = 0L
+
+    /** The ticks [tick] saw a stop wait, counted from [countedFromMs]. */
+    private var waitingTicks = 0
+    private var countedFromMs = 0L
 
     /** A stop of the player was handed to the playback thread. Gives its number for [stopDone]. */
     public fun stopOrdered(): Int {
@@ -61,8 +72,9 @@ public class PlaybackWedge(private val clock: () -> Long) {
         if (on) {
             connectingSinceMs = clock()
         } else {
-            connectingSinceMs = 0
+            // In this order: see the class.
             lastConnectEndMs = clock()
+            connectingSinceMs = 0
         }
     }
 
@@ -76,14 +88,40 @@ public class PlaybackWedge(private val clock: () -> Long) {
      * first stop that still waits, the last stop carried out, the end of a connect and the last
      * sound; null while none waits or a connect runs.
      */
-    public fun waitingMs(): Long? {
-        if (done == ordered) return null
-        if (connectingSinceMs != 0L) return null
-        return clock() - maxOf(orderedAtMs, lastDoneAtMs, lastConnectEndMs, lastSoundAtMs)
+    public fun waitingMs(): Long? = waitingSinceMs()?.let { clock() - it }
+
+    /** A stop was ordered and is not carried out yet, whatever holds it up. */
+    public fun waits(): Boolean = done != ordered
+
+    /**
+     * How long the last stop has waited while a connect to the camera runs, which is no wedge; null
+     * while none waits or no connect runs. For the log, and for the test that such a wait happened.
+     */
+    public fun behindConnectMs(): Long? = if (waits() && connectingSinceMs != 0L) clock() - countsFromMs() else null
+
+    /** Since when the last stop waits (see [waitingMs]); null while none waits or a connect runs. */
+    private fun waitingSinceMs(): Long? = if (!waits() || connectingSinceMs != 0L) null else countsFromMs()
+
+    private fun countsFromMs(): Long = maxOf(orderedAtMs, lastDoneAtMs, lastConnectEndMs, lastSoundAtMs)
+
+    /**
+     * Once a tick of the main thread, about a second apart: counts the ticks that saw the same
+     * wait; a new beginning of the wait (a stop carried out, the end of a connect, sound) counts anew.
+     */
+    public fun tick() {
+        val since = waitingSinceMs()
+        if (since == null || since != countedFromMs) {
+            waitingTicks = 0
+            countedFromMs = since ?: 0L
+        }
+        if (since != null) waitingTicks++
     }
 
-    /** The playback is wedged: a stop has waited [WEDGED_AFTER_MS] or longer. */
-    public fun wedged(): Boolean = (waitingMs() ?: return false) >= WEDGED_AFTER_MS
+    /**
+     * The playback is wedged: a stop has waited [WEDGED_AFTER_MS] or longer, and the main thread
+     * saw it wait on [WEDGED_AFTER_TICKS] ticks.
+     */
+    public fun wedged(): Boolean = (waitingMs() ?: return false) >= WEDGED_AFTER_MS && waitingTicks >= WEDGED_AFTER_TICKS
 
     public companion object {
         /**
@@ -91,6 +129,9 @@ public class PlaybackWedge(private val clock: () -> Long) {
          * limit of a connect (F16), and longer than any wait the app grants a decoder (issue #217).
          */
         public const val WEDGED_AFTER_MS: Long = 10_000L
+
+        /** [WEDGED_AFTER_MS] in ticks of a second that the main thread lived. */
+        public const val WEDGED_AFTER_TICKS: Int = 10
 
         /**
          * Whether the app may end its process for a wedge now (issue #316): only in
@@ -101,11 +142,20 @@ public class PlaybackWedge(private val clock: () -> Long) {
          * (F41): the outage keeps its clock, so its alarm sounds again at once, and a camera that
          * is there comes back. Never while the alarm sounds, while connecting or connected (the
          * watchdog sees the outage within the detection time), in the grace period (a death then
-         * could delay the alarm by Android's wait before the restart, or lose it), or while
-         * monitoring is off.
+         * could delay the alarm by Android's wait before the restart, or lose it). While monitoring
+         * is off [mayEndWhileOff] decides.
          */
         public fun mayEndProcess(snapshot: WatchdogSnapshot): Boolean =
             snapshot.state == WatchdogState.ALARM && !snapshot.alarmSounding
 
+        /**
+         * Whether the app may end its process for a wedge while it monitors nothing (a start that
+         * failed, F22a, or a stop of the user), so that the next start runs in a new process:
+         * nothing is monitored ([state] is OFF), no alarm and no test alarm sounds ([sounding]), no
+         * activity of the app is started ([startedActivities]), and the app was not left on a page
+         * that takes input ([inputPageOpen]; what was typed there dies with the process).
+         */
+        public fun mayEndWhileOff(state: WatchdogState, sounding: Boolean, startedActivities: Int, inputPageOpen: Boolean): Boolean =
+            state == WatchdogState.OFF && !sounding && startedActivities == 0 && !inputPageOpen
     }
 }

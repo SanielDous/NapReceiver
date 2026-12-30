@@ -59,6 +59,7 @@
     <string name="notice_back_text">A conexão ficou interrompida por %1$s.</string>
     <string name="notice_start_failed_title">O monitoramento não está ativo</string>
     <string name="notice_start_failed_text">%1$s. O monitoramento não foi iniciado. Toque para abrir o app.</string>
+    <string name="start_failed_wedged">A reprodução travou no app. Saia do app por alguns segundos, abra-o de novo e inicie o monitoramento.</string>
     <string name="alarm_since">Há %1$s</string>
     <string name="alarm_tone_missing">O som do alarme não está tocando agora. O celular vibra e o app inicia o som de novo.</string>
     <string name="alarm_tone_missing_volume_zero">O som do alarme não está tocando porque o volume do alarme está desligado. O celular vibra. Aumente o volume do alarme, e o som começa em poucos segundos.</string>
@@ -342,6 +343,8 @@
     <string name="notice_resumed_seconds">O monitoramento ficou interrompido por cerca de %1$d s e está ativo de novo.</string>
     <string name="notice_resumed_minutes">O monitoramento ficou interrompido por cerca de %1$d min e está ativo de novo.</string>
     <string name="notice_after_error">O app tinha parado depois de um erro.</string>
+    <string name="notice_restarting_title">Reiniciando o monitoramento</string>
+    <string name="notice_restarting_text">A reprodução travou, por isso o app está reiniciando. Se este aviso ainda estiver aqui daqui a um minuto, nada está sendo monitorado: abra o app e inicie o monitoramento.</string>
     <string name="notice_ended_title">Monitoramento encerrado inesperadamente</string>
     <string name="notice_ended_text">Nada está sendo monitorado agora. Toque para iniciar o monitoramento de novo.</string>
     <string name="notice_ended_repeated">O app parou várias vezes seguidas, então não inicia mais o monitoramento sozinho. Nada está sendo monitorado agora. Toque para iniciar o monitoramento de novo.</string>

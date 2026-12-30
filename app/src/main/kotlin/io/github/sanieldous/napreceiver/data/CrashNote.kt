@@ -18,14 +18,23 @@ import kotlin.system.exitProcess
  */
 object CrashNote {
 
-    /** The line, when it was written on the clock since the start of the phone, and that start. */
-    data class Note(val line: String, val atMs: Long, val bootCount: Int?)
+    /**
+     * The line, when it was written on the clock since the start of the phone, and that start;
+     * [tail]: the last lines of the diagnostic log before an end of the process the app chose
+     * itself (issue #316), empty for a crash.
+     */
+    data class Note(val line: String, val atMs: Long, val bootCount: Int?, val tail: List<String> = emptyList())
 
     private const val PREFERENCES = "crash"
     private const val KEY_LINE = "line"
     private const val KEY_AT = "atMs"
     private const val KEY_BOOT_COUNT = "bootCount"
     private const val KEY_TOLD = "told"
+    private const val KEY_TAIL = "tail"
+
+    /** Issue #316: at most this many lines of the log before the end, each at most [TAIL_LINE_CHARS] long. */
+    private const val TAIL_LINES = 40
+    private const val TAIL_LINE_CHARS = 300
     private const val UNKNOWN = -1
     private const val APP_PACKAGE = "io.github.sanieldous.napreceiver"
     private const val EXIT_CRASH = 10
@@ -49,6 +58,7 @@ object CrashNote {
                 // commit, not apply: the process ends right after this.
                 preferences.edit()
                     .putString(KEY_LINE, CrashLine.of(error, APP_PACKAGE))
+                    .remove(KEY_TAIL)
                     .putLong(KEY_AT, SystemClock.elapsedRealtime())
                     .putInt(KEY_BOOT_COUNT, bootCount)
                     .putBoolean(KEY_TOLD, false)
@@ -80,10 +90,16 @@ object CrashNote {
      * is noted like a crash, with the fixed [line] the app gives (no address, no name, no message
      * of an exception), so that the service Android starts again says "after an error in the app"
      * and counts it as a crash towards the loop of F41. commit: the process ends right after this.
+     *
+     * [tail]: the last lines of the diagnostic log (review of PR #367, S5), which would die with the
+     * process; the service that resumes puts them into its log, so that what led to the wedge can
+     * be read and shared afterwards. The lines of the log hold no camera name and no credentials
+     * (F4); bounded to [TAIL_LINES] lines, and they stay in the app's own file on the phone (N4).
      */
-    fun noteEndOfProcess(context: Context, line: String, atMs: Long) {
+    fun noteEndOfProcess(context: Context, line: String, atMs: Long, tail: List<String> = emptyList()) {
         preferences(context).edit()
             .putString(KEY_LINE, line)
+            .putString(KEY_TAIL, tail.takeLast(TAIL_LINES).joinToString("\n") { it.replace('\n', ' ').take(TAIL_LINE_CHARS) })
             .putLong(KEY_AT, atMs)
             .putInt(KEY_BOOT_COUNT, MonitoringMarker(context).bootCount() ?: UNKNOWN)
             .putBoolean(KEY_TOLD, false)
@@ -91,29 +107,34 @@ object CrashNote {
     }
 
     /**
-     * The line of a crash not yet told to the log, for the app when it starts: a crash that no
+     * The note of a crash not yet told to the log, for the app when it starts: a crash that no
      * restart followed is told as well. The note stays for a service that Android starts later,
      * which needs its time.
      */
-    fun untold(context: Context): String? {
+    fun untold(context: Context): Note? {
         val preferences = preferences(context)
         if (preferences.getBoolean(KEY_TOLD, false)) return null
-        val line = preferences.getString(KEY_LINE, null) ?: return null
+        val note = read(preferences) ?: return null
         preferences.edit().putBoolean(KEY_TOLD, true).apply()
-        return line
+        return note
     }
 
     /** Reads the note and removes it, so that it is told once. */
     fun take(context: Context): Note? {
         val preferences = preferences(context)
+        val note = read(preferences) ?: return null
+        preferences.edit().clear().apply()
+        return note
+    }
+
+    private fun read(preferences: SharedPreferences): Note? {
         val line = preferences.getString(KEY_LINE, null) ?: return null
-        val note = Note(
+        return Note(
             line = line,
             atMs = preferences.getLong(KEY_AT, 0),
             bootCount = preferences.getInt(KEY_BOOT_COUNT, UNKNOWN).takeIf { it != UNKNOWN },
+            tail = preferences.getString(KEY_TAIL, null)?.takeIf { it.isNotEmpty() }?.split('\n').orEmpty(),
         )
-        preferences.edit().clear().apply()
-        return note
     }
 
     private fun preferences(context: Context): SharedPreferences =

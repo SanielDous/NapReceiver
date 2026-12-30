@@ -52,6 +52,7 @@
     <string name="notice_back_text">Die Verbindung war %1$s unterbrochen.</string>
     <string name="notice_start_failed_title">Die Überwachung läuft nicht</string>
     <string name="notice_start_failed_text">%1$s. Die Überwachung wurde nicht gestartet. Tippe, um die App zu öffnen.</string>
+    <string name="start_failed_wedged">Die Wiedergabe hängt in der App fest. Verlasse die App für ein paar Sekunden, öffne sie wieder und starte die Überwachung.</string>
     <string name="alarm_since">Seit %1$s</string>
     <string name="alarm_tone_missing">Der Alarmton spielt gerade nicht. Das Handy vibriert, und die App startet den Ton neu.</string>
     <string name="alarm_tone_missing_volume_zero">Der Alarmton spielt nicht, weil die Alarmlautstärke aus ist. Das Handy vibriert. Stell die Alarmlautstärke lauter, dann startet der Ton in wenigen Sekunden.</string>
@@ -335,6 +336,8 @@
     <string name="notice_resumed_seconds">Die Überwachung war etwa %1$d s unterbrochen und läuft wieder.</string>
     <string name="notice_resumed_minutes">Die Überwachung war etwa %1$d min unterbrochen und läuft wieder.</string>
     <string name="notice_after_error">Die App war nach einem Fehler beendet.</string>
+    <string name="notice_restarting_title">Überwachung wird neu gestartet</string>
+    <string name="notice_restarting_text">Die Wiedergabe hing, deshalb startet die App neu. Steht diese Meldung in einer Minute noch, wird nichts überwacht: Öffne die App und starte die Überwachung.</string>
     <string name="notice_ended_title">Überwachung unerwartet beendet</string>
     <string name="notice_ended_text">Gerade wird nichts überwacht. Tippe, um sie wieder zu starten.</string>
     <string name="notice_ended_repeated">Die App ist mehrmals hintereinander beendet worden und startet die Überwachung deshalb nicht mehr von selbst. Gerade wird nichts überwacht. Tippe, um sie wieder zu starten.</string>

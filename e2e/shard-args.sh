@@ -41,6 +41,7 @@ package=io.github.sanieldous.napreceiver
 # #364 (15.5 min on the clock), where the catch-all shard 6 took 28.5 min of its 30.
 # WedgedPlaybackE2eTest (#316, about 3 min) joins it: in shard 6 it ran into the job's limit of 30
 # min (CI run 51809089535 of #367, cancelled during its second test).
+# SilentNetworkE2eTest (#316, about 90 s) goes to shard 1, so that shard 3 does not take it as well.
 shard1=(
   OutageE2eTest
   CameraFlowUiTest
@@ -50,6 +51,7 @@ shard1=(
   RtspsE2eTest
   IdlePhoneE2eTest
   ShortHoldE2eTest
+  SilentNetworkE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
