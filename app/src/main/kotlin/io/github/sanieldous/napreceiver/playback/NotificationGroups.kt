@@ -239,6 +239,9 @@ internal object NotificationGroups {
             summaryChannel = channel
             summaryPostedAt = now
             summaryCancelled = false
+            // The user may have swiped the last notice since the list was read; the summary would
+            // stand alone then. An ordinary look, which may take it away, follows this last one.
+            if (repairFor != null) again = true
         }
         if (again) worker.schedule({ tidy(context, emptySet()) }, FRESH_MS, TimeUnit.MILLISECONDS)
     }

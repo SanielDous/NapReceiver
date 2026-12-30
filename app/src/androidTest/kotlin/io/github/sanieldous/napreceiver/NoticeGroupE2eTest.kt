@@ -170,7 +170,8 @@ class NoticeGroupE2eTest {
     /**
      * A summary lost after the look at 1 s, as when Android is that far behind with its removal,
      * comes back at the last look, before Android 16 counts the notice 3 s after its post. Nothing
-     * else looks here: monitoring is off and the app is not opened.
+     * else looks here: monitoring is off and the app is not opened. The notice then goes without
+     * the app, right after that look: the summary does not stay alone.
      */
     @Test
     fun aSummaryLostAfterTheFirstLookComesBackAtTheLastOne() {
@@ -193,6 +194,9 @@ class NoticeGroupE2eTest {
                 waitUntil("the last look brings the summary back", NotificationGroups.LAST_LOOK_MS) { AppGroups.summary(notifications) != null }
                 android.util.Log.i(TAG, "summary back ${SystemClock.elapsedRealtime() - postedAt} ms after the post")
                 assertTrue("B stands:\n${AppGroups.shown(notifications)}", listed(B))
+                // As a swipe that Android handles just after the look has read its list.
+                notifications.cancel(B)
+                waitUntil("the summary does not stay alone", AppGroups.SUMMARY_ALONE_MS) { notifications.activeNotifications.isEmpty() }
                 return
             }
             NotificationGroups.cancel(context, A, B)
