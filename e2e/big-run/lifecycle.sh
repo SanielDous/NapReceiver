@@ -14,7 +14,8 @@
 #                        last crash (F41, F43)
 #   takeover             killed twice: the second run finds the notice "monitoring runs again" and the
 #                        group's summary of the first and takes the summary over; it posts the notice
-#                        anew, but not the summary (issue #370, PR #366)
+#                        anew, but not the summary (issue #370, PR #366). The first run finds
+#                        neither and must post the summary before the notice
 #   force-stop           `am force-stop`: nothing restarts; opening the app shows the hint (F42)
 #   force-stop-reminder  the same with the reminder of 14.3 On: opening the app after a forced stop
 #                        shows no reminder of a restart (Android 15+ sends BOOT_COMPLETED to an app
@@ -238,6 +239,12 @@ posts_of() { # posts_of <pid> <id>
   grep -F "notification_enqueue" "$dir/events.txt" | grep -cE "\[[0-9]+,$1,$pkg,$2,"
 }
 
+# The ids 7 and 20 in the order in which the process <pid> posted them, "20 7" for example.
+notice_order() { # notice_order <pid>
+  timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+  grep -F "notification_enqueue" "$dir/events.txt" | grep -oE "\[[0-9]+,$1,$pkg,(7|20)," | sed -E 's/.*,([0-9]+),$/\1/' | paste -sd ' '
+}
+
 # "Monitoring runs again" (7) and the summary of its group (20) stand, each once.
 notice_under_summary() { # notice_under_summary <label>
   local found summary
@@ -276,10 +283,15 @@ case_takeover() {
   kill_and_resume "$(app_pid)" "after the first kill" || return 1
   first=$(app_pid)
   sleep 5
-  # The precondition: without both of them there is nothing to take over. The first run found no
-  # summary and posted it, which also shows that such a post can be seen in the event log.
+  # The other half: this process found neither a notice nor a summary, as after both were swiped away
+  # while no process ran. It must post the summary, and before the notice.
+  local order
+  order=$(notice_order "$first")
+  note "the process $first posted, in this order: $order"
+  [[ "$order" == "20 7"* ]] || { fail "issue #370: with neither standing, the process $first posted \"$order\", not the summary (20) and then the notice (7)"; return 1; }
+  # The precondition: without both of them there is nothing to take over. The order above also shows
+  # that a post of the summary can be seen in the event log.
   notice_under_summary "before" || return 1
-  (($(posts_of "$first" 20) > 0)) || { fail "the event log has no post of the summary (20) by the process $first; the check below would prove nothing"; return 1; }
   kill_and_resume "$first" "after the second kill" || return 1
   second=$(app_pid)
   sleep 5
