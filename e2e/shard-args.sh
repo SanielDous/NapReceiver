@@ -17,7 +17,7 @@ package=io.github.sanieldous.napreceiver
 # Expected with all of them, from the larger of the times in CI 51821767677 and 52652210027:
 # about 1060 / 1045 / 1040 / 1075 / 1070 / 1060 s, counting
 #   in shard 1 SilentNetworkE2eTest (about 90 s),
-#   in shard 3 StuckPlayerE2eTest (60 s) and WedgedPlaybackE2eTest (125 s),
+#   in shard 3 StuckPlayerE2eTest (60 s; about 100 s since its quiet camera outlasts Media3's detector) and WedgedPlaybackE2eTest (125 s),
 #   in shard 6 AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s),
 #   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (20 s).
 # Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
