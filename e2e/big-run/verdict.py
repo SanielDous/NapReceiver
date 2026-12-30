@@ -145,6 +145,27 @@ def logcat_lines(run):
             continue
 
 
+# A completed Wi-Fi scan of the guest. On the virtual Wi-Fi it can lose a packet (e2e/quiet-emulator.sh,
+# "Wi-Fi scans"), so the report counts them and a lost connection beside one says so.
+SCAN_READY = re.compile(r"^\d\d-\d\d (\d\d):(\d\d):(\d\d)\.(\d{3}) .*WifiNative: Scan result ready")
+
+
+def wifi_scans(run):
+    """Seconds of the day at which a Wi-Fi scan completed, from the logcat files of one run."""
+    return [seconds(*match.groups()) for match in map(SCAN_READY.match, logcat_lines(run)) if match]
+
+
+def log_begins_late(run):
+    """Whether the run's log names tests and has lost the start of the run: what is looked for in it
+    (crashes, dropped notifications, scans) was then looked for in a part only."""
+    for line in logcat_lines(run):
+        if "TestRunner: run started" in line:
+            return False
+        if "TestRunner: started: " in line or "TestRunner: finished: " in line:
+            return True
+    return False
+
+
 def tap_repeats(run):
     """{tag: repeats} from the logcat files of one run."""
     counts = {}
@@ -238,10 +259,13 @@ EXCEPTION_LINE = re.compile(r"E AndroidRuntime: ((?:[\w$]+\.)+[\w$]*(?:Exception
 TEST_STARTED = re.compile(r"TestRunner: started: (\w+)\((?:[\w.]+\.)?(\w+)\)")
 TEST_FINISHED = re.compile(r"TestRunner: finished: ")
 # Android drops a notification update of an app that posts too often (NotificationManagerService,
-# "Package enqueue rate is 5.47. Shedding 0|<package>|1|null|<uid>. package=<package>"): a state the app showed would then be
-# missing. Never silent either (review of #366).
+# "Package enqueue rate is 5.47. Shedding 0|<package>|<id>|<tag>|<uid>. package=<package>"): a lost
+# ring or a notification that keeps an old state. Never silent (review of #366, issue #370). The ids
+# that do not fail come from e2e/shed-ids.txt, shared with e2e/shed-notifications.py of the pull
+# requests: "ignore" is never counted, "report" is listed in the report only; any other id is red.
 SHEDDING = "Android dropped notification updates of the app (enqueue rate)"
-SHEDDING_LINE = re.compile(r"Package enqueue rate is [\d.]+\. Shedding .*?package=(io\.github\.sanieldous\.napreceiver[\w.]*)")
+SHEDDING_LINE = re.compile(r"Package enqueue rate is [0-9.Ee+-]+\. Shedding (-?\d+)\|(io\.github\.sanieldous\.napreceiver(?:\.[\w.]+)?)\|(-?\d+)\|")
+SHED_IDS = HERE.parent / "shed-ids.txt"
 
 
 def systemui_crashes(run):
@@ -278,19 +302,44 @@ def systemui_crashes(run):
     return crashes
 
 
-def shed_notifications(run):
-    """{"`Class.method`" or "between tests": count} of NotificationManagerService's shedding lines
-    for the app's package in one run."""
-    shed, current = {}, None
+def shed_ids(path=None):
+    """(ignored, report only) ids from e2e/shed-ids.txt; both empty where the file does not exist."""
+    path = Path(path) if path else SHED_IDS
+    kinds = {"ignore": set(), "report": set()}
+    if not path.is_file():
+        return kinds["ignore"], kinds["report"]
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        entry = raw.split("#", 1)[0].split()
+        if not entry:
+            continue
+        if len(entry) != 2 or entry[0] not in kinds or not entry[1].lstrip("-").isdigit():
+            raise ValueError(f"{path.name}:{number}: expected '<ignore|report> <id>', got {raw.strip()!r}")
+        kinds[entry[0]].add(int(entry[1]))
+    return kinds["ignore"], kinds["report"]
+
+
+def shed_notifications(run, ids=None):
+    """{"failing" | "reported": {("`Class.method`" or "between tests", id): count}} of
+    NotificationManagerService's shedding lines for the app's package in one run, each line once."""
+    ignored, reported = ids if ids is not None else shed_ids()
+    shed, current, seen = {"failing": {}, "reported": {}}, None, set()
     for line in logcat_lines(run):
         started = TEST_STARTED.search(line)
         if started:
             current = f"`{started.group(2)}.{started.group(1)}`"
         elif TEST_FINISHED.search(line):
             current = None
-        elif SHEDDING_LINE.search(line):
-            key = current or "between tests"
-            shed[key] = shed.get(key, 0) + 1
+        else:
+            match = SHEDDING_LINE.search(line)
+            if not match or line.strip() in seen:
+                continue
+            seen.add(line.strip())
+            number = int(match.group(3))
+            if number in ignored:
+                continue
+            kind = "reported" if number in reported else "failing"
+            key = (current or "between tests", number)
+            shed[kind][key] = shed[kind].get(key, 0) + 1
     return shed
 
 
@@ -377,10 +426,13 @@ def unreachable_tests(run):
 # the host saw a connection open and close with no request (camera.log), while the guest's connect
 # or first request in that very second timed out. The emulator's network passed the handshake on
 # the host's side and lost it on the way to the guest. Label only: the test stays red, and by the
-# rule of issue #361 (question 2) the job may be restarted once by hand, said so in the report.
+# owner's decision in issue #361 the job may be restarted once by hand, said so in the report.
 LOST_CONNECTION = "environment: a connection was lost inside the emulator"
 CAMERA_LINE = re.compile(r"^(\d{4}/\d\d/\d\d) (\d\d:\d\d:\d\d) (\w+) \[RTSP\] \[(conn|session) ([^\]]+)\] (.*)$")
 SILENT_MIN_S = 5
+# A scan is beside a lost connect when it completed this long before or after it (0.3 to 1.1 s after
+# it in the five cases of 24 and 25 December 2026).
+SCAN_BEFORE_S, SCAN_AFTER_S = 1, 2
 CONNECT_MARKS = ("Network: way to the camera", "connecting to", "RtspClient: OPTIONS", "failed to connect to")
 TIMEOUT_MARKS = re.compile(r"ConnectTimeoutException|SocketTimeoutException|CONNECT_TIMEOUT|no answer from|[Tt]imed out")
 STAMP = re.compile(r"(?:^|\s|log: )(\d\d):(\d\d):(\d\d)\.(\d{3}) ")
@@ -420,10 +472,11 @@ def silent_connections(directory):
 
 
 def lost_connection(texts, silent):
-    """Whether a test's own lines (its failure, its diagnostic log) show a connect or first request
-    within a second of a silent connection of the camera, and a timeout after it."""
+    """The second of the day at which a test's own lines (its failure, its diagnostic log) show a
+    connect or first request within a second of a silent connection of the camera and a timeout after
+    it, or None."""
     if not silent:
-        return False
+        return None
     lines = [line for text in texts for line in text.splitlines()]
     for line in lines:
         stamp = STAMP.search(line)
@@ -436,10 +489,10 @@ def lost_connection(texts, silent):
                 for later in lines:
                     other = STAMP.search(later)
                     if other and TIMEOUT_MARKS.search(later) and 0 <= seconds(*other.groups()) - at <= 15:
-                        return True
+                        return at
                 if any(TIMEOUT_MARKS.search(line) for line in lines[:3]):
-                    return True
-    return False
+                    return at
+    return None
 
 
 def own_texts(run, name):
@@ -470,7 +523,8 @@ def read_runs(directory, runs):
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
                      "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
                      "native_crashes": native_crashes(run), "systemui_crashes": systemui_crashes(run),
-                     "shed_notifications": shed_notifications(run), "network": network_state(run),
+                     "shed_notifications": shed_notifications(run), "wifi_scans": wifi_scans(run),
+                     "log_begins_late": log_begins_late(run), "network": network_state(run),
                      "wifi_path": wifi_path(run), "unreachable": unreachable_tests(run),
                      "own_texts": {name: own_texts(run, name) for name, (outcome, _) in cases.items() if outcome == "failed"}}
     return result
@@ -483,8 +537,8 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
               "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {},
-              "wifi_not_validated": [], "wifi_no_path": [], "no_path_failures": [], "lost_connection_failures": [],
-              "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
+              "wifi_not_validated": [], "wifi_no_path": [], "no_path_failures": [], "lost_connection_failures": [], "lost_at_scan": [], "wifi_scans": [],
+              "shed_reported": [], "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
               "environment_failure": environment_failure}
     if environment_failure:
         # emulator.sh found no Wi-Fi path to the host in any boot and ran no test: a red of its own.
@@ -510,10 +564,18 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
                 report["problems"].append(f"run {k}: {crash}")
             else:
                 report["problems"].append(f"run {k}: native crash of the app (issue 336 if it is the codec one): {crash}")
+        if run.get("log_begins_late"):
+            report["problems"].append(f"run {k}: the log of the run has lost its start (the log buffer was too small), "
+                                      "so crashes and dropped notifications were looked for in a part of it only")
+        if run["cases"]:
+            report["wifi_scans"].append(len(run.get("wifi_scans", [])))
         for crash in run.get("systemui_crashes", []):
             report["problems"].append(f"run {k}: {SYSTEMUI_CRASH} during {crash}")
-        for where, count in sorted(run.get("shed_notifications", {}).items()):
-            report["problems"].append(f"run {k}: {SHEDDING}: {count} time(s) during {where}")
+        shed = run.get("shed_notifications") or {}
+        for (where, number), count in sorted(shed.get("failing", {}).items()):
+            report["problems"].append(f"run {k}: {SHEDDING}: notification {number}, {count} time(s) during {where}")
+        for (where, number), count in sorted(shed.get("reported", {}).items()):
+            report["shed_reported"].append(f"run {k}: notification {number}, {count} time(s) during {where}")
         for name in failures:
             if name.startswith(CRASH_PREFIX):
                 lines = run["cases"][name][1]
@@ -571,8 +633,13 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
     for name in report["failed"] + report["flaky"]:
         for k, run in sorted(runs.items()):
             outcome, lines = run["cases"].get(name, ("missing", []))
-            if outcome == "failed" and lost_connection(["\n".join(lines)] + run.get("own_texts", {}).get(name, []), list(silent)):
+            if outcome != "failed":
+                continue
+            at = lost_connection(["\n".join(lines)] + run.get("own_texts", {}).get(name, []), list(silent))
+            if at is not None:
                 report["lost_connection_failures"].append(name)
+                if any(at - SCAN_BEFORE_S <= scan <= at + SCAN_AFTER_S for scan in run.get("wifi_scans", [])):
+                    report["lost_at_scan"].append(name)
                 break
     for k, run in sorted(runs.items()):
         for name, branch in sorted(run.get("picture_branches", {}).items()):
@@ -599,11 +666,14 @@ def job_markdown(meta, report):
     if report.get("reboots"):
         lines.append(f"- Booted again before the tests (no Wi-Fi path to the host, a precondition): "
                      f"{report['reboots']} time(s): " + "; ".join(report.get("boots", [])))
+    if any(report.get("wifi_scans", [])):
+        lines.append(f"- Wi-Fi scans completed in the guest, per run: {', '.join(map(str, report['wifi_scans']))} (reported only).")
     if report.get("wifi_no_path"):
         lines.append(f"- No Wi-Fi path to the host before {', '.join(report['wifi_no_path'])}: a socket bound to "
                      "the Wi-Fi did not reach the host.")
     if report.get("wifi_not_validated"):
         lines.append(f"- Wi-Fi not validated by Android: {', '.join(report['wifi_not_validated'])} (reported only).")
+    lines += [f"- {SHEDDING}, an id that shed-ids.txt reports only: {item}" for item in report.get("shed_reported", [])]
     lines += [f"- Tap after typing repeated{'' if TAP_REPEATS_FAIL else ' (reported only)'}: {item}"
               for item in report.get("tap_repeats", [])]
     for key, heading in (("failed", "Failed"), ("flaky", "Flaky"), ("skipped", "Skipped unexpectedly"),
@@ -614,7 +684,8 @@ def job_markdown(meta, report):
             outcomes = " ".join(report["tests"][name]["outcomes"])
             cause = f", {NO_PATH}" if key in ("failed", "flaky") and name in report.get("no_path_failures", []) else ""
             if key in ("failed", "flaky") and name in report.get("lost_connection_failures", []):
-                cause += f", {LOST_CONNECTION} (may be restarted once by hand, issue #361)"
+                around = " around a Wi-Fi scan in the guest" if name in report.get("lost_at_scan", []) else ""
+                cause += f", {LOST_CONNECTION}{around} (may be restarted once by hand, decided in issue #361)"
             lines.append(f"- {heading}: `{name}` ({outcomes}){cause}")
     lines.append("")
     for name in report["failed"] + report["flaky"]:
@@ -855,19 +926,23 @@ def command_report(arguments):
                   for job in without]
         lines.append("")
 
-    # Jobs whose failures all carry the label of a connection lost inside the emulator: by the rule
-    # of issue #361 (question 2) such a job may be restarted once by hand; the run stays red.
+    # Jobs with a failure that carries the label of a connection lost inside the emulator: by the
+    # owner's decision (issue #361) such a job may be restarted once by hand where it has no other
+    # failure; the run stays red.
     lost = [job for job in sorted(normal, key=lambda j: j["meta"]["name"]) if job["report"].get("lost_connection_failures")]
     if lost:
-        lines += ["### May be restarted once by hand (issue #361)", "",
+        lines += ["### May be restarted once by hand (decided in issue #361)", "",
                   f"Failures named \"{LOST_CONNECTION}\": the test camera saw the connection open and close with no "
-                  "request while the test's own connect timed out. The run stays red; a restart by hand is stated.", "",
+                  "request while the test's own connect timed out. The cause is the test setup, not the app. The run "
+                  "stays red; a job without other failures may be restarted once by hand, which is stated and "
+                  "does not count as repeating a test.", "",
                   "| Job | Failures named so | Other failures |", "|---|---|---|"]
         for job in lost:
             named = job["report"]["lost_connection_failures"]
-            other = [n for n in job["report"]["failed"] + job["report"]["flaky"] if n not in named]
-            lines.append(f"| {job['meta']['name']} | {', '.join(f'`{n}`' for n in named)} | "
-                         f"{', '.join(f'`{n}`' for n in other) or 'none'} |")
+            other = [f"`{n}`" for key in ("failed", "flaky", "skipped", "incomplete")
+                     for n in job["report"].get(key, []) if n not in named]
+            other += [f"{len(job['report']['problems'])} problem(s)"] if job["report"].get("problems") else []
+            lines.append(f"| {job['meta']['name']} | {', '.join(f'`{n}`' for n in named)} | {', '.join(other) or 'none'} |")
         lines.append("")
 
     # Which way H.265 pictures went, per job and so per image (reported only).

@@ -7,7 +7,8 @@
 # the second time for about 4 s. While the virtual Wi-Fi of the emulator searches, the stream of
 # the test camera stalls: the AAC sound, a packet every 320 ms, then got nothing for 5 to 6 s, an
 # outage the app reported as it should, in the middle of tests that expect none (runs 49717950256
-# and 49379954133, both while Settings searched). The emulator's own searches take 50 ms and stay.
+# and 49379954133, both while Settings searched). The emulator's own searches are shorter (50 ms), but
+# not harmless: see "Wi-Fi scans" below.
 set -uo pipefail
 
 for package in com.google.android.googlequicksearchbox com.google.android.settings.intelligence; do
@@ -17,6 +18,37 @@ for package in com.google.android.googlequicksearchbox com.google.android.settin
     echo "::warning::Could not switch off $package: $result"
   fi
 done
+
+# Wi-Fi scans. A scan that completes on the virtual Wi-Fi can lose a packet of the camera's stream or
+# of a connect: the sound output ran dry about 600 ms after its last sound, or a connect to the
+# camera got no answer (big runs 51656579230, 51780678109, 51802830370, 51821537087 and
+# 51822587541: 7 of 7 such failures had a scan complete within about a second). A phone scans too; what a scan does to the sound there is a
+# device test (spec 13.5), and WifiScanE2eTest provokes scans on purpose. Everywhere else they are
+# noise of the emulator.
+# 1. No location: switching it on, or an app asking for it, starts scans.
+# 2. No scan for location while Wi-Fi is off.
+# 3. No scan while connected. Android looks for a better Wi-Fi at every screen-on and 20, 40, 80 and
+#    160 s later (WifiConnectivityManager.startPeriodicScan), unless
+#    config_wifi_framework_enable_associated_network_selection is false. Without a connection it still
+#    scans, so the tests that take the Wi-Fi away get it back. An overlay made by root; an image that
+#    refuses it says so here, and the big run's report counts the scans of every run.
+adb shell cmd location set-location-enabled false > /dev/null 2>&1 || true
+echo "Location enabled: $(adb shell cmd location is-location-enabled 2>&1 | tr -d '\r')"
+adb shell settings put global wifi_scan_always_enabled 0 || echo "::warning::Could not switch off the scans for location"
+wifi_resources="$(adb shell pm list packages 2> /dev/null | tr -d '\r' | sed -n 's/^package:\(.*wifi\.resources\)$/\1/p' | head -1)"
+if [ -n "$wifi_resources" ]; then
+  # 0x12 is the type of a boolean (TypedValue.TYPE_INT_BOOLEAN), 0x0 is false.
+  adb shell su 0 cmd overlay fabricate --target "$wifi_resources" --target-name WifiCustomization --name QuietWifi \
+    "com.android.wifi.resources:bool/config_wifi_framework_enable_associated_network_selection" 0x12 0x0 2>&1 | tr -d '\r'
+  adb shell su 0 cmd overlay enable --user 0 com.android.shell:QuietWifi 2>&1 | tr -d '\r'
+  overlay="$(adb shell cmd overlay list "$wifi_resources" 2>&1 | tr -d '\r' | grep QuietWifi)"
+  case "$overlay" in
+    "[x]"*) echo "No Wi-Fi scans while connected: $overlay ($wifi_resources)" ;;
+    *) echo "::warning::Could not switch off the Wi-Fi scans while connected: ${overlay:-no overlay} ($wifi_resources)" ;;
+  esac
+else
+  echo "::warning::Could not switch off the Wi-Fi scans while connected: no package of the Wi-Fi resources"
+fi
 
 # Issue #261: a test that switches "Do not disturb" on and dies before its teardown would leave it
 # on for every class after it, with the alarm stream and the media stream muted. What was found

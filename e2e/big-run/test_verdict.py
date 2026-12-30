@@ -266,28 +266,54 @@ with tempfile.TemporaryDirectory() as folder:
                                              for p in problems))
     check("a SystemUI death between tests is named so, each death once", len(problems) == 2 and "between tests: its process died" in problems[1])
 
-# Android shedding the app's notification updates is red; another package's shedding is not.
+# Android shedding the app's notification updates: red unless e2e/shed-ids.txt ignores or reports
+# the id; another package's shedding is no problem; a malformed list is an error.
 with tempfile.TemporaryDirectory() as folder:
     import gzip
     root = Path(folder)
     runs(root, [[A]])
-    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
-        log.write(
-            "12-25 15:29:57.000  5000  5010 I TestRunner: started: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n"
-            "12-25 15:29:58.034   556  1566 E NotificationService: Package enqueue rate is 5.476292. Shedding 0|io.github.sanieldous.napreceiver.debug|1|null|10209. package=io.github.sanieldous.napreceiver.debug\n"
-            "12-25 15:29:58.100   556  1566 E NotificationService: Package enqueue rate is 7.1. Shedding 0|com.other|1|null|10300. package=com.other\n"
-            "12-25 15:29:59.000  5000  5010 I TestRunner: finished: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n")
-    report = verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])
-    shed = [p for p in report["problems"] if verdict.SHEDDING in p]
-    check("the app's shed notification update is red and names its test", report["verdict"] == "red" and shed == [
-        f"run 1: {verdict.SHEDDING}: 1 time(s) during `MonitoringE2eTest.aMute`"])
-with tempfile.TemporaryDirectory() as folder:
-    import gzip
-    root = Path(folder)
-    runs(root, [[A]])
-    with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
-        log.write("12-25 15:29:58.100   556  1566 E NotificationService: Package enqueue rate is 7.1. Shedding 0|com.other|1|null|10300. package=com.other\n")
-    check("another package's shedding is no problem", verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])["verdict"] == "green")
+    saved = verdict.SHED_IDS
+    verdict.SHED_IDS = root / "shed-ids.txt"
+    try:
+        shed_line = ("12-25 15:29:58.{ms}   556  1566 E NotificationService: Package enqueue rate is 5.476292. "
+                     "Shedding 0|io.github.sanieldous.napreceiver.debug|{id}|null|10209. package=io.github.sanieldous.napreceiver.debug\n")
+        with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+            log.write(
+                "12-25 15:29:57.000  5000  5010 I TestRunner: started: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n"
+                + shed_line.format(ms="034", id=1) + shed_line.format(ms="034", id=1)
+                + shed_line.format(ms="100", id=4) + shed_line.format(ms="200", id=9001)
+                + "12-25 15:29:58.300   556  1566 E NotificationService: Package enqueue rate is 7.1. Shedding 0|com.other|1|null|10300. package=com.other\n"
+                "12-25 15:29:59.000  5000  5010 I TestRunner: finished: aMute(io.github.sanieldous.napreceiver.MonitoringE2eTest)\n")
+        # Without the list every id of the app is red, each line once; other packages never count.
+        report = verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])
+        shed = sorted(p for p in report["problems"] if verdict.SHEDDING in p)
+        check("without shed-ids.txt every shed of the app is red, once per line, other packages not",
+              report["verdict"] == "red" and shed == [
+                  f"run 1: {verdict.SHEDDING}: notification 1, 1 time(s) during `MonitoringE2eTest.aMute`",
+                  f"run 1: {verdict.SHEDDING}: notification 4, 1 time(s) during `MonitoringE2eTest.aMute`",
+                  f"run 1: {verdict.SHEDDING}: notification 9001, 1 time(s) during `MonitoringE2eTest.aMute`"])
+        verdict.SHED_IDS.write_text("# x\n\nignore 9001  # burst\nreport 1     # paced later\n", encoding="utf-8")
+        report = verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])
+        shed = [p for p in report["problems"] if verdict.SHEDDING in p]
+        check("an id the list ignores is not counted, one it reports is listed only, any other is red",
+              shed == [f"run 1: {verdict.SHEDDING}: notification 4, 1 time(s) during `MonitoringE2eTest.aMute`"]
+              and report["shed_reported"] == ["run 1: notification 1, 1 time(s) during `MonitoringE2eTest.aMute`"])
+        check("the job's summary lists a reported shed",
+              any("reports only: run 1: notification 1" in line for line in verdict.job_markdown(
+                  {"name": "x", "runs": 1}, report)))
+        with gzip.open(root / "rep-1" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+            log.write(shed_line.format(ms="034", id=1) + shed_line.format(ms="200", id=9001))
+        report = verdict.judge_job(verdict.read_runs(root, 1), "versions@35", [], [])
+        check("reported and ignored sheds alone leave the job green", report["verdict"] == "green" and report["shed_reported"])
+        for bad in ("fail 4\n", "ignore\n", "report one\n", "ignore 4 5\n"):
+            verdict.SHED_IDS.write_text(bad, encoding="utf-8")
+            try:
+                verdict.shed_ids()
+                check(f"shed-ids.txt: {bad.strip()!r} is an error", False)
+            except ValueError:
+                check(f"shed-ids.txt: {bad.strip()!r} is an error", True)
+    finally:
+        verdict.SHED_IDS = saved
 
 report = judge([[A, ("B", "b", "failed")]], fault="alarm-silent")
 check("a counter-proof job lists its failures as failed", report["failed"] == ["B.b"])
@@ -603,7 +629,7 @@ row = verdict.counter_proof(jobs, texts)[0]
 check("State ALARM in another wait does not catch the fault", row["verdict"] != "caught" and "O.back" in row["missing"][0])
 
 # A connection lost inside the emulator: named only when the camera saw a silent connection and the
-# failing test's own connect in that second timed out (coordinator's rule, issue #361, question 2).
+# failing test's own connect in that second timed out (the owner's decision in issue #361).
 CAMERA_SILENT = ("2026/12/25 12:33:09 INF [RTSP] [conn 127.0.0.1:43364] opened\n"
                  "2026/12/25 12:33:15 INF [RTSP] [conn 127.0.0.1:55088] opened\n"
                  "2026/12/25 12:33:16 INF [RTSP] [conn 127.0.0.1:43364] closed: EOF\n"
@@ -645,12 +671,54 @@ check("a timeout long after the connect names nothing",
 check("a line in that second that is no connect names nothing",
       lost_job(CAMERA_SILENT, "12:33:09.700 Monitor: playback state 2\n12:33:12.723 Watchdog: cause CONNECT_TIMEOUT\n")
       ["lost_connection_failures"] == [])
+
+
+def lost_with_scan(clock):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, [[A, ("S", "s", "failed")]])
+        (root / "camera.log").write_text(CAMERA_SILENT, encoding="utf-8")
+        (root / "rep-1" / "evidence").mkdir()
+        (root / "rep-1" / "evidence" / "S.s.diagnostic.txt").write_text(OWN_LOG, encoding="utf-8")
+        (root / "rep-1" / "logcat.txt").write_text(
+            f"12-25 {clock}   483   501 D WifiNl80211Manager: Scan result ready event\n"
+            f"12-25 {clock}   483   501 D WifiNative: Scan result ready event\n", encoding="utf-8")
+        return verdict.judge_job(verdict.read_runs(root, 1), "versions@33", [], [], "", (), False, verdict.silent_connections(root))
+
+
+beside, apart = lost_with_scan("12:33:09.974"), lost_with_scan("12:33:14.000")
+check("a connection lost beside a completed Wi-Fi scan says so, one apart from it does not",
+      beside["lost_at_scan"] == ["S.s"] and apart["lost_at_scan"] == [] and apart["lost_connection_failures"] == ["S.s"]
+      and "around a Wi-Fi scan in the guest" in "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, beside))
+      and "around a Wi-Fi scan in the guest" not in "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, apart)))
+check("the scans of a run are counted once each and reported only",
+      beside["wifi_scans"] == [1] and "per run: 1 (reported only)" in "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, beside)))
+
+
+def log_report(lines):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, [[A]])
+        (root / "rep-1" / "logcat.txt").write_text("".join(f"12-25 12:00:00.000  1  2 I {line}\n" for line in lines), encoding="utf-8")
+        return verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
+
+
+late = log_report(["TestRunner: finished: b(io.example.B)", "TestRunner: run started: 3 tests"])
+whole = log_report(["TestRunner: run started: 3 tests", "TestRunner: started: b(io.example.B)"])
+check("a log that lost the start of its run is red, a whole one and one that names no test are not",
+      late["verdict"] == "red" and any("lost its start" in p for p in late["problems"])
+      and whole["verdict"] == "green" and log_report(["Other: line"])["verdict"] == "green")
 check("a passing test is never named", lost_job(CAMERA_SILENT, OWN_LOG, "passed")["lost_connection_failures"] == [])
 check("without camera.log nothing is named", lost_job("", OWN_LOG)["lost_connection_failures"] == [])
 named = entry(lost_job(CAMERA_SILENT, OWN_LOG), "versions@33", name="1 Android versions, API 33, shard 1")
 code, text = run_report([named])
 check("the report lists the job as one that may be restarted once by hand, and stays red",
-      code == 1 and "May be restarted once by hand (issue #361)" in text and "| 1 Android versions, API 33, shard 1 | `S.s` | none |" in text)
+      code == 1 and "May be restarted once by hand (decided in issue #361)" in text and "| 1 Android versions, API 33, shard 1 | `S.s` | none |" in text)
+crashed_too = lost_job(CAMERA_SILENT, OWN_LOG)
+crashed_too["problems"].append("run 1: SystemUI crashed")
+code, text = run_report([entry(crashed_too, "versions@33", name="1 Android versions, API 33, shard 1")])
+check("a problem beside it stands under other failures, so the job is not restarted unseen",
+      "| 1 Android versions, API 33, shard 1 | `S.s` | 1 problem(s) |" in text)
 code, text = run_report([green_job])
 check("a run without such a failure has no restart section", "May be restarted" not in text)
 

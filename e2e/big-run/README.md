@@ -175,7 +175,9 @@ wlan0 got no IPv4 address within a minute or the lookup ends in "unreachable" or
 lookup that cannot run (no Wi-Fi network in `dumpsys connectivity`) or gives nothing to judge is
 written down as "unknown" and boots nothing again.
 
-The re-boot is the owner's choice in issue #361. `REBOOT_ON_NO_ROUTE` in the env of the matrix job
+The owner decided the re-boot (issue #361, closed): the broken Wi-Fi is the test setup's, not the
+app's, it may be checked before the tests, and the new boot does not count as repeating a test.
+`REBOOT_ON_NO_ROUTE` in the env of the matrix job
 of `big-run.yml` (default `true`) switches it: with `false` there is one boot, and a boot without
 the path is an environment failure at once. It is an env and not an input because
 `workflow_dispatch` takes at most ten inputs.
@@ -202,8 +204,13 @@ fell in (or "between tests"):
   it did not set up. The Google APIs images crash in `LowPowerWarningsController` at a faked battery
   level of 20 % or less ("Unknown authority com.google.android.flipendo.api"), seen on API 35 and 36.
 - **Android dropped notification updates of the app** (NotificationManagerService: "Package enqueue
-  rate is … Shedding … package=<the app>"): a state the app showed would be missing from the
-  notification.
+  rate is … Shedding 0|<the app>|<id>|…"): a lost ring, or a notification that keeps an old state.
+  `e2e/shed-ids.txt`, shared with the pull requests' `e2e/shed-notifications.py`, lists the ids that
+  do not fail: `ignore <id>` is never counted, `report <id>` is listed in the report only. Without
+  the file every id of the app is red. Android logs at most one shed in 5 s for the whole phone.
+
+`suite.sh` enlarges the log buffer to 64 MB, because the image's own buffer lost the start of longer
+runs. A log that begins after its run's first test is red: these checks then saw only a part of it.
 
 The summary counts, per run, the taps after typing that `tapAfterTyping` (`CameraPath.kt`) had to
 repeat because the first brought no result ("tapping <tag> again" in logcat). The first tap waits
@@ -236,11 +243,23 @@ network completed the handshake on the host's side and lost it on the way to the
 is named "environment: a connection was lost inside the emulator" only when `camera.log` has such
 a connection (open at least 5 s, no session, no request, closed by EOF) and the failing test's
 own lines (its failure, `evidence/<Class>.<method>.diagnostic.txt`) show its connect within a
-second of it and a timeout within 15 s. The test stays red. By the rule for issue #361 (question
-2) such a job may be restarted once by hand, said so; the report lists these jobs under "May be
-restarted once by hand". Tests that hold a connection on purpose (`OutageE2eTest`'s hold of the
+second of it and a timeout within 15 s. The owner decided (issue #361, closed): the test stays red
+and is named, and its job may be restarted once by hand, which is stated wherever the run's result
+is; because the cause is the test setup and not the app, that does not count as repeating a test.
+The report lists these jobs under "May be restarted once by hand". A job with any other failure
+beside it is a finding and is not restarted. Tests that hold a connection on purpose (`OutageE2eTest`'s hold of the
 last packet, the soak's outages) also leave such connections in `camera.log`; they name nothing,
 because no test of theirs failed with a timeout in that second.
+
+**Wi-Fi scans in the guest.** All five lost connections known by 25 December 2026 had a Wi-Fi scan
+complete 0.3 to 1.1 s after the connect, and four of them were the first connect after
+`IdlePhoneE2eTest` switched location back on, which starts scans. Two gaps in the sound ("video not
+ready", then "sound output ran dry", last fed about 600 ms before; run 51802830370, API 33 and 35)
+had one 0.1 s before the output ran dry. That is a coincidence in time seen 7 of 7 times, not an
+experiment. So `e2e/quiet-emulator.sh` keeps the emulator from scanning while it is connected, the
+report counts the scans of every run, and the label of a lost connection says "around a Wi-Fi scan in
+the guest" when one completed from 1 s before to 2 s after the connect. A phone scans too: `WifiScanE2eTest`
+(block 1) asks for scans while the camera plays and expects no outage.
 
 The ear probe (`EarDelayProbeTest`, `EarDelayProbeLastTest`, shard 1 of the versions block) may skip
 "at times" on the API 35 and 36 images, when their audio driver fails; a skipped probe measured

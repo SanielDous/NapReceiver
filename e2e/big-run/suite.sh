@@ -61,6 +61,10 @@ if [[ "${EAR:-}" == true ]]; then
 fi
 
 bash "$(dirname "$0")/../quiet-emulator.sh"
+# The whole log of a run: with the image's own buffer 22 of 45 logs of trial 51821537087 had lost the
+# start of the run, and what verdict.py looks for in them (crashes, notifications Android dropped)
+# with it. verdict.py says so should a log begin late again.
+adb logcat -G 64M || echo "::warning::Could not enlarge the log buffer."
 for k in $(seq 1 "$runs"); do
   echo "::group::Run $k of $runs"
   run="$out/rep-$k"
@@ -109,6 +113,7 @@ for k in $(seq 1 "$runs"); do
   [[ -d "$reports" ]] && mv "$reports" "$run/report"
   [[ -d "$additional" ]] && mv "$additional" "$run/additional"
   adb logcat -d 2> /dev/null | gzip > "$run/logcat.txt.gz" || true
+  adb logcat -g > "$run/logcat-buffers.log" 2>&1 || true
   adb pull "$evidence_dir" "$run/evidence" > /dev/null 2>&1 || true
   if [[ "$code" != 0 ]]; then
     echo "Run $k of $runs failed (Gradle exit code $code)."

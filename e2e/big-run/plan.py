@@ -79,7 +79,7 @@ BLOCKS = [
     # e2e/shard-args.sh keeps out of the shards) run beside them.
     # Shard 1 (about 14 minutes of tests a run, three runs) also runs the ear's probe, early and late.
     Block("versions", "1", "Android versions", "suite", apis=APIS, sharded=True,
-          own_classes=["ScreenPictureSequencesE2eTest", "ShortHoldAllSessionsE2eTest"], ear_shard=1),
+          own_classes=["ScreenPictureSequencesE2eTest", "ShortHoldAllSessionsE2eTest", "WifiScanE2eTest"], ear_shard=1),
     Block(
         "soak", "2", "Soak, two hours", "suite",
         arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],

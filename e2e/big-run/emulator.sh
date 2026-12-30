@@ -170,7 +170,7 @@ end_emulator() {
 
 # At most this many boots in all for one job (the first and two more). REBOOT_ON_NO_ROUTE=false
 # (big-run.yml, env of the matrix job) boots once: a boot without the route is then an environment
-# failure at once (issue #361, the owner's choice between the two).
+# failure at once (the owner decided for the new boot, issue #361).
 BOOTS=3
 [[ "${REBOOT_ON_NO_ROUTE:-true}" == true ]] || BOOTS=1
 
