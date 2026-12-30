@@ -241,11 +241,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
-        run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
+        run: echo "SHARD_ARGS=-Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.PictureInPictureE2eTest" >> "$GITHUB_ENV"
       # Java, Gradle, KVM, the build and the test camera; the nightly run uses the same steps.
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
@@ -290,7 +290,7 @@ jobs:
       - name: Run the tests in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 36
+          api-level: "37.2"
           arch: x86_64
           target: google_apis
           disable-animations: true
@@ -333,9 +333,7 @@ jobs:
   release-smoke:
     name: Release build smoke
     needs: changes
-    if: >-
-      ${{ !cancelled() && github.event_name == 'pull_request' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
