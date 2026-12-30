@@ -32,3 +32,4 @@ no-grace-period      suite                OutageE2eTest.aHangWithoutADisconnectI
 not-sticky           lifecycle            Lifecycle.kill | did not start the app's service again
 lag-reconnect-restarts suite             SoundLagE2eTest.aLagReconnectIntoACameraThatDiesAlarmsOnTime SoundLagE2eTest.soundFarBehindGetsANewConnectionThatIsNoOutage | waiting until the alarm\. State OFF | connected again:
 summary-posted-again lifecycle            Lifecycle.takeover | the new process posted the summary again
+quiet-by-update      suite                ResumeAfterDeathTest.aQuickAcknowledgeEndsTheRingOfTheNoticeAlsoInABurstOfUpdates | the notice is quiet: flags

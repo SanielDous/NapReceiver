@@ -14,4 +14,5 @@ internal object Faults {
     const val notSticky: Boolean = false
     const val lagReconnectRestarts: Boolean = false
     const val summaryPostedAgain: Boolean = false
+    const val quietByUpdate: Boolean = false
 }

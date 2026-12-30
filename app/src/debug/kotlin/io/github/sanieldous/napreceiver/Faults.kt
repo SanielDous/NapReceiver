@@ -36,4 +36,7 @@ internal object Faults {
 
     /** The summary of the notices left by a process that died is not taken over but posted again. */
     val summaryPostedAgain: Boolean = fault == "counterproof:summary-posted-again"
+
+    /** The acknowledgement posts the quiet notice over the ringing one, an update Android may drop. */
+    val quietByUpdate: Boolean = fault == "counterproof:quiet-by-update"
 }
