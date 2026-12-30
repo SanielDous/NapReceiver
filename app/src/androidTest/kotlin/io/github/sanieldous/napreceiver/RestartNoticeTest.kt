@@ -75,6 +75,8 @@ class RestartNoticeTest {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
         clear()
+        // Some tests post first thing.
+        Cleanup.waitUntilRemovalsEnd(context)
         // The emulator is no phone on a bedside table: the tests say what the checks see.
         DeviceChecks.fixedForTests = READY
         MonitorMode.notice = ""

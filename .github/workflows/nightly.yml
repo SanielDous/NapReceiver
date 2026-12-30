@@ -62,7 +62,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
-        run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
+        run: |
+          echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
+          python3 -I e2e/test_shard_args.py --classes ${{ matrix.shard }} > "$RUNNER_TEMP/shard-classes.txt"
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
       # --offline as in ci.yml: the preparation downloaded everything the test runs need.
@@ -76,7 +78,7 @@ jobs:
           script: bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
       - name: List the failed and flaky tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --repeats "API ${{ matrix.api }}, shard ${{ matrix.shard }}" nightly-results
+        run: python3 -I e2e/junit-summary.py --repeats --classes "$RUNNER_TEMP/shard-classes.txt" "API ${{ matrix.api }}, shard ${{ matrix.shard }}" nightly-results
       # Issue #370: Android dropped an update of one of the app's notifications.
       - name: Check that Android dropped no update of the app's notifications
         if: always()

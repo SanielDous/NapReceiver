@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# Prints the Gradle argument that picks the test classes of one of the six shards in which the
-# pipeline runs the end-to-end tests in parallel (spec 13.4). Usage: shard-args.sh 1|2|3|4|5|6
+# Prints the Gradle argument that picks the test classes of one of the seven shards in which the
+# pipeline runs the end-to-end tests in parallel (spec 13.4). Usage: shard-args.sh 1|2|3|4|5|6|7
 #
-# Shards 1 to 5 name their classes; shard 6 runs every class that is not named there, so a new
+# Shards 1 to 5 and 7 name their classes; shard 6 runs every class that is not named there, so a new
 # test class always runs, in shard 6. Name only classes that exist on main: the test runner fails
 # on a class it cannot load. The lists are balanced by the run time of the classes, and the classes
 # run in the order given.
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
+# Seven shards since 30.12.2026: with every pull request then open the six would have had about 1050
+# to 1120 s of tests, and one runner took 1135 s for a list that took 1037 s on another (shard 2,
+# CI 52817600258 and 52817610179). Shard 7 took CameraFlowUiTest from shard 1, StreamFormatsE2eTest
+# from 2, VideoAfterHoursE2eTest and DecoderErrorE2eTest from 3, CameraSoundE2eTest and
+# FullScreenControlsE2eTest from 4 and DeviceNotesE2eTest from 5. The catch-all gave
+# AlarmToneMissingE2eTest and SetupPicturesTest to shard 2 and CameraPicturesTest to shard 3.
+# Expected with #306, #364, #367 and #396: 925 / 935 / 935 / 905 / 935 / 920 / 915 s; a slow runner
+# takes up to 5 % more. The notes below are the history of the lists.
 # Current balance (25.12.2026; the history of the lists follows below). The catch-all had grown to
 # 1449 s of tests (SoundLagE2eTest alone 506 s) and took 29 of the 30 minutes of its job (CI
 # 51815009218; CI 51809089535 was cancelled by the limit). The first run of the new lists (CI
@@ -63,7 +71,6 @@ shard1=(
   OutageE2eTest
   AlarmRepeatE2eTest
   AlarmFromServiceE2eTest
-  CameraFlowUiTest
   ReturnSoonerE2eTest
   HearingAndChecksUiTest
   SystemBarsE2eTest
@@ -82,14 +89,14 @@ shard1=(
 shard2=(
   HomeLayoutUiTest
   VideoRepairE2eTest
-  StreamFormatsE2eTest
+  SetupPicturesTest
+  AlarmToneMissingE2eTest
   ResumeAfterDeathTest
 )
 shard3=(
-  VideoAfterHoursE2eTest
+  CameraPicturesTest
   MonitoringE2eTest
   BackgroundFallbackE2eTest
-  DecoderErrorE2eTest
   PictureInPictureE2eTest
   NavigationUiTest
   PictureInPictureLifecycleE2eTest
@@ -99,14 +106,11 @@ shard3=(
 )
 shard4=(
   NotificationPictureE2eTest
-  CameraSoundE2eTest
-  FullScreenControlsE2eTest
   AlarmToneE2eTest
   SoundLagE2eTest
 )
 shard5=(
   CameraSetupUiTest
-  DeviceNotesE2eTest
   WifiLossE2eTest
   ScreensUiTest
   MonitoringScenariosE2eTest
@@ -122,6 +126,15 @@ shard5=(
   AlarmLeavesScreensTest
   AlarmPlayerTest
   MediaCardTest
+)
+shard7=(
+  CameraFlowUiTest
+  StreamFormatsE2eTest
+  VideoAfterHoursE2eTest
+  DecoderErrorE2eTest
+  DeviceNotesE2eTest
+  CameraSoundE2eTest
+  FullScreenControlsE2eTest
 )
 
 # Classes that only the big run runs (e2e/big-run on the branch ci/big-run), never a shard of a
@@ -144,6 +157,7 @@ case "${1:-}" in
   3) echo "$argument.class=$(classes "${shard3[@]}")" ;;
   4) echo "$argument.class=$(classes "${shard4[@]}")" ;;
   5) echo "$argument.class=$(classes "${shard5[@]}")" ;;
-  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}" "${bigRunOnly[@]}")" ;;
-  *) echo "usage: $0 1|2|3|4|5|6" >&2; exit 2 ;;
+  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}" "${shard7[@]}" "${bigRunOnly[@]}")" ;;
+  7) echo "$argument.class=$(classes "${shard7[@]}")" ;;
+  *) echo "usage: $0 1|2|3|4|5|6|7" >&2; exit 2 ;;
 esac
