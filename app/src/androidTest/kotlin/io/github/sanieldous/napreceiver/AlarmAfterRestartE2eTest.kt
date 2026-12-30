@@ -316,6 +316,10 @@ class AlarmAfterRestartE2eTest {
     /** The alarm notification of a process that died under an alarm nobody acknowledged; its post time. */
     private fun leaveUnacknowledgedAlarm(): Long {
         val id = storeCamera()
+        // Each restart from a calm rate of posts, whatever run ended just before: the end of one run
+        // and the resume of the next with its alarm are more posts at once than Android takes, and
+        // it dropped an update of the ongoing notification (CI 52787097942, 6 posts a second).
+        SystemClock.sleep(RATE_FALLS_MS)
         notifications.notify(
             ALARM_ID,
             Notification.Builder(context, NotificationChannels.ALARM)
@@ -396,6 +400,12 @@ class AlarmAfterRestartE2eTest {
         const val CONNECT_MS = 30_000L
         const val ALARM_MS = 40_000L
         const val POLL_MS = 20L
+
+        /**
+         * After this long without a post, Android's moving average (0.7 of the old value on Android
+         * 15, the rest from the gap) lets five posts in a row through, whatever came before.
+         */
+        const val RATE_FALLS_MS = 4_000L
 
         /** The app waits 2 s for the old notification and looks once more 1 s after its post; with room. */
         const val WAIT_ENDS_MS = 4_000L
