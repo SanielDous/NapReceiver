@@ -322,6 +322,12 @@ crashed = judge([[A, ("android-test", "testRunFailed", "failed")]], fault="alarm
 check("a crashed test process is a problem", crashed["verdict"] == "red" and any("crashed" in p for p in crashed["problems"]))
 rows = {row["fault"]: row for row in verdict.counter_proof([{"meta": {"fault": "alarm-silent"}, "report": crashed}], {"alarm-silent": (["suite"], [])})}
 check("a crash in a fault job does not count as a catch", rows["alarm-silent"]["verdict"] == "INCOMPLETE")
+# CI 52820365667, shard 6: the emulator vanished, no test ran, and Gradle ended with BUILD SUCCESSFUL.
+# This one entry was all there was. It is red here whatever Gradle says, and catches no fault.
+vanished = [("android-test", "testRunFailed", "failed")]
+for per_run in ([vanished], [vanished] * 3, [[A], vanished, [A]]):
+    report = judge(per_run, statuses=[0] * len(per_run))
+    check(f"an emulator that vanished is red ({len(per_run)} runs)", report["verdict"] == "red" and report["problems"])
 
 # The report: the counter-proof table.
 jobs = [
