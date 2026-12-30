@@ -329,6 +329,21 @@ for per_run in ([vanished], [vanished] * 3, [[A], vanished, [A]]):
     report = judge(per_run, statuses=[0] * len(per_run))
     check(f"an emulator that vanished is red ({len(per_run)} runs)", report["verdict"] == "red" and report["problems"])
 
+# A planned class without a result in every run: no "missing in a run", all the same red.
+def judge_planned(per_run, planned):
+    with tempfile.TemporaryDirectory() as folder:
+        runs(Path(folder), per_run)
+        return verdict.judge_job(verdict.read_runs(Path(folder), len(per_run)), "versions@36", [], [], planned=planned)
+
+
+check("a planned class that left no result in any run is red",
+      any("1 of 2 planned test classes left no result: Gone" in p for p in judge_planned([[A], [A]], {"A", "Gone"})["problems"]))
+check("all planned classes there is green", judge_planned([[A], [A]], {"A"})["verdict"] == "green")
+prefix = f"-Pandroid.testInstrumentationRunnerArguments"
+check("class= names the planned classes",
+      verdict.planned_classes(f"{prefix}.class=io.x.A,io.x.B#one {prefix}.networkFaults=all") == {"A", "B"})
+check("a job without a class argument plans none", verdict.planned_classes("-PappVersion=1") == set() == verdict.planned_classes(""))
+
 # The report: the counter-proof table.
 jobs = [
     {"meta": {"fault": "alarm-silent"}, "report": judge([[A, ("B", "b", "failed")]], fault="alarm-silent")},
@@ -496,7 +511,10 @@ check("job names are unique", len({job["name"] for job in jobs}) == len(jobs))
 own = plan.test_classes(root / "app/src/androidTestBigRun")
 for job in jobs:
     if job["block"] == "versions" and ".notClass=" in job["arguments"]:
-        check("the last shard leaves out the big run's classes", all(f".{name}" in job["arguments"] for name in own))
+        check("the shard of all others leaves out the big run's classes", all(f".{name}" in job["arguments"] for name in own))
+        others = set(plan.shard_classes(int(job["shard"]), root))
+        check(f"plan.py and verdict.py expect the same classes there: {sorted(others ^ verdict.planned_classes(job['arguments']))}",
+              others == verdict.planned_classes(job["arguments"]))
 ear_jobs = [job for job in jobs if job["ear"]]
 check("the ear's probe runs in shard 1 of each Android version",
       sorted((job["block"], job["shard"], job["api"]) for job in ear_jobs) == [("versions", "1", api) for api in plan.APIS])

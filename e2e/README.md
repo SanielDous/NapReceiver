@@ -328,7 +328,7 @@ gh workflow run big-run.yml --ref <branch>                                # ever
 gh workflow run big-run.yml --ref <branch> -f blocks=versions -f apis=37.2 -f repeats=1
 ```
 
-It runs at most 12 jobs at once and block 7 (input `parallel`), so that a pull request keeps its 7 runners (GitHub gives the repository 20);
+It runs at most 11 jobs at once and block 7 (input `parallel`), so that a pull request keeps its 8 runners (GitHub gives the repository 20);
 start one big run at a time and cancel one you no longer need. How it works, how to read its
 verdict and how to add a block: [big-run/README.md](big-run/README.md).
 

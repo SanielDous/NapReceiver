@@ -69,7 +69,7 @@ on:
         description: >-
           Jobs of the matrix at once (block 7 takes one more runner); see e2e/big-run/README.md, "Runners"
         type: number
-        default: 12
+        default: 11
   workflow_call:
     inputs:
       blocks:
@@ -98,7 +98,7 @@ on:
         default: ''
       parallel:
         type: number
-        default: 12
+        default: 11
       # Set only by a caller: tells the run that it was called, so that it leaves the issue alone.
       caller:
         type: string
@@ -146,7 +146,7 @@ jobs:
           SOAK_EVENT_MINUTES: 5
           TESTS: ${{ inputs.tests }}
           VARIANTS: ${{ inputs.variants }}
-          PARALLEL: ${{ inputs.parallel || 12 }}
+          PARALLEL: ${{ inputs.parallel || 11 }}
           CALLER: ${{ inputs.caller }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && -z "$CALLER" ]]; then set -a; source .github/big-run-trial.env; set +a; fi
@@ -216,8 +216,8 @@ jobs:
     strategy:
       fail-fast: false
       # GitHub runs 20 jobs of a public repository at once, for every workflow together. The run
-      # takes 12 by default (input parallel) and block 7 one more, so that a pull request's CI still
-      # finds its 7 (e2e/big-run/README.md, "Runners").
+      # takes 11 by default (input parallel) and block 7 one more, so that a pull request's CI still
+      # finds its 8 (e2e/big-run/README.md, "Runners").
       max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
@@ -393,7 +393,7 @@ jobs:
         run: |
           docker logs napreceiver-camera > "$BIG_RUN_OUT/camera.log" 2>&1 || true
           python3 -I e2e/big-run/verdict.py job "$BIG_RUN_OUT" --name "$NAME" --scope "$SCOPE" \
-            --fault "$FAULT" --runs "$RUNS" --out "$BIG_RUN_OUT/verdict" --job-url "$JOB_URL"
+            --fault "$FAULT" --runs "$RUNS" --out "$BIG_RUN_OUT/verdict" --job-url "$JOB_URL" --arguments="$ARGUMENTS"
           # The soak lists the process's open files by kind before and after the first alarm and
           # at the end (SoakE2eTest.fdKinds); shown in the job summary, read as text only.
           find "$BIG_RUN_OUT" -name soak-fds.txt -print0 | while IFS= read -r -d '' list; do

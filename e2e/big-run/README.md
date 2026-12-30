@@ -71,11 +71,11 @@ calls it, and a step in "Report" that judges its results with `verdict.py job`.
 ### Runners
 
 GitHub runs 20 jobs of a public repository at once, for all workflows together, and the pull
-requests need theirs: a pull request's CI holds 7 at its widest (six shards and the release smoke
-test). So the matrix runs at most 12 jobs at once by default (input `parallel`, 1 to 16; it sets
-`max-parallel`), and block 7 one more: 13, which leaves 7 for one pull request. With 7 at once the
-full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 it takes
-about 5 to 6. Start one run of the big run at a time, and cancel a run you no longer need; while
+requests need theirs: a pull request's CI holds 8 at its widest (seven shards and the release smoke
+test). So the matrix runs at most 11 jobs at once by default (input `parallel`, 1 to 16; it sets
+`max-parallel`), and block 7 one more: 12, which leaves 8 for one pull request. With 7 at once the
+full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 and fewer
+shards about 5 to 6. Start one run of the big run at a time, and cancel a run you no longer need; while
 it runs, start the CI of one pull request at a time.
 
 Block 8 runs only the classes that need no switch of debug builds: the release build is not
@@ -164,6 +164,9 @@ into the summary of the run. A test is
   scope; an entry allows a test that skips in every run, or, if its reason begins with "at
   times:", one that skips in some runs and passes in the others,
 - **missing in a run** when it did not run in a run in which others did: the run broke off.
+
+A job is red as well when a test class it was told to run (its Gradle arguments, `planned_classes`)
+left no result in a run: a class that is missing in every run is missing in none compared with the others.
 
 **A boot without a Wi-Fi path to the host.** In some boots the emulator's Wi-Fi has no path to the host at all: Android never validates it,
 DNS to 10.0.2.3 over wlan0 is refused, and every socket bound to wlan0 gets ENETUNREACH, while

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The verdict of the big run (e2e/big-run/README.md): strict, so that a green run can be trusted.
 
-  verdict.py job <results directory> --name N --scope block@api [--fault F] --runs K --out DIR
+  verdict.py job <results directory> --name N --scope block@api [--fault F] --runs K --out DIR [--arguments=GRADLE_ARGUMENTS]
       Reads the runs rep-1 .. rep-K of one job (JUnit XML, the exit code of Gradle in rep-k/status),
       writes DIR/verdict.json and DIR/summary.md, prints the summary and exits with 1 when the job
       is red. A counter-proof job (--fault) never exits with 1: the report judges it.
@@ -45,6 +45,23 @@ def load_summary_module():
 
 
 SUMMARY = load_summary_module()
+
+TEST_CLASS = re.compile(r"^[ \t]*@Test\b|^@RunWith\b", re.M)
+CLASS_ARGUMENT = re.compile(r"-Pandroid\.testInstrumentationRunnerArguments\.(class|notClass)=(\S+)")
+
+
+def planned_classes(arguments, root=HERE.parent.parent):
+    """The simple names of the test classes a job was told to run, from its Gradle arguments: those
+    of class=, or with notClass= every other one of app/src/androidTest and app/src/androidTestBigRun.
+    Empty without such an argument (block 3, block 7)."""
+    match = CLASS_ARGUMENT.search(arguments or "")
+    if not match:
+        return set()
+    listed = {item.split("#", 1)[0].rsplit(".", 1)[-1] for item in match.group(2).split(",") if item}
+    if match.group(1) == "class":
+        return listed
+    sources = [path for folder in ("androidTest", "androidTestBigRun") for path in (root / "app/src" / folder).rglob("*.kt")]
+    return {path.stem for path in sources if TEST_CLASS.search(path.read_text(encoding="utf-8"))} - listed
 
 
 # --- the lists ---------------------------------------------------------------------------------
@@ -534,9 +551,10 @@ def read_runs(directory, runs):
 
 
 CRASH_PREFIX = "android-test.testRunFailed"
+MISSING_CLASSES_NAMED = 10
 
 
-def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_failure=False, silent=()):
+def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_failure=False, silent=(), planned=()):
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
               "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {},
@@ -556,6 +574,11 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
             report["problems"].append(f"run {k}: no test ran (Gradle exit code {run['status']})")
         elif not any(outcome in ("passed", "failed") for outcome, _ in run["cases"].values()):
             report["problems"].append(f"run {k}: no test passed or failed, every one was skipped")
+        # A class that is missing in every run is no "incomplete" test: no run knows its tests.
+        silent_classes = sorted(set(planned) - {name.split(".", 1)[0] for name in run["cases"]}) if run["cases"] else []
+        if silent_classes:
+            report["problems"].append(f"run {k}: {len(silent_classes)} of {len(planned)} planned test classes left no result: "
+                                      f"{', '.join(silent_classes[:MISSING_CLASSES_NAMED])}{', ...' if len(silent_classes) > MISSING_CLASSES_NAMED else ''}")
         for item in run["unreadable"]:
             report["problems"].append(f"run {k}: unreadable result file {item}")
         failures = [name for name, (outcome, _) in run["cases"].items() if outcome == "failed"]
@@ -708,7 +731,8 @@ def command_job(arguments):
             "url": arguments.job_url or ""}
     boot_lines, environment_failure = boots(Path(arguments.directory))
     report = judge_job(runs, arguments.scope, known_failures(), allowed_skips(), arguments.fault or "",
-                       boot_lines, environment_failure, silent_connections(Path(arguments.directory)))
+                       boot_lines, environment_failure, silent_connections(Path(arguments.directory)),
+                       planned_classes(arguments.arguments))
     out = Path(arguments.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}, indent=1), encoding="utf-8")
@@ -1025,6 +1049,9 @@ def main(argv=None):
     job.add_argument("--runs", type=int, required=True)
     job.add_argument("--out", required=True)
     job.add_argument("--job-url", default="")
+    # The Gradle arguments that picked the job's tests, given as --arguments=...: every class they
+    # name must have left a result in each run.
+    job.add_argument("--arguments", default="")
     report = commands.add_parser("report")
     report.add_argument("directory", type=Path)
     report.add_argument("--out", required=True)
