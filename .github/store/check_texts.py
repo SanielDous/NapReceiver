@@ -11,14 +11,18 @@ an emoji counts as two.
 The rule for whatever uploads these texts (the Play workflows, R7): a text is the content of its
 file, UTF-8 without a byte order mark, with line breaks (\\n or \\r\\n) at its end removed; nothing
 else is stripped. This check measures exactly that, so a title of 30 characters plus a final line
-break fits.
+break fits. Tags count like any other characters.
+
+Markup (issue #376): the headings of full_description.txt are bold, each a line of its own of the
+form <b>Heading:</b>. No other tag is allowed there, and none at all in the other texts, which
+Google Play shows as they are.
 
 Each language folder needs a title.txt. A missing metadata folder is no error: the store listing
 may come later than this check.
 
 The languages against each other (review of the public texts, December 2026): every
 full_description.txt has the shape of the English one (en-US), line by line: an empty line, a
-bullet ("- "), a footnote ("* ") or other text in the same places. It holds the same numbers, as
+bullet ("- "), a footnote ("* "), a bold heading or other text in the same places. It holds the same numbers, as
 often (C110, 30 seconds, Android 13; the numbers of a web address do not count), and every name of
 NAMES the English one holds. A changelog has as many lines and bullets ("•" or "- ") as the English
 one of the same version code. Every address of the project site in a store text leads to a page
@@ -46,6 +50,8 @@ NAMES = ["NapReceiver", "TP-Link", "Tapo", "Reolink", "Ring", "Blink", "Arlo", "
 SITE_URL = "https://sanieldous.github.io/NapReceiver/"
 URL = re.compile(r"https?://\S+")
 NUMBER = re.compile(r"\d+")
+HEADING = re.compile(r"<b>[^<>\s][^<>]*:</b>")
+TAG = re.compile(r"</?[A-Za-z][^>\n]*>?")
 ID = re.compile(r"\bid=\"([^\"]+)\"")
 
 
@@ -75,14 +81,32 @@ def check(root):
             if not path.is_file():
                 continue
             try:
-                count = length(store_text(path))
+                text = store_text(path)
             except (ValueError, UnicodeDecodeError) as error:
                 problems.append(f"{path}: {error}")
                 continue
+            count = length(text)
             status = "ok" if count <= limit else "too long"
             print(f"{path.relative_to(root).as_posix()}: {count} of {limit} characters, {status}")
             if count > limit:
                 problems.append(f"{path}: {count} characters, at most {limit} are allowed")
+            problems += [f"{path}: {problem}" for problem in markup(text, path.name == "full_description.txt")]
+    return problems
+
+
+def markup(text, headings):
+    """Tags that are not allowed and, where headings are bold, headings that are not."""
+    problems = []
+    for number, line in enumerate(text.split("\n"), 1):
+        line = line.rstrip("\r")
+        if headings and HEADING.fullmatch(line):
+            continue
+        tag = TAG.search(line)
+        if tag:
+            allowed = "only a whole line <b>Heading:</b> may have tags" if headings else "this text must stay plain"
+            problems.append(f"line {number} holds the tag {tag.group()}; {allowed}")
+        elif headings and shape(line) == "t" and line.rstrip().endswith(":"):
+            problems.append(f"line {number} is a heading without <b>…</b>: {line}")
     return problems
 
 
@@ -94,7 +118,7 @@ def read(path):
 
 
 def shape(text):
-    """One letter per line: e empty, b bullet, f footnote, t other text."""
+    """One letter per line: e empty, b bullet, f footnote, h bold heading, t other text."""
     kinds = []
     for line in text.split("\n"):
         line = line.rstrip("\r")
@@ -104,6 +128,8 @@ def shape(text):
             kinds.append("b")
         elif line.startswith("* "):
             kinds.append("f")
+        elif HEADING.fullmatch(line):
+            kinds.append("h")
         else:
             kinds.append("t")
     return "".join(kinds)
@@ -128,7 +154,7 @@ def check_alike(root):
                 continue
             if shape(text) != shape(english):
                 problems.append(f"{path}: the lines differ in kind from {REFERENCE} "
-                                f"(empty, bullet, footnote, text): {shape(text)} instead of {shape(english)}")
+                                f"(empty, bullet, footnote, heading, text): {shape(text)} instead of {shape(english)}")
             if numbers(text) != numbers(english):
                 problems.append(f"{path}: the numbers differ from {REFERENCE}: "
                                 f"{sorted(numbers(text).elements())} instead of {sorted(numbers(english).elements())}")

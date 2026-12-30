@@ -77,6 +77,30 @@ class CheckTextsTest(unittest.TestCase):
         write(self.root / "en-US" / "title.txt", "a\n" * 15 + "b")  # 31 characters
         self.assertEqual(self.run_main(self.root), 1)
 
+    def test_tags_count_towards_the_limit(self):
+        write(self.root / "en-US" / "title.txt", "title")
+        path = self.root / "en-US" / "full_description.txt"
+        write(path, "<b>Price:</b>\n" + "x" * (4000 - 14))
+        self.assertEqual(self.run_main(self.root), 0)
+        write(path, "<b>Price:</b>\n" + "x" * (4000 - 13))
+        self.assertEqual(self.run_main(self.root), 1)
+
+    def test_only_the_full_description_may_have_tags(self):
+        write(self.root / "en-US" / "title.txt", "title")
+        for name in ("title.txt", "short_description.txt", "changelogs/100.txt"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as other:
+                root = Path(other) / "android"
+                write(root / "en-US" / "title.txt", "title")
+                write(root / "en-US" / name, "<b>Price:</b>")
+                self.assertEqual(self.run_main(root), 1)
+
+    def test_only_whole_headings_are_bold(self):
+        self.assertEqual(check_texts.markup("Text\n<b>Price:</b>\n- a < b, 1 > 0", True), [])
+        for line in ("Price:", "<b>Price:", "Price:</b>", "<b>Price</b>:", "<b>Price</b>", "<b></b>", "<i>Price:</i>",
+                     "- a <b>bold</b> word", "<b>Price:</b> once", "<b><i>Price:</i></b>", "<b"):
+            with self.subTest(line=line):
+                self.assertEqual(len(check_texts.markup("Text\n" + line, True)), 1)
+
 
 LISTING = """Intro with NapReceiver and Tapo C110.*
 
@@ -84,6 +108,8 @@ LISTING = """Intro with NapReceiver and Tapo C110.*
 - Android 13 or newer.
 
 * Footnote: https://sanieldous.github.io/NapReceiver/guide.html#internet
+
+<b>Price:</b>
 Last line."""
 GERMAN = """Einleitung mit NapReceiver und Tapo C110.*
 
@@ -91,6 +117,8 @@ GERMAN = """Einleitung mit NapReceiver und Tapo C110.*
 - Android 13 oder neuer.
 
 * Fußnote: https://sanieldous.github.io/NapReceiver/de/anleitung.html#internet
+
+<b>Preis:</b>
 Letzte Zeile."""
 CHANGELOG = "New:\n• one\n• two"
 
@@ -130,6 +158,10 @@ class ListingsAlikeTest(unittest.TestCase):
 
     def test_a_missing_line_fails(self):
         self.german(GERMAN.replace("\nLetzte Zeile.", ""))
+        self.assertEqual(len(self.problems()), 1)
+
+    def test_a_heading_that_is_not_bold_fails(self):
+        self.german(GERMAN.replace("<b>Preis:</b>", "Preis:"))
         self.assertEqual(len(self.problems()), 1)
 
     def test_another_number_fails(self):
