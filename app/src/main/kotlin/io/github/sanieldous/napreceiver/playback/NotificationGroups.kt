@@ -16,8 +16,9 @@ import java.util.concurrent.TimeUnit
  * The groups of the app's notifications, so that Android never bundles the alarm with them.
  *
  * - The alarm (id 2: the alarm and the test alarm; id 11: the alarm of F41 that monitoring ended)
- *   stands in no group. The two never stand together: the service cancels 2 before it posts 11.
- *   It must not: SystemUI holds back every post of a member of a group for 200 ms before it shows
+ *   stands in no group. The two never stand together: the service cancels 2 before it posts 11,
+ *   and Android takes 11 away when the service goes in front with 1 for a new run.
+ *   It must stand in none: SystemUI holds back every post of a member of a group for 200 ms before it shows
  *   it (`GroupCoalescer`, Android 13 to 16); in a group, the alarm's screen and heads-up came about
  *   0.2 s later (535 ms instead of 277 to 356 ms from the alarm to its screen, API 36).
  * - The notification of monitoring (id 1) stands in a group of its own, without a summary.

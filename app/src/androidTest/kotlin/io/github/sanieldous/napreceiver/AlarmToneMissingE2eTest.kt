@@ -457,11 +457,8 @@ class AlarmToneMissingE2eTest {
         }
         assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
         // Rewritten in its place, not beside it under the id of an alarm of monitoring (issue #395).
-        assertEquals(
-            "one alarm notification:\n${AppGroups.shown(notifications)}",
-            listOf(ENDED_ALARM_ID),
-            notifications.activeNotifications.filter { AppGroups.isTheAlarm(it) }.map { it.id },
-        )
+        val alarm = notifications.activeNotifications.filter { AppGroups.isTheAlarm(it) }.singleOrNull()
+        assertTrue("one alarm notification:\n${AppGroups.shown(notifications)}", alarm != null && AppGroups.isTheEndedAlarm(alarm))
 
         context.startService(MonitorService.acknowledgeIntent(context))
         Phone.waitFor("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
@@ -578,9 +575,6 @@ class AlarmToneMissingE2eTest {
 
         /** Longer than two looks of the service's tick (one a second) at the sentence about the tone. */
         const val STAYS_GONE_MS = 3_000L
-
-        /** `MonitorService.NOTIFICATION_ENDED_ALARM`. */
-        const val ENDED_ALARM_ID = 11
 
         const val TAG = "AlarmToneMissingE2e"
 

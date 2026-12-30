@@ -22,11 +22,11 @@ import org.junit.Assert.assertTrue
  */
 object AppGroups {
 
-    /**
-     * `MonitorService.NOTIFICATION_ALARM`: the alarm and the test alarm;
-     * `NOTIFICATION_ENDED_ALARM`: the alarm of F41 that monitoring ended.
-     */
-    private val ALARM_IDS = setOf(2, 11)
+    /** `MonitorService.NOTIFICATION_ALARM`: the alarm of monitoring and the test alarm. */
+    private const val ALARM_ID = 2
+
+    /** `MonitorService.NOTIFICATION_ENDED_ALARM`: the alarm of F41 that monitoring ended. */
+    private const val ENDED_ALARM_ID = 11
 
     /** Android's own, hidden: `Notification.FLAG_AUTOGROUP_SUMMARY` and `GroupHelper.AUTOGROUP_KEY`. */
     private const val FLAG_AUTOGROUP_SUMMARY = 0x400
@@ -39,17 +39,24 @@ object AppGroups {
     private fun isAndroidsSummary(shown: StatusBarNotification): Boolean =
         shown.notification.flags and FLAG_AUTOGROUP_SUMMARY != 0
 
-    fun isTheAlarm(shown: StatusBarNotification): Boolean =
-        shown.id in ALARM_IDS && shown.notification.channelId == NotificationChannels.ALARM
+    /** Either of the two; a test that knows which one asks for that one. */
+    fun isTheAlarm(shown: StatusBarNotification): Boolean = isTheMonitoringAlarm(shown) || isTheEndedAlarm(shown)
+
+    fun isTheMonitoringAlarm(shown: StatusBarNotification): Boolean =
+        shown.id == ALARM_ID && shown.notification.channelId == NotificationChannels.ALARM
+
+    fun isTheEndedAlarm(shown: StatusBarNotification): Boolean =
+        shown.id == ENDED_ALARM_ID && shown.notification.channelId == NotificationChannels.ALARM
 
     /**
      * Every notification of the app stands in a group of the app, except the alarm, which stands in
-     * none. A summary Android made itself is left to [autoGrouped].
+     * none and is never two (issue #395). A summary Android made itself is left to [autoGrouped].
      */
     fun assertOnlyTheAlarmUngrouped(notifications: NotificationManager) {
         val active = notifications.activeNotifications
         val ungrouped = active.filter { !isTheAlarm(it) && !isAndroidsSummary(it) && it.notification.group == null }
         assertTrue("every notification but the alarm stands in a group of the app:\n${shown(notifications)}", ungrouped.isEmpty())
+        assertTrue("at most one alarm notification stands:\n${shown(notifications)}", active.count { isTheAlarm(it) } <= 1)
         val alarmInGroup = active.filter { isTheAlarm(it) && it.notification.group != null }
         assertTrue("the alarm notification stands in no group:\n${shown(notifications)}", alarmInGroup.isEmpty())
         val strays = active.filter {

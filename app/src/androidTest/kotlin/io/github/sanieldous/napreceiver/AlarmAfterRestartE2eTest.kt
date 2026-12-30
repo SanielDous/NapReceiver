@@ -351,6 +351,7 @@ class AlarmAfterRestartE2eTest {
         while (SystemClock.elapsedRealtime() < until) {
             val alarm = alarmsShown().singleOrNull()
                 ?: throw AssertionError("one alarm notification stands, not two or none:\n${AppGroups.shown(notifications)}")
+            assertTrue("under the id of this alarm:\n${AppGroups.shown(notifications)}", AppGroups.isTheEndedAlarm(alarm))
             assertEquals("that of this alarm", context.getString(R.string.alarm_title_ended), alarm.notification.extras.getString(Notification.EXTRA_TITLE))
             assertTrue("with the alarm screen", alarm.notification.fullScreenIntent != null)
             assertEquals("not made silent", 0, alarm.notification.flags and FLAG_SILENT)
