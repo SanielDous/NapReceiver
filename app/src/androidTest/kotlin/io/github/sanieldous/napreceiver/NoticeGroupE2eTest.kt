@@ -47,6 +47,10 @@ class NoticeGroupE2eTest {
         NotificationChannels.ensure(context)
         notifications.cancelAll()
         waitUntil("nothing of the app stands", UI_MS) { notifications.activeNotifications.isEmpty() }
+        // Each test begins at a normal rate of posts, whatever the one before posted: Android drops
+        // updates above about five a second, and a post right behind the cancel of the same notice
+        // counts as one (CI 52741089116: eight rounds of posts, then a dropped post 0.1 s later).
+        SystemClock.sleep(RATE_FALLS_MS)
         watching.set(true)
         watcher = Thread {
             while (watching.get()) {
@@ -80,7 +84,10 @@ class NoticeGroupE2eTest {
         assertNeverWithoutSummary()
     }
 
-    /** A notice cancelled and posted again at once stands, with its summary. */
+    /**
+     * A notice cancelled and posted again at once stands, with its summary, at a normal rate of
+     * posts. Above Android's limit it can be lost (see [NotificationGroups.cancel]).
+     */
     @Test
     fun aNoticeCancelledAndPostedAgainAtOnceStays() {
         NotificationGroups.post(context, A, notice("A"))
@@ -220,6 +227,13 @@ class NoticeGroupE2eTest {
         const val SETTLE_MS = 5_000L
         const val MARGIN_MS = 1_000L
         const val WATCH_MS = 20L
+
+        /**
+         * Without a post for this long, Android's moving average (0.7 to 0.8 of the old value, the
+         * rest from the gap) lets at least four posts in a row through, whatever came before: one
+         * more than a test here posts at once.
+         */
+        const val RATE_FALLS_MS = 3_000L
 
         /** A look on request takes milliseconds; well below the 2 s after which it no longer trusts its own post. */
         const val LOOK_MS = 1_000L

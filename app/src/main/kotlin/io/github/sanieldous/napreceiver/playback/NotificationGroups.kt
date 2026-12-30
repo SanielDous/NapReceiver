@@ -149,7 +149,14 @@ internal object NotificationGroups {
         return true
     }
 
-    /** Cancels the notices [ids], without waiting; the summary goes after them if no other notice stands. */
+    /**
+     * Cancels the notices [ids], without waiting; the summary goes after them if no other notice stands.
+     *
+     * Do not post the same id again right behind it where the notice must not be lost: until
+     * Android has handled the cancel, the post counts as an update, which Android drops while the
+     * app posts more than about five times a second, and the cancel then takes the old one away
+     * (CI 52741089116). Wait until Android no longer lists it, as `Interruption.keepQuietly` does.
+     */
     fun cancel(context: Context, vararg ids: Int) {
         ids.forEach {
             fresh.remove(it)
