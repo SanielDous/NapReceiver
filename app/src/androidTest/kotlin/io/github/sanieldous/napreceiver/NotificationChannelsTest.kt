@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.NotificationGroups
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,6 +151,11 @@ class NotificationChannelsTest {
         assertEquals(NotificationChannels.ALARM, alarm.channelId)
         assertEquals("No connection to the camera", alarm.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals(NotificationChannels.NOTICES, notice.channelId)
+        // The alarm stays in no group; the notice joins the others under the app's summary, or
+        // Android 16 would count it beside the alarm and could bundle and silence the two.
+        assertNull("the moved alarm is in no group", alarm.group)
+        assertEquals("the moved notice is in the group of the notices", NotificationGroups.NOTICES, notice.group)
+        assertTrue("its summary stands", notifications.activeNotifications.any { it.id == NotificationGroups.SUMMARY_ID })
         assertEquals("Connection back", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertNull(notifications.getNotificationChannel(OLD_CHANNEL))
     }

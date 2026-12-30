@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 
 /**
  * F19 (the detection time): the camera's stream stops for well under a second and then comes on
@@ -51,6 +52,10 @@ import org.junit.Before
  * [ShortHoldAllSessionsE2eTest] has the other two and runs in the big run only (e2e/shard-args.sh).
  */
 abstract class ShortHoldSessions {
+
+    /** Outermost: a failed tear-down never hides the test's own failure in the report. */
+    @get:Rule(order = Int.MIN_VALUE)
+    val firstFailure = FirstFailureFirst()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext

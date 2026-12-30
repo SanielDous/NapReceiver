@@ -360,6 +360,7 @@ class RestartNoticeTest {
         marker.wasMonitoring = true
         boot()
         waitUntil("the notification is shown", 10_000) { noticeShown() }
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         val tap = checkNotNull(
             notifications.activeNotifications.single { it.id == RestartNotice.NOTIFICATION_ID }.notification.contentIntent,
         ) { "the notification has a tap" }

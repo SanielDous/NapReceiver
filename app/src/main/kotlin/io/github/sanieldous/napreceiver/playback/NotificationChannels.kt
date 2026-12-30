@@ -174,14 +174,19 @@ object NotificationChannels {
 
     /**
      * The app took the notification [id] away (and with [tag]). Every removal of a notification
-     * of the app goes through here: one taken away while a move is checked is never moved again.
+     * of the app goes through here (the notices through [NotificationGroups.cancel], which calls it):
+     * one taken away while a move is checked is never moved again. Only the summary of the notices
+     * goes without it; it never stood on the old channel.
      */
     fun cancel(context: Context, id: Int, tag: String? = null) {
         movement.cancelled(tag to id)
         context.getSystemService(NotificationManager::class.java).cancel(tag, id)
     }
 
-    /** Posts [left], which stands on the old channel, on its new one. */
+    /**
+     * Posts [left], which stands on the old channel, on its new one. A notice joins the group of
+     * the notices, behind its summary (see [NotificationGroups]); the alarm stays in no group.
+     */
     private fun move(context: Context, notifications: NotificationManager, left: List<StatusBarNotification>) {
         left.forEach { shown ->
             val alarm = shown.notification.category == Notification.CATEGORY_ALARM
@@ -189,8 +194,12 @@ object NotificationChannels {
                 val moved = Notification.Builder.recoverBuilder(context, shown.notification)
                     .setChannelId(if (alarm) ALARM else NOTICES)
                     .setOnlyAlertOnce(true)
-                    .build()
-                notifications.notify(shown.tag, shown.id, moved)
+                if (alarm) {
+                    notifications.notify(shown.tag, shown.id, moved.build())
+                } else {
+                    // No notice of the app ever had a tag.
+                    NotificationGroups.post(context, shown.id, moved.setGroup(NotificationGroups.NOTICES).build())
+                }
             }.onFailure { DiagnosticLog.add(LOG_TAG, "notification not moved: ${it.javaClass.simpleName}") }
         }
     }
@@ -217,10 +226,10 @@ object NotificationChannels {
     }
 
     /**
-     * What the app shows on the old channel. Not the summaries of groups: the app posts members of
-     * a group (the silent notices, see Interruption) but never a summary itself. The ones there are
-     * Android's own (`AUTOGROUP_SUMMARY`, from Android 16 one per section, on the channel of a
-     * notification of the group); Android keeps them in step by itself, and moving one would post
+     * What the app shows on the old channel. Not the summaries of groups: the app's own summary
+     * (see [NotificationGroups]) never stood on that channel. The ones there are Android's own
+     * (`AUTOGROUP_SUMMARY`, from Android 16 one per section, on the channel of a notification of
+     * the group); Android keeps them in step by itself, and moving one would post
      * a copy (CI 51382583839).
      */
     private fun onOldChannel(notifications: NotificationManager) = notifications.activeNotifications.filter {
