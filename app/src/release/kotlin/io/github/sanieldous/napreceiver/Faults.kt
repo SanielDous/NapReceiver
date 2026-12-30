@@ -19,4 +19,6 @@ internal object Faults {
     const val libraryStuckDetector: Boolean = false
     const val alarmNoticeLost: Boolean = false
     const val alarmGuardOff: Boolean = false
+    const val connectNotReported: Boolean = false
+    const val restartingNoticeFirst: Boolean = false
 }

@@ -3694,6 +3694,7 @@ class MonitorService : MediaSessionService() {
      * alarm says so.
      */
     private fun resumeAfterDeath(afterUpdate: Boolean = false) {
+        if (Faults.restartingNoticeFirst) RestartingNotice.cancel(this)
         decideAfterDeath(afterUpdate)
         // Issue #316: the restart the old process announced has come, and what was decided has been
         // said (a resumed run, or the alarm that monitoring ended). Not before: where no other
@@ -4661,7 +4662,7 @@ class MonitorService : MediaSessionService() {
             ).also {
                 it.traffic = session
                 // Issue #316: a stop that waits behind a connect is no wedge.
-                it.onConnecting = wedge::connecting
+                if (!Faults.connectNotReported) it.onConnecting = wedge::connecting
             },
         )
         tickSessionBytes = 0

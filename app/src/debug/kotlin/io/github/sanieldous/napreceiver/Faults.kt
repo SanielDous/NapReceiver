@@ -51,4 +51,10 @@ internal object Faults {
 
     /** Nobody looks whether the notification of an alarm stands, and none that is missing comes back. */
     val alarmGuardOff: Boolean = fault == "counterproof:alarm-guard-off"
+
+    /** A connect to the camera is not told to the watch for a wedged playback. */
+    val connectNotReported: Boolean = fault == "counterproof:connect-not-reported"
+
+    /** After a restart the notice "monitoring is restarting" (10) goes before the service has decided and said so. */
+    val restartingNoticeFirst: Boolean = fault == "counterproof:restarting-notice-first"
 }
