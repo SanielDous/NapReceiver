@@ -298,7 +298,7 @@ class LifecycleSteps {
 
     /** The alarm screen is the top activity of a task of the app; the host asks Android whether it is resumed. */
     private fun alarmScreenOnTop(): Boolean = context.getSystemService(ActivityManager::class.java).appTasks
-        .any { runCatching { it.taskInfo.topActivity?.className }.getOrNull() == AlarmActivity::class.java.name }
+        .any { runCatching { it.taskInfo?.topActivity?.className }.getOrNull() == AlarmActivity::class.java.name }
 
     private fun assertAlarmNotice() {
         val notice = checkNotNull(alarmNotice()) { "issue #370: the alarm sounds without its notification" }
