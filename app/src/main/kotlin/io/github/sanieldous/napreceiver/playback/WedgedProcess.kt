@@ -45,6 +45,9 @@ internal object WedgedProcess {
     /** The app shows a page other than its home screen: what was typed there would be lost. */
     var inputPageOpen: Boolean = false
 
+    /** Called once at the first check that knows of the wedge while monitoring is off: a failed start adds what to do. */
+    var onSeen: (() -> Unit)? = null
+
     /** The stop that waits, or waited until the wedge was seen. */
     private var watched: PlaybackWedge? = null
     private var checksLeft = 0
@@ -65,6 +68,10 @@ internal object WedgedProcess {
                     seen = true
                     DiagnosticLog.add(LOG_TAG, "playback wedged while monitoring is off: a stop of the player not carried out")
                 }
+            }
+            if (seen && MonitorMode.state == WatchdogState.OFF) {
+                onSeen?.invoke()
+                onSeen = null
             }
             val mayEnd = seen && PlaybackWedge.mayEndWhileOff(
                 state = MonitorMode.state,
@@ -102,6 +109,7 @@ internal object WedgedProcess {
     fun forget() {
         main.removeCallbacks(check)
         watched = null
+        onSeen = null
         seen = false
         checksLeft = 0
     }

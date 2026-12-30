@@ -2408,12 +2408,7 @@ class MonitorService : MediaSessionService() {
                         }
                     }
                 }
-                // Issue #316: a start cannot work in a process whose playback is wedged. It ends once
-                // the app is left (WedgedProcess), so that is what to do.
-                val wedgedHint = if (wedge.wedged() || WedgedProcess.seen) getString(R.string.start_failed_wedged) else null
-                MonitorMode.tellStartFailed(
-                    getString(R.string.notice_start_failed_title) + ": " + causeInApp + (wedgedHint?.let { " $it" } ?: ""),
-                )
+                val inApp = getString(R.string.notice_start_failed_title) + ": " + causeInApp
                 // Issue #250, F22a: the notification names the camera, so that whoever started the
                 // camera at home while at the grandparents' sees it at once. Read from the store by
                 // the id of the run, on the screen only: N4, a name never goes into the log.
@@ -2421,18 +2416,31 @@ class MonitorService : MediaSessionService() {
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the notices shows it at the top
                 // of the screen without a sound; it stays until tapped or swiped away.
-                notifications.notify(
-                    NOTIFICATION_START_FAILURE,
-                    buildNoticeNotification(
-                        getString(R.string.notice_start_failed_title),
-                        if (cameraName.isBlank()) {
-                            getString(R.string.notice_start_failed_text, cause)
-                        } else {
-                            getString(R.string.notice_start_failed_text_camera, cameraName, cause)
-                        } + (wedgedHint?.let { " $it" } ?: ""),
-                        warning = true,
-                    ),
-                )
+                val inNotification = if (cameraName.isBlank()) {
+                    getString(R.string.notice_start_failed_text, cause)
+                } else {
+                    getString(R.string.notice_start_failed_text_camera, cameraName, cause)
+                }
+                fun tell(hint: String) {
+                    MonitorMode.tellStartFailed(inApp + hint)
+                    notifications.notify(
+                        NOTIFICATION_START_FAILURE,
+                        buildNoticeNotification(getString(R.string.notice_start_failed_title), inNotification + hint, warning = true),
+                    )
+                }
+                // Issue #316: a start cannot work in a process whose playback is wedged. It ends once
+                // the app is left (WedgedProcess), so that is what to do. A start may fail just
+                // before the wedge is certain (both take about 10 s): the hint then follows, unless
+                // another start or notice came in between.
+                val hint = " " + getString(R.string.start_failed_wedged)
+                if (wedge.wedged() || WedgedProcess.seen) {
+                    tell(hint)
+                } else {
+                    tell("")
+                    if (wedge.waits()) {
+                        WedgedProcess.onSeen = { if (MonitorMode.notice == inApp) tell(hint) }
+                    }
+                }
                 stopMonitoring()
             }
         }

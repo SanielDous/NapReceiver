@@ -244,7 +244,8 @@ class WedgedPlaybackE2eTest {
         }
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         val hint = context.getString(R.string.start_failed_wedged)
-        assertTrue(MonitorMode.notice, hint in MonitorMode.notice)
+        // The start may fail just before the wedge is certain; the hint then follows.
+        waitUntil("the failed start says what to do", WEDGED_AFTER_MS + TICKS_MS) { hint in MonitorMode.notice }
         settle(IN_FRONT_MS)
         assertEquals("no end of the process in front of the user", 0, ends.get())
 
