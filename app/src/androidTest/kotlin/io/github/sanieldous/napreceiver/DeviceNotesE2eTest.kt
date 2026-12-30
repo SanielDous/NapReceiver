@@ -243,6 +243,7 @@ class DeviceNotesE2eTest {
         settle(SystemClock.elapsedRealtime() + NOTICE_SETTLE_MS)
         assertEquals(DiagnosticLog.text(), 1, postedNotices())
         assertEquals(1, notifications.activeNotifications.count { it.id == MonitorService.NOTIFICATION_DND })
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         assertQuietAndConnected()
 
         setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)

@@ -57,6 +57,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AlarmToneMissingE2eTest {
 
+    /** Outermost: a failed tear-down never hides the test's own failure in the report. */
+    @get:Rule(order = Int.MIN_VALUE)
+    val firstFailure = FirstFailureFirst()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
     private val cameraUrl: String =
@@ -186,7 +190,14 @@ class AlarmToneMissingE2eTest {
             if (tries > 1) SystemClock.sleep(OCCLUDE_SETTLE_MS)
             Phone.finishAll(AlarmActivity::class.java)
             Phone.waitFor("the alarm screen is closed", UI_MS) { Phone.resumed<AlarmActivity>() == null }
-            Phone.screenOff()
+            // Not Phone.screenOff(), which waits to see the screen off: Android may open the alarm
+            // screen, and turn the screen on for it, before the first look (CI run 52750393805:
+            // under 0.2 s after the screen went off). Then this try is over, like any other that
+            // ends with the alarm screen.
+            Phone.shell("input keyevent KEYCODE_SLEEP")
+            Phone.waitFor("the screen is off, or the alarm screen opened by itself", UI_MS) {
+                !Phone.interactive() || Phone.resumed<AlarmActivity>() != null
+            }
             Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
             dark = staysDark(QUIET_MS)
         }
