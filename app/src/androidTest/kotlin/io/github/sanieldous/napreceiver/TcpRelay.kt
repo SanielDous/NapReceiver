@@ -5,12 +5,15 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
@@ -312,6 +315,53 @@ class TcpRelay(
     var videoTimesFellBackAtMs: Long = 0
         private set
 
+    /** A read from the camera that waited for bytes, in [SystemClock.elapsedRealtime]. */
+    data class ReadPause(val fromMs: Long, val toMs: Long) {
+        val lastsMs: Long get() = toMs - fromMs
+    }
+
+    private val pauses = ConcurrentLinkedDeque<ReadPause>()
+
+    /** The reads from the camera that wait right now, one per connection. */
+    private val waiting = CopyOnWriteArraySet<CameraInput>()
+
+    /**
+     * The waits of [LEAST_PAUSE_MS] and more in the relay's reads from the camera that ended at
+     * [sinceMs] or later, or have not ended yet: nothing of the camera arrived on the phone. What
+     * the relay itself holds back is none.
+     */
+    fun readPauses(sinceMs: Long): List<ReadPause> {
+        val now = SystemClock.elapsedRealtime()
+        val unfinished = waiting.map { ReadPause(it.waitsSinceMs, now) }.filter { it.lastsMs in LEAST_PAUSE_MS..now }
+        return pauses.filter { it.toMs >= sinceMs } + unfinished
+    }
+
+    /** What comes from the camera, noting how long each read waits for it. */
+    private inner class CameraInput(private val source: InputStream) : FilterInputStream(source) {
+        @Volatile
+        var waitsSinceMs = 0L
+
+        override fun read(): Int = noting { source.read() }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = noting { source.read(b, off, len) }
+
+        private fun noting(read: () -> Int): Int {
+            waitsSinceMs = SystemClock.elapsedRealtime()
+            waiting += this
+            val count = try {
+                read()
+            } finally {
+                waiting -= this
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (count >= 0 && now - waitsSinceMs >= LEAST_PAUSE_MS) {
+                pauses += ReadPause(waitsSinceMs, now)
+                while (pauses.size > PAUSES_KEPT) pauses.pollFirst()
+            }
+            return count
+        }
+    }
+
     private val filtering = filtering || !media || mediaDelayMs > 0 || recording
 
     private enum class Mode { PASS, CUT, HANG, SILENT }
@@ -480,7 +530,7 @@ class TcpRelay(
             return
         }
         if (recording) pumpRequests(client, upstream, connection) else pump(client, upstream)
-        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client)
+        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client, fromCamera = true)
     }
 
     /**
@@ -556,7 +606,7 @@ class TcpRelay(
         // Review of #309: the payload type of the sound as the session description names it, or -1.
         var soundType = -1
         try {
-            val input = DataInputStream(BufferedInputStream(from.getInputStream()))
+            val input = DataInputStream(BufferedInputStream(CameraInput(from.getInputStream())))
             val output = to.getOutputStream()
             while (true) {
                 val first = input.read()
@@ -745,10 +795,10 @@ class TcpRelay(
         return message.toByteArray()
     }
 
-    private fun pump(from: Socket, to: Socket) = start("relay-pump") {
+    private fun pump(from: Socket, to: Socket, fromCamera: Boolean = false) = start("relay-pump") {
         val buffer = ByteArray(BUFFER_BYTES)
         try {
-            val input = from.getInputStream()
+            val input = from.getInputStream().let { if (fromCamera) CameraInput(it) else it }
             val output = to.getOutputStream()
             while (true) {
                 val read = input.read(buffer)
@@ -781,6 +831,11 @@ class TcpRelay(
     companion object {
         /** A [mediaDelayMs] for connections that never get picture or sound. */
         const val NEVER = Long.MAX_VALUE / 2
+
+        /** The shortest wait [readPauses] knows: the camera's picture and sound come every 70 ms or sooner. */
+        const val LEAST_PAUSE_MS = 200L
+
+        private const val PAUSES_KEPT = 200
 
         /** The [packetsToWrap] unless a test sets others. */
         const val WRAP_AFTER_PACKETS = 40

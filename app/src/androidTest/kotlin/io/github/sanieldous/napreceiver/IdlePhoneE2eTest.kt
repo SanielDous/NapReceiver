@@ -41,8 +41,11 @@ import org.junit.runner.RunWith
  * reads from the camera waited, its writes to the app did not; the app on the Doze allow-list
  * changed nothing; API 36 had no gap. An artefact of the emulator image; whether a scan on a real
  * Wi-Fi interrupts the sound is a device test (13.5). Should a sound check fail anyway, its message
- * says whether a Wi-Fi scan completed and TCPOFOQueue rose in that second or the one before: a
- * gap without either is the app's or something new.
+ * says what the network did in that second and the one before ([NetworkSpan]): only a completed scan
+ * together with a wait of the relay for the camera names the emulator; any other gap is a finding.
+ * `e2e/quiet-emulator.sh` keeps location off for a whole job, so that the restoring here starts no
+ * scan in the middle of a shard: switching it on did, and the next test then lost its first connect
+ * (big runs 51821537087 and 51822587541).
  *
  * The app is not on the Doze allow-list here, the harder case; the set-up's battery step leads a
  * user there.
@@ -138,7 +141,7 @@ class IdlePhoneE2eTest {
         var buffers = meter.totalBuffers
         var checkedAt = SystemClock.elapsedRealtime()
         // The second before counts too: a scan's gap begins before the scan completes.
-        var previous = NetworkSpan.begin()
+        var previous = NetworkSpan.begin(relay(), withSegments = true)
         var span = previous
         while (SystemClock.elapsedRealtime() < watchEnd) {
             assertTrue("still in Doze", power.isDeviceIdleMode)
@@ -147,12 +150,12 @@ class IdlePhoneE2eTest {
             val now = SystemClock.elapsedRealtime()
             if (now - checkedAt >= SOUND_WINDOW_MS) {
                 if (meter.totalBuffers <= buffers) {
-                    throw AssertionError("sound arrives in Doze, within ${now - checkedAt} ms; ${previous.end()}: ${DiagnosticLog.text()}")
+                    throw AssertionError("sound arrives in Doze, within ${now - checkedAt} ms; in this second and the one before: ${previous.end(SoundWatch.SILENT_PAUSE_MS)}: ${DiagnosticLog.text()}")
                 }
                 buffers = meter.totalBuffers
                 checkedAt = now
                 previous = span
-                span = NetworkSpan.begin()
+                span = NetworkSpan.begin(relay(), withSegments = true)
             }
             SystemClock.sleep(POLL_MS)
         }
@@ -171,33 +174,6 @@ class IdlePhoneE2eTest {
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
-
-    /**
-     * What the network did since a sound check began, for the message of a later one that fails: whether
-     * a Wi-Fi scan completed (Android's log) and whether TCP put segments aside out of order
-     * (TCPOFOQueue in /proc/net/netstat), the mark of a segment lost on the way from the camera.
-     */
-    private class NetworkSpan(private val startedAtMs: Long, private val outOfOrder: Long?) {
-        fun end(): String {
-            val scans = Phone.shell("logcat -d -v epoch -s WifiNative:D").lines()
-                .filter { "Scan result ready" in it }
-                .mapNotNull { it.trim().substringBefore(' ').toDoubleOrNull()?.times(1_000)?.toLong() }
-                .count { it >= startedAtMs }
-            val rose = outOfOrder?.let { before -> outOfOrderSegments()?.let { it - before } }
-            return "in this second and the one before: Wi-Fi scans completed $scans, TCPOFOQueue rose by ${rose ?: "unknown"}"
-        }
-
-        companion object {
-            fun begin() = NetworkSpan(System.currentTimeMillis(), outOfOrderSegments())
-
-            fun outOfOrderSegments(): Long? {
-                val rows = Phone.shell("cat /proc/net/netstat").lines().filter { it.startsWith("TcpExt:") }
-                if (rows.size < 2) return null
-                val index = rows[0].split(' ').indexOf("TCPOFOQueue")
-                return rows[1].split(' ').getOrNull(index)?.toLongOrNull()
-            }
-        }
-    }
 
     /** The whole diagnostic log, verbose, line by line to logcat, where a later clear cannot reach it. */
     private fun dumpLog(what: String) {

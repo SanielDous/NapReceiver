@@ -694,6 +694,15 @@ check("a connection lost beside a completed Wi-Fi scan says so, one apart from i
 check("the scans of a run are counted once each and reported only",
       beside["wifi_scans"] == [1] and "per run: 1 (reported only)" in "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, beside)))
 
+gap = verdict.judge_job({1: {"status": 1, "present": True, "unreadable": [], "cases": {"S.s": ("failed", [f"no sound for 1020 ms; Wi-Fi scans completed 1: {verdict.GAP_AROUND_SCAN}"]),
+                                                                    "S.t": ("failed", ["no sound for 1020 ms; Wi-Fi scans completed 0: a finding"])}}},
+                        "versions@35", [], [])
+text = "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, gap))
+check("a gap the test itself proved to come from a scan is named so and stays red, another gap is not named",
+      gap["verdict"] == "red" and f"`S.s` (failed), {verdict.GAP_AROUND_SCAN}" in text and "`S.t` (failed)\n" in text)
+kotlin = (HERE.parent.parent / "app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/NetworkSpan.kt")
+check("the words are those of NetworkSpan.kt", f'"{verdict.GAP_AROUND_SCAN}"' in kotlin.read_text(encoding="utf-8"))
+
 
 def log_report(lines):
     with tempfile.TemporaryDirectory() as folder:

@@ -430,6 +430,9 @@ def unreachable_tests(run):
 LOST_CONNECTION = "environment: a connection was lost inside the emulator"
 CAMERA_LINE = re.compile(r"^(\d{4}/\d\d/\d\d) (\d\d:\d\d:\d\d) (\w+) \[RTSP\] \[(conn|session) ([^\]]+)\] (.*)$")
 SILENT_MIN_S = 5
+# The words of NetworkSpan.kt: a gap in the sound with a completed scan and a pause of the relay's
+# reads from the camera, proven by the test itself. A label only; no restart rule goes with it.
+GAP_AROUND_SCAN = "environment: the camera's data stopped on the emulator's Wi-Fi around a scan"
 # A scan is beside a lost connect when it completed this long before or after it (0.3 to 1.1 s after
 # it in the five cases of 24 and 25 December 2026).
 SCAN_BEFORE_S, SCAN_AFTER_S = 1, 2
@@ -686,6 +689,8 @@ def job_markdown(meta, report):
             if key in ("failed", "flaky") and name in report.get("lost_connection_failures", []):
                 around = " around a Wi-Fi scan in the guest" if name in report.get("lost_at_scan", []) else ""
                 cause += f", {LOST_CONNECTION}{around} (may be restarted once by hand, decided in issue #361)"
+            if key in ("failed", "flaky") and GAP_AROUND_SCAN in "\n".join(report["tests"][name]["message"]):
+                cause += f", {GAP_AROUND_SCAN}"
             lines.append(f"- {heading}: `{name}` ({outcomes}){cause}")
     lines.append("")
     for name in report["failed"] + report["flaky"]:

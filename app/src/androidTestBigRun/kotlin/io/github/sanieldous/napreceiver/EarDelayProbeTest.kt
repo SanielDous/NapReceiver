@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -41,6 +43,12 @@ import org.junit.runner.RunWith
  * API 35 and 36 images do that now and then, most in the first minutes after boot (2 of 6 probes
  * each in trial 51600394062), where e2e/big-run/allowed-skips.txt allows it "at times"; anywhere
  * else such a skip turns the run red, as every unexpected skip.
+ *
+ * Nothing is measured either when the sound had already stopped before the hold because no data of
+ * the camera arrived around a Wi-Fi scan of the emulator ([NetworkSpan]): in big run 51802830370 the
+ * tone "stopped" 0 ms after the hold that way. The hold is then not made. Sound that stopped before
+ * the hold while the camera's data kept arriving is a failure. Each Android version still needs one
+ * measured early and one measured late probe (verdict.py).
  */
 @RunWith(AndroidJUnit4::class)
 open class EarDelayProbeTest : ShortHoldSessions() {
@@ -63,12 +71,25 @@ open class EarDelayProbeTest : ShortHoldSessions() {
             }
             steady.exceptionOrNull()?.let { if (it !is HostAudioBroken) throw it }
             assumeTrue("Nothing measured: ${steady.exceptionOrNull()?.message}", steady.isSuccess)
-            SystemClock.sleep(SETTLED_MS)
+            SystemClock.sleep(SETTLED_MS - LAST_STRETCH_MS)
+            val dryBefore = lastDryLine()
+            val stretch = NetworkSpan.begin(relay())
+            SystemClock.sleep(LAST_STRETCH_MS)
             // What sits where just before the hold, so that a late sound can be told apart: queued in
             // the app before the output (N3) or in the image's output (its AudioTrack and mixer).
             val output = audioOutput()
             val load = shell("cat /proc/loadavg").trim()
             val player = playerNow()
+            val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
+            val buffers = meter.totalBuffers
+            SystemClock.sleep(SOUND_WITHIN_MS)
+            if (meter.totalBuffers == buffers || lastDryLine() != dryBefore) {
+                val network = stretch.end(SoundWatch.DRY_PAUSE_MS)
+                val stopped = "The sound had stopped before the hold: $network. The player: $player"
+                Log.i(TAG_PROBE, "ear probe: $stopped")
+                assumeTrue("Nothing measured. $stopped", NetworkSpan.ENVIRONMENT !in network)
+                throw AssertionError("$stopped\n${DiagnosticLog.text()}")
+            }
             val since = System.currentTimeMillis()
             val uptime = SystemClock.elapsedRealtime()
             val at = HostEar.markAt("ear probe: the relay holds the stream, uptime $uptime ms")
@@ -112,6 +133,8 @@ open class EarDelayProbeTest : ShortHoldSessions() {
         }
     }
 
+    private fun lastDryLine(): String? = DiagnosticLog.text().lines().lastOrNull { "sound output ran dry" in it }
+
     /**
      * The output's own figures from `dumpsys media.audio_flinger`: per output thread its latency,
      * frame counts and frames written, and the row of each track (server position, frame count,
@@ -146,6 +169,12 @@ open class EarDelayProbeTest : ShortHoldSessions() {
 
         /** After the start: the player's first seconds, which Media3 plays slower (run 51562671712). */
         const val SETTLED_MS = 15_000L
+
+        /** The end of [SETTLED_MS], in which the sound must not have stopped. */
+        const val LAST_STRETCH_MS = 3_000L
+
+        /** New sound comes at least this often while the camera's data arrives (a block is 128 ms at the most seen). */
+        const val SOUND_WITHIN_MS = 500L
 
         /** Longer than [MAX_DELAY_MS] by a gap the ear can hear, and below the detection time (3 s). */
         const val HOLD_MS = 2_300L

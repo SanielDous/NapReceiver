@@ -21,8 +21,9 @@ import org.junit.runner.RunWith
  * virtual Wi-Fi a scan can lose a packet, after which TCP waits for its repetition: gaps of 0.6 to
  * 2 s were seen. Here [SCANS] scans are asked for on purpose, one after the other, in a session that
  * plays: the state must stay CONNECTED, with no attempt to reconnect, at the shortest detection time
- * (3 s, [ShortHoldSessions.SETTINGS]). How long the sound stood still is logged, not asserted: how
- * a real Wi-Fi behaves during a scan is a device test (spec 13.5). A scan during a connect is left
+ * (3 s, [ShortHoldSessions.SETTINGS]). How long the sound stood still is logged, not asserted: a
+ * short gap may be heard once (working assumption on the owner's question, issue #381), and how a
+ * real Wi-Fi behaves during a scan is a device test (spec 13.5). A scan during a connect is left
  * out: the connect may fail there, and the next attempt brings the camera back (F16).
  *
  * Only the big run runs this class (bigRunOnly in e2e/shard-args.sh).
@@ -39,6 +40,7 @@ class WifiScanE2eTest : ShortHoldSessions() {
         var longestStillMs = 0L
         repeat(SCANS) { index ->
             val scansBefore = completedScans(begunAt)
+            val scanAt = SystemClock.elapsedRealtime()
             Phone.shell("cmd wifi start-scan")
             // The whole detection time and more after each scan, so that an outage would show.
             val until = SystemClock.elapsedRealtime() + WATCH_MS
@@ -56,6 +58,7 @@ class WifiScanE2eTest : ShortHoldSessions() {
             }
             // The control: a scan the image refused would prove nothing.
             assertTrue("scan ${index + 1} completed", completedScans(begunAt) > scansBefore)
+            Log.i(TAG, "scan ${index + 1}: the relay waited for the camera ${relay().readPauses(scanAt).map { it.lastsMs }} ms")
         }
         Log.i(TAG, "$SCANS Wi-Fi scans while playing: no new sound for at most $longestStillMs ms")
         assertFalse("no interruption: ${DiagnosticLog.text()}", "-> INTERRUPTED" in DiagnosticLog.text())
@@ -63,11 +66,7 @@ class WifiScanE2eTest : ShortHoldSessions() {
     }
 
     /** The scans Android's log says completed since [sinceMs] (wall clock). */
-    private fun completedScans(sinceMs: Long): Int =
-        Phone.shell("logcat -d -v epoch -s WifiNative:D").lines()
-            .filter { "Scan result ready" in it }
-            .mapNotNull { it.trim().substringBefore(' ').toDoubleOrNull()?.times(1_000)?.toLong() }
-            .count { it >= sinceMs }
+    private fun completedScans(sinceMs: Long): Int = NetworkSpan.completedScans().count { it >= sinceMs }
 
     private companion object {
         const val SCANS = 6

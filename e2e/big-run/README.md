@@ -257,13 +257,19 @@ complete 0.3 to 1.1 s after the connect, and four of them were the first connect
 ready", then "sound output ran dry", last fed about 600 ms before; run 51802830370, API 33 and 35)
 had one 0.1 s before the output ran dry. That is a coincidence in time seen 7 of 7 times, not an
 experiment. So `e2e/quiet-emulator.sh` keeps the emulator from scanning while it is connected, the
-report counts the scans of every run, and the label of a lost connection says "around a Wi-Fi scan in
+report counts the scans of every run (a separate diagnosis of three runs put it at about one harmful
+scan in 40, and no gap in about 15,700 s of playing without one). A gap in the sound is named
+"environment" only when the test itself proves it: a scan completed and the relay in front of the app
+waited for the camera's data (`NetworkSpan.kt`, used by `SoundWatch`, `IdlePhoneE2eTest` and the ear
+probe). It stays red, and the limit of one second stands. The label of a lost connection says "around a Wi-Fi scan in
 the guest" when one completed from 1 s before to 2 s after the connect. A phone scans too: `WifiScanE2eTest`
 (block 1) asks for scans while the camera plays and expects no outage.
 
 The ear probe (`EarDelayProbeTest`, `EarDelayProbeLastTest`, shard 1 of the versions block) may skip
-"at times" on the API 35 and 36 images, when their audio driver fails; a skipped probe measured
-nothing. Each job says "ear probe measured in k of n probes" (bold at none), the run report lists
+"at times": on the API 35 and 36 images when their audio driver fails, and on every version when a
+Wi-Fi scan of the emulator had stopped the camera's data before the probe's hold (both proven by the
+probe itself; sound that stopped before the hold while the data went on fails it). A skipped probe
+measured nothing. Each job says "ear probe measured in k of n probes" (bold at none), the run report lists
 it per job under "Ear probe", and each Android version that ran the probe needs at least one
 measured early and one measured late probe over the whole run, or the run is red ("Nothing
 measured on API x"). Before it measures, the probe waits until the speaker plays the test's own
