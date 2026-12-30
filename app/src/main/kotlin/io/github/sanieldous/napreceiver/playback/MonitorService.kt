@@ -3686,14 +3686,9 @@ class MonitorService : MediaSessionService() {
      * alarm says so.
      */
     private fun resumeAfterDeath(afterUpdate: Boolean = false) {
-        decideAfterDeath(afterUpdate)
-        // Issue #316: the restart the old process announced has come, and what was decided has been
-        // said (a resumed run, or the alarm that monitoring ended). Not before: where no other
-        // notice stands, the summary of the notices would go with this one, and the notice that
-        // monitoring ended would have to bring a new one; so it takes over the one that stands,
-        // which saves a post. Not in a `finally`: should the decision throw, the process dies, and
-        // on a phone that does not start the service again this notice is the one trace.
+        // Throwaway: the old order, to see the test fail.
         RestartingNotice.cancel(this)
+        decideAfterDeath(afterUpdate)
     }
 
     private fun decideAfterDeath(afterUpdate: Boolean) {
