@@ -7,6 +7,9 @@ if two shards name it, and the test runner fails on a named class it cannot load
 here, together with shard 6: it leaves out exactly the named classes and those of the big run.
 The jobs of .github/workflows/ci.yml must be these shards: one missing there would run nowhere.
 Run: python3 -I e2e/test_shard_args.py
+
+With --classes <shard> it only prints the classes of that shard, one per line, for
+junit-summary.py --classes: a shard with a class that left no result fails.
 """
 
 import re
@@ -54,6 +57,12 @@ def big_run_only():
     return [line.strip() for line in match.group(1).splitlines() if line.strip() and not line.strip().startswith("#")]
 
 
+def classes_of(shard):
+    """The simple names of the classes the shard runs."""
+    kind, listed = names(shard_argument(shard))
+    return sorted(listed if kind == "class" else test_classes() - set(listed))
+
+
 def workflow_errors():
     """What does not fit the shards in ci.yml: its matrix, and the count in the names of the jobs."""
     text = WORKFLOW.read_text(encoding="utf-8")
@@ -71,6 +80,9 @@ def workflow_errors():
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--classes":
+        print("\n".join(classes_of(int(sys.argv[2]))))
+        return 0
     errors = workflow_errors()
     existing = test_classes()
     named = {}  # class -> shards that name it
@@ -95,7 +107,11 @@ def main():
         errors.append("shard 6 does not leave out exactly the classes of the other shards and bigRunOnly")
 
     catch_all = sorted(existing - set(named) - set(only))
+    if classes_of(CATCH_ALL) != catch_all:
+        errors.append("--classes 6 does not print the classes of shard 6")
     for shard in NAMED:
+        if classes_of(shard) != sorted(name for name, shards in named.items() if shard in shards):
+            errors.append(f"--classes {shard} does not print the classes of shard {shard}")
         print(f"shard {shard}: {sorted(name for name, shards in named.items() if shard in shards)}")
     print(f"shard 6: {catch_all}")
     print(f"big run only: {only}")

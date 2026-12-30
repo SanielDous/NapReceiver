@@ -249,7 +249,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
-        run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
+        run: |
+          echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
+          python3 -I e2e/test_shard_args.py --classes ${{ matrix.shard }} > "$RUNNER_TEMP/shard-classes.txt"
       # Java, Gradle, KVM, the build and the test camera; the nightly run uses the same steps.
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
@@ -306,10 +308,12 @@ jobs:
             ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS" && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run. T4b: a shard whose tests take more than 1140 s fails, so that it
-      # is rebalanced (e2e/shard-args.sh) long before the 30 minutes of the job cancel it.
+      # is rebalanced (e2e/shard-args.sh) long before the 30 minutes of the job cancel it. This step
+      # also judges the run: Gradle ends with success when the emulator is gone before the first test
+      # (CI 52820365667), so a failed test or a class without a result fails the shard here.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --budget 1140 "End-to-end tests, shard ${{ matrix.shard }} of 7" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py --budget 1140 --classes "$RUNNER_TEMP/shard-classes.txt" "End-to-end tests, shard ${{ matrix.shard }} of 7" app/build/outputs/androidTest-results/
       # Only reported for now: it fails the job once three full runs in a row have shown none.
       - name: Count the write errors of the emulator's audio driver
         if: always()
