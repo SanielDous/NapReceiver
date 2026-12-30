@@ -381,6 +381,15 @@ case_battery-saver() {
   step expectContinued -e strict false
 }
 
+# Issue #370: Android dropped an update of one of the app's notifications. No case floods on purpose,
+# so every id fails here. The verdict looks for this in the log of a whole run (rep-k/logcat*), which
+# this block does not have: each case has its own log, and a reboot empties the buffer.
+no_shed() {
+  local shed
+  shed=$(grep -E 'Package enqueue rate is .*Shedding -?[0-9]+\|io\.github\.sanieldous\.napreceiver' "$dir/logcat.txt" | sort -u)
+  [[ -z "$shed" ]] || fail "issue #370: Android dropped notification updates of the app: $shed"
+}
+
 run_case() { # in a subshell
   case=$1
   dir=$2
@@ -389,6 +398,8 @@ run_case() { # in a subshell
   trap 'restore_device' EXIT
   restore_device
   clean_app || return 1
+  # So that the log of the case is whole. A reboot sets the size back.
+  timeout 60 adb logcat -G 16M > /dev/null 2>&1
   timeout 60 adb logcat -c > /dev/null 2>&1
   "case_$case"
   local result=$?
@@ -397,6 +408,7 @@ run_case() { # in a subshell
   # What the app's steps kept, before the next case clears it.
   a pull "$media" "$dir/app-log" > /dev/null 2>&1
   timeout 60 adb logcat -d > "$dir/logcat.txt" 2>&1
+  no_shed || result=1
   grep ' LifecycleSteps: ' "$dir/logcat.txt" | sed 's/^.* LifecycleSteps: //' >> "$dir/system-out.txt"
   # A step that failed early leaves monitoring running; the next case begins with a force-stop anyway.
   [[ -n "$(app_pid)" ]] && step cleanup > /dev/null 2>&1
