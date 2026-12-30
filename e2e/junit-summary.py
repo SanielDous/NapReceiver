@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Summarises the JUnit results of the end-to-end tests (spec 13.4, T5).
 
-Usage: junit-summary.py [--repeats] [--out FILE] [--expected-skips FILE] [--budget SECONDS] <title> <results directory>
+Usage: junit-summary.py [--repeats] [--out FILE] [--expected-skips FILE] [--budget SECONDS] [--classes FILE] <title> <results directory>
 
 Reads every TEST-*.xml below the directory and prints the counts, each skipped test by name and
 each failed test (class, method, first lines of the message) to the log and, in GitHub Actions, to the job summary, with
 an error annotation per failed test. The files are read as data only. Exits with 1 when no test
-ran at all, so that a shard that picked no class cannot pass unnoticed.
+ran at all or every one was skipped, so that a shard that picked no class cannot pass unnoticed.
+
+Exits with 1 as well when any test failed, or a result file cannot be read, whatever Gradle said:
+the Android Gradle plugin reports a run that broke off as the failed pseudo test
+android-test.testRunFailed ("Test run failed to complete. No test results", or "Expected 285 tests,
+received 280") and still ends with BUILD SUCCESSFUL. In CI 52820365667 the emulator of shard 6 was
+gone before its first test, and every check was green.
+
+With --classes, FILE names the test classes the run must have results of, one per line
+(test_shard_args.py --classes <shard>); a class without any result fails the summary.
 
 Exits with 1 as well when a test was skipped that the list of expected skips does not name
 (issue #183): an assumption that stops holding on the emulator would otherwise switch its test off
@@ -17,7 +26,8 @@ test of a class), then the reason; '#' starts a comment.
 With --repeats, the directory holds several runs of the same tests (the nightly run): each file
 belongs to the run named by the nearest directory rep-<k> above it, so the shards of one run may
 lie side by side (any/rep-1, other/rep-1). A test that failed in every run it ran in is listed as
-failed, one that failed in some runs only as flaky. Exits with 1 when a run has no results.
+failed, one that failed in some runs only as flaky. Exits with 1 when a run has no results or a
+failed test; --classes counts for each run.
 --out appends the same text to FILE as well.
 
 With --budget (a single run only), the summary names the seconds the tests of the shard took, and
@@ -114,6 +124,26 @@ def read_expected_skips(path):
     return names
 
 
+def read_classes(path):
+    """The class names in the file at path, one per line; an empty list would check nothing."""
+    names = {line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()}
+    if not names:
+        raise SystemExit(f"{path} names no test class")
+    return names
+
+
+def missing_classes_report(classes, cases, where=""):
+    """The lines and the error for the classes without any result among the cases."""
+    seen = {classname.rsplit(".", 1)[-1] for classname, *_ in cases}
+    missing = sorted(classes - seen)
+    if not missing:
+        return [], []
+    title = f"Test classes without a result{where}"
+    lines = [f"{len(missing)} of {len(classes)} test classes have no result: the run broke off or left them out."]
+    lines += missing
+    return [f"#### {title}", ""] + message_block(lines), [(title, lines)]
+
+
 def is_expected(name, expected):
     return name in expected or f"{name.split('.', 1)[0]}.*" in expected
 
@@ -135,7 +165,7 @@ def message_block(lines):
     return ["```text"] + [line.replace("```", "'''") for line in lines] + ["```", ""]
 
 
-def single_report(title, directory, expected, budget=None):
+def single_report(title, directory, expected, budget=None, classes=None):
     files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
     unreadable = []
     cases = list(read_cases(files, unreadable))
@@ -168,7 +198,14 @@ def single_report(title, directory, expected, budget=None):
         report += budget_lines
         errors += budget_errors
         over = bool(budget_errors)
-    return report, errors, 1 if total == 0 or unexpected or over else 0
+    missing_report, missing_errors = missing_classes_report(classes or set(), cases)
+    report += missing_report
+    errors += missing_errors
+    if total and total == skipped:
+        report += ["Every test was skipped, so nothing was tested.", ""]
+        errors.append(("Every test was skipped", ["Nothing was tested."]))
+    bad = total == skipped or failed or unreadable or unexpected or over or missing_errors
+    return report, errors, 1 if bad else 0
 
 
 def run_of(path, root):
@@ -179,7 +216,7 @@ def run_of(path, root):
     return None
 
 
-def repeats_report(title, directory, expected):
+def repeats_report(title, directory, expected, classes=None):
     files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
     unreadable = []
     runs = {}  # run -> list of cases
@@ -255,7 +292,14 @@ def repeats_report(title, directory, expected):
     skip_report, skip_errors = unexpected_skips_report(unexpected)
     report += skip_report
     errors += skip_errors
-    status = 1 if empty or unexpected or any(not cases for cases in runs.values()) else 0
+    missing = []
+    for run in sorted(runs):
+        missing_report, missing_errors = missing_classes_report(classes or set(), runs[run], f" in run {run}")
+        report += missing_report
+        missing += missing_errors
+    errors += missing
+    nothing_ran = any(all(outcome == "skipped" for _, _, outcome, _ in cases) for cases in runs.values())
+    status = 1 if empty or unexpected or always or flaky or unreadable or missing or nothing_ran else 0
     return report, errors, status
 
 
@@ -266,6 +310,7 @@ def main(arguments=None):
     parser.add_argument("--expected-skips", type=Path, default=EXPECTED_SKIPS,
                         help="the tests that may be skipped (default: expected-skips.txt next to this script)")
     parser.add_argument("--budget", type=int, help="fail when the tests took more seconds than this (single run only)")
+    parser.add_argument("--classes", type=Path, help="fail when a test class named in this file has no result")
     parser.add_argument("title")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args(arguments)
@@ -273,10 +318,11 @@ def main(arguments=None):
     if args.repeats and args.budget is not None:
         parser.error("--budget is for a single run")
     expected = read_expected_skips(args.expected_skips)
+    classes = read_classes(args.classes) if args.classes else None
     if args.repeats:
-        report, errors, status = repeats_report(args.title, args.directory, expected)
+        report, errors, status = repeats_report(args.title, args.directory, expected, classes)
     else:
-        report, errors, status = single_report(args.title, args.directory, expected, args.budget)
+        report, errors, status = single_report(args.title, args.directory, expected, args.budget, classes)
 
     text = "\n".join(report)
     print(text)
