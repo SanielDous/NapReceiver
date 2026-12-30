@@ -21,6 +21,8 @@ package=io.github.sanieldous.napreceiver
 #   detector) and WedgedPlaybackE2eTest (125 s, about 165 s with its four tests),
 #   in shard 6 AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s),
 #   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (20 s).
+# NavigationUiTest (64 s) then went from shard 3 to 2: CI 52665499790 of #364 had 1006 / 975 / 961 /
+# 1050 / 956 / 628 s, and WedgedPlaybackE2eTest would have taken shard 3 to about 1125 s.
 # Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
 # than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
 # the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
@@ -84,6 +86,7 @@ shard2=(
   VideoRepairE2eTest
   StreamFormatsE2eTest
   LeaveHintE2eTest
+  NavigationUiTest
   ResumeAfterDeathTest
 )
 shard3=(
@@ -92,7 +95,6 @@ shard3=(
   BackgroundFallbackE2eTest
   DecoderErrorE2eTest
   PictureInPictureE2eTest
-  NavigationUiTest
   PictureInPictureLifecycleE2eTest
   ServiceNoticesE2eTest
   StuckPlayerE2eTest
