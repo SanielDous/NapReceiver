@@ -31,8 +31,22 @@ pinned() { # pinned <kind> <api> -> "revision file sha1"
 }
 
 fetch() { # fetch <url> <sha1> <file>
-  curl -fsSL --retry 3 -o "$3" "$1"
+  curl -fsSL --retry 3 --retry-all-errors -o "$3" "$1"
   echo "$2  $3" | sha1sum -c --quiet || { echo "::error::$1 does not have the pinned SHA-1 $2" >&2; exit 1; }
+}
+
+# sdkmanager gives up at the first dropped connection ("Connection reset", run 52810851316), and
+# one of some hundred jobs then says nothing. Only this download is tried again, never a test.
+download() { # download <package>...
+  local attempt
+  for attempt in 1 2 3; do
+    if "$tools/sdkmanager" --install "$@" > /dev/null; then return 0; fi
+    ((attempt < 3)) || break
+    echo "::warning::sdkmanager could not install $*; trying again in $((attempt * 20)) s."
+    sleep $((attempt * 20))
+  done
+  echo "::error::sdkmanager could not install $* in 3 attempts" >&2
+  exit 1
 }
 
 installed_revision() { # the revision in a package.xml, as major[.minor[.micro]]
@@ -50,7 +64,7 @@ install() {
   yes | "$tools/sdkmanager" --licenses > /dev/null || true
 
   read -r revision file sha1 <<< "$(pinned emulator -)"
-  "$tools/sdkmanager" --install emulator platform-tools > /dev/null
+  download emulator platform-tools
   if [[ "$(installed_revision "$sdk/emulator/package.xml")" != "$revision" ]]; then
     echo "Installing the pinned emulator $revision ($file)."
     fetch "$repository/$file" "$sha1" "$work/emulator.zip"
@@ -70,7 +84,7 @@ EOF
   [[ -n "$revision" ]] || { echo "::error::images.txt pins no image for API $api" >&2; exit 1; }
   local package="system-images;android-$api;google_apis;x86_64"
   local dir="$sdk/system-images/android-$api/google_apis/x86_64"
-  "$tools/sdkmanager" --install "$package" > /dev/null
+  download "$package"
   if [[ "$(installed_revision "$dir/package.xml")" != "$revision" ]]; then
     echo "Installing the pinned image of API $api, revision $revision ($file)."
     fetch "$repository/sys-img/google_apis/$file" "$sha1" "$work/image.zip"
