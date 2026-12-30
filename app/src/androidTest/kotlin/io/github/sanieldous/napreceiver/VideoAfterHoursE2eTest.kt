@@ -154,6 +154,10 @@ class VideoAfterHoursE2eTest {
         relay().videoTimesFallBackAfterMs = FALL_BACK_MS
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        // The start itself awaits its first picture. The line above comes from the main thread while
+        // the playback thread is still drawing that frame; it takes the flag back only after that. A
+        // look in between saw the start's flag and blamed the renewals (CI 52806459654).
+        waitUntil("the start no longer awaits its picture", UI_MS) { !MonitorMode.pictureAwaited }
         // Window after window, the picture moves, across at least two renewals.
         val shown = mutableListOf<Long>()
         val sound = SoundWatch()
@@ -180,7 +184,7 @@ class VideoAfterHoursE2eTest {
         assertTrue("early warning: a renewal took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time, after which it is an outage: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
         SessionTimes.assertPlayedSoonAfterSound(log, "renewal")
         // Issue #280, F5b: a renewal goes unnoticed; its last picture stays until the new first frame.
-        assertFalse("the screen never said \"no picture yet\" across the renewals: $log", sound.pictureAwaitedSeen)
+        assertEquals("the screen never said \"no picture yet\" across the renewals; last line of the log when it did, and the log: $log", null, sound.pictureAwaitedAt)
         assertTrue("no stall of the sound after it was back: longest gap $gapMs ms", gapMs < RENEWAL_GAP_MS)
         assertFalse(MonitorMode.alarm)
     }
@@ -248,8 +252,8 @@ class VideoAfterHoursE2eTest {
         var longestMs = 0L
             private set
 
-        /** Issue #280: the home screen was told "no picture yet" at a look. */
-        var pictureAwaitedSeen = false
+        /** Issue #280: the home screen was told "no picture yet" at a look: the log's last line then. */
+        var pictureAwaitedAt: String? = null
             private set
 
         /** Watches for [ms]; returns the longest gap so far. */
@@ -263,7 +267,7 @@ class VideoAfterHoursE2eTest {
                     lastGrowthAt = now
                 }
                 longestMs = maxOf(longestMs, now - lastGrowthAt)
-                if (MonitorMode.pictureAwaited) pictureAwaitedSeen = true
+                if (pictureAwaitedAt == null && MonitorMode.pictureAwaited) pictureAwaitedAt = DiagnosticLog.text().trimEnd().lines().last()
                 if (now >= end) return longestMs
                 SystemClock.sleep(SOUND_POLL_MS)
             }
