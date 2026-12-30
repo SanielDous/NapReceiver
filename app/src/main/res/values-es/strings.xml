@@ -57,6 +57,7 @@
     <string name="notice_back_text">La conexión estuvo interrumpida durante %1$s.</string>
     <string name="notice_start_failed_title">La vigilancia no está activa</string>
     <string name="notice_start_failed_text">%1$s. La vigilancia no se ha iniciado. Toca para abrir la app.</string>
+    <string name="cause_playback_wedged">La reproducción se ha quedado bloqueada en la app</string>
     <string name="start_failed_wedged">La reproducción se ha quedado bloqueada en la app. Sal de la app unos segundos, vuelve a abrirla e inicia la vigilancia.</string>
     <string name="alarm_since">Desde hace %1$s</string>
     <string name="alarm_hint">La app sigue intentando reconectarse. Si la conexión no vuelve, la alarma volverá a sonar al cabo de %1$d min.</string>

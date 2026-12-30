@@ -59,6 +59,7 @@
     <string name="notice_back_text">La connexion a été interrompue pendant %1$s.</string>
     <string name="notice_start_failed_title">La surveillance n’est pas active</string>
     <string name="notice_start_failed_text">%1$s. La surveillance n’a pas démarré. Appuie pour ouvrir l’appli.</string>
+    <string name="cause_playback_wedged">La lecture est bloquée dans l’appli</string>
     <string name="start_failed_wedged">La lecture est bloquée dans l’appli. Quitte l’appli quelques secondes, rouvre-la et lance la surveillance.</string>
     <string name="alarm_since">Depuis %1$s</string>
     <string name="alarm_tone_missing">Le son de l’alarme ne retentit pas en ce moment. Le téléphone vibre et l’appli relance le son.</string>

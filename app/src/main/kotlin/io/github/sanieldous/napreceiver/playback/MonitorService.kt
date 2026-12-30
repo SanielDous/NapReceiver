@@ -138,6 +138,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.HeldSound
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
 import io.github.sanieldous.napreceiver.core.watchdog.SoundFormats
+import io.github.sanieldous.napreceiver.core.watchdog.ThreadProbe
 import io.github.sanieldous.napreceiver.core.watchdog.Watchdog
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent
@@ -1145,8 +1146,8 @@ class MonitorService : MediaSessionService() {
     /** Issue #312: since when the player has sound of the camera it does not play ([HeldSound]). */
     private val heldSound = HeldSound()
 
-    /** Issue #312: when the probe of the playback thread that is under way was sent; 0 while none is. */
-    private var probeSentAtMs = 0L
+    /** Issue #312: whether the playback thread carries out what it is given. */
+    private val threadProbe = ThreadProbe(PROBE_LATE_MS)
 
     /** Issue #312: the probe the playback thread carried out last, by the time it was sent. */
     @Volatile
@@ -1157,23 +1158,34 @@ class MonitorService : MediaSessionService() {
      * play, for [WatchdogEvent.PlayerHeld]; null while it has none, or should not play. Judged by
      * what arrives ([HeldSound]): the camera's sound packets of the session keep arriving
      * ([SoundLag.lastSoundPacketAtMs]; RTCP and the picture's packets do not count), or the playback
-     * thread has not carried out a probe for [PROBE_LATE_MS]. Not by the readiness of the audio
+     * thread has not carried out a probe for [PROBE_LATE_MS] ([ThreadProbe]). Not by the readiness of the audio
      * renderer: Media3 reports it ready while the output runs dry in a quiet room (review of PR #364).
      * The watchdog counts a hold only while the stream is connected, and from the later of its start
      * and the last decoded sound: a player that plays the sound it gets holds nothing.
      */
     private fun playerHeldSinceMs(): Long? {
         val now = clock()
-        if (probeSentAtMs != 0L && probeAnsweredMs == probeSentAtMs) probeSentAtMs = 0
-        val late = probeSentAtMs.takeIf { it != 0L && now - it >= PROBE_LATE_MS }
-        if (probeSentAtMs == 0L) {
-            val sent = now
-            probeSentAtMs = sent
+        val late = threadProbe.tick(now, probeAnsweredMs) { sent ->
             player.createMessage { _, _ -> probeAnsweredMs = sent }.send()
         }
         val since = heldSound.tick(now, soundLag.lastSoundPacketAtMs(), late)
         if (!player.playWhenReady) return null
         return since
+    }
+
+    /**
+     * Issue #312: which sign of a held player a "no sound" outage came with, for the log: without
+     * it a false alarm on a phone could not be explained. A camera whose format is sent
+     * continuously has this outage without either, when only its sound stops.
+     */
+    private fun signsOfHeldPlayer(): String {
+        val now = clock()
+        return listOf(
+            heldSound.arrivingSinceMs?.let { "sound packets of the camera arriving for ${now - it} ms" }
+                ?: "no sound packets of the camera seen arriving",
+            heldSound.threadLateSinceMs?.let { "the playback thread has not answered for ${now - it} ms" }
+                ?: "the playback thread answers",
+        ).joinToString(", ", prefix = "no sound played for ${now - lastAudioAtMs} ms: ")
     }
 
     /** Debug builds: a message that holds the playback thread is under way ([playbackThreadHangsForTests]). */
@@ -2230,6 +2242,9 @@ class MonitorService : MediaSessionService() {
         }
         if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
+            if (before.state == WatchdogState.CONNECTED && after.state == WatchdogState.INTERRUPTED && after.cause == OutageCause.NO_AUDIO) {
+                DiagnosticLog.add(LOG_WATCHDOG, signsOfHeldPlayer())
+            }
             if (monitoring) outageChanged(before, after)
             if (after.state == WatchdogState.CONNECTED) {
                 if (!before.connectedOnce) {
@@ -2416,29 +2431,37 @@ class MonitorService : MediaSessionService() {
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the notices shows it at the top
                 // of the screen without a sound; it stays until tapped or swiped away.
-                val inNotification = if (cameraName.isBlank()) {
-                    getString(R.string.notice_start_failed_text, cause)
-                } else {
-                    getString(R.string.notice_start_failed_text_camera, cameraName, cause)
-                }
-                fun tell(hint: String) {
-                    MonitorMode.tellStartFailed(inApp + hint)
+                fun tell(textInApp: String, reason: String) {
+                    MonitorMode.tellStartFailed(textInApp)
                     notifications.notify(
                         NOTIFICATION_START_FAILURE,
-                        buildNoticeNotification(getString(R.string.notice_start_failed_title), inNotification + hint, warning = true),
+                        buildNoticeNotification(
+                            getString(R.string.notice_start_failed_title),
+                            if (cameraName.isBlank()) {
+                                getString(R.string.notice_start_failed_text, reason)
+                            } else {
+                                getString(R.string.notice_start_failed_text_camera, cameraName, reason)
+                            },
+                            warning = true,
+                        ),
                     )
                 }
                 // Issue #316: a start cannot work in a process whose playback is wedged. It ends once
-                // the app is left (WedgedProcess), so that is what to do. A start may fail just
-                // before the wedge is certain (both take about 10 s): the hint then follows, unless
-                // another start or notice came in between.
-                val hint = " " + getString(R.string.start_failed_wedged)
+                // the app is left (WedgedProcess), so that is what the app says to do. In place of
+                // the cause: a stuck player says nothing about the camera. The notification only
+                // names it: who reads it outside the app has left it, and a tap is right. A start may
+                // fail just before the wedge is certain (both take about 10 s): this then follows,
+                // unless another start or notice came in between.
+                fun tellWedged() = tell(
+                    getString(R.string.notice_start_failed_title) + ": " + getString(R.string.start_failed_wedged),
+                    getString(R.string.cause_playback_wedged),
+                )
                 if (wedge.wedged() || WedgedProcess.seen) {
-                    tell(hint)
+                    tellWedged()
                 } else {
-                    tell("")
+                    tell(inApp, cause)
                     if (wedge.waits()) {
-                        WedgedProcess.onSeen = { if (MonitorMode.notice == inApp) tell(hint) }
+                        WedgedProcess.onSeen = { if (MonitorMode.notice == inApp) tellWedged() }
                     }
                 }
                 stopMonitoring()
@@ -2996,10 +3019,10 @@ class MonitorService : MediaSessionService() {
         val now = clock()
         DiagnosticLog.add(LOG_TAG, "the app ends its process to resume monitoring in a new one (playback wedged)")
         // F41: what the next process needs, on the disk before the end. The outage and its clock
-        // are there already (feed); the last sign of life and the note are written now, the note
-        // with the last lines of the log, which die with the process (S5).
+        // are there already (feed); the last sign of life and the note are written now. The log
+        // itself stays in memory and dies with the process, as the privacy policy says (N4).
         marker.lastHeartbeat(now)
-        CrashNote.noteEndOfProcess(this, WEDGE_NOTE, now, DiagnosticLog.text().lines().filterNot { BEFORE_THE_END in it })
+        CrashNote.noteEndOfProcess(this, WEDGE_NOTE, now)
         // M1: the one trace on the screen should Android not start the service again; the
         // service's own notification goes with the process, this one stays.
         RestartingNotice.post(this)
@@ -3315,6 +3338,17 @@ class MonitorService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // F33: other apps must never stop the monitor, so no automatic audio focus handling.
             .setAudioAttributes(audioAttributes, false)
+            // Issue #312, F19a: Media3's own judgement of a stuck player is off, because it takes a
+            // quiet camera for one: a player that is ready and whose position stands still for 10 s
+            // (30 s on an emulator), or that buffers for 10 min without a change, or that plays a
+            // minute past a length the camera announced, gets an error, and the error is an outage
+            // with its alarm. What it was for, the app judges itself: sound that arrives and is not
+            // played, and a playback thread that stands still (HeldSound), no sound for G.711 and
+            // AAC, and no data. The fourth limit (playback suppressed for 10 min) stays: nothing
+            // suppresses this player, and a quiet camera does not either.
+            .setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
             .build()
         // Debug builds only: the probe of the player's own position (does nothing in release).
         PlayerProbe.attach(player, audioSink) { levelMeter.sessionSoundMs() }
@@ -3660,8 +3694,6 @@ class MonitorService : MediaSessionService() {
             (if (afterUpdate) "started after an update of the app: " else "started again by Android after the process ended: ") +
                 decision.javaClass.simpleName + (crash?.let { ", last crash: ${it.line}" } ?: ""),
         )
-        // Issue #316 (S5): what the log of the process that ended itself said last.
-        crash?.tail?.forEach { DiagnosticLog.add(LOG_TAG, "$BEFORE_THE_END $it") }
         // The notices say "after an error in the app" only for a crash the app noted itself.
         val afterError = crash != null && !afterUpdate
         resumedAfterUpdate = afterUpdate
@@ -4535,6 +4567,16 @@ class MonitorService : MediaSessionService() {
                 },
                 // N3, issue #301: on the thread that reads the connection, as each packet arrives.
                 onAudioPacket = { timestamp, clockHz -> lag.audioPacket(SystemClock.elapsedRealtime(), timestamp, clockHz) },
+                // Issue #312: such a camera's sound packets cannot be told from its picture's.
+                onSharedPayloadType = { type ->
+                    handler.post {
+                        DiagnosticLog.add(
+                            LOG_TAG,
+                            "picture and sound share the RTP payload type $type: a player that holds sound shows only " +
+                                "by its playback thread, and the lag of the sound is not measured",
+                        )
+                    }
+                },
                 // F4b: an rtsps:// stream is encrypted over the socket of the way (N4a), with the
                 // remembered certificate or one Android trusts for the host.
                 tls = currentTlsPin?.let { pin ->
@@ -5032,9 +5074,6 @@ class MonitorService : MediaSessionService() {
 
         /** Debug builds: how often a playback thread held for tests looks whether it may go on. */
         private const val HANG_POLL_MS = 20L
-
-        /** Issue #316: marks a line of the log of the process that ended itself, in the log of the next. */
-        const val BEFORE_THE_END = "before the end:"
 
         /**
          * Issue #316: the line the next process writes into its log as "last crash" after the app

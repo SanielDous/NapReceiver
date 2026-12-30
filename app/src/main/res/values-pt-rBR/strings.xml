@@ -59,6 +59,7 @@
     <string name="notice_back_text">A conexão ficou interrompida por %1$s.</string>
     <string name="notice_start_failed_title">O monitoramento não está ativo</string>
     <string name="notice_start_failed_text">%1$s. O monitoramento não foi iniciado. Toque para abrir o app.</string>
+    <string name="cause_playback_wedged">A reprodução travou no app</string>
     <string name="start_failed_wedged">A reprodução travou no app. Saia do app por alguns segundos, abra-o de novo e inicie o monitoramento.</string>
     <string name="alarm_since">Há %1$s</string>
     <string name="alarm_tone_missing">O som do alarme não está tocando agora. O celular vibra e o app inicia o som de novo.</string>

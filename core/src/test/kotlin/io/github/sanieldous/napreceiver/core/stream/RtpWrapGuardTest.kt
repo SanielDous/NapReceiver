@@ -43,11 +43,16 @@ class RtpWrapGuardTest {
     @Test
     fun `a payload type that the picture shares with the sound is told as sound of neither`() {
         val heard = mutableListOf<Pair<Long, Int>>()
-        val guard = RtpWrapGuard(onAudioPacket = { timestamp, clockHz -> heard += timestamp to clockHz })
-        guard.sdp(
-            "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n" +
-                "m=audio 0 RTP/AVP 96\r\na=rtpmap:96 L16/8000/1\r\na=control:trackID=1\r\n",
+        val shared = mutableListOf<Int>()
+        val guard = RtpWrapGuard(
+            onAudioPacket = { timestamp, clockHz -> heard += timestamp to clockHz },
+            onSharedPayloadType = { shared += it },
         )
+        val description = "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n" +
+            "m=audio 0 RTP/AVP 96\r\na=rtpmap:96 L16/8000/1\r\na=control:trackID=1\r\n"
+        guard.sdp(description)
+        guard.sdp(description)
+        assertEquals(listOf(96), shared, "told once per connection")
         guard.rewrite(0, rtp(1, 9_000, payloadType = 96), 0, RtpWrapGuard.RTP_HEADER_BYTES)
         guard.rewrite(2, rtp(2, 160, payloadType = 96), 0, RtpWrapGuard.RTP_HEADER_BYTES)
         assertEquals(emptyList(), heard)

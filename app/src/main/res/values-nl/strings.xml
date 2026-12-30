@@ -57,6 +57,7 @@
     <string name="notice_back_text">De verbinding was %1$s onderbroken.</string>
     <string name="notice_start_failed_title">De bewaking loopt niet</string>
     <string name="notice_start_failed_text">%1$s. De bewaking is niet gestart. Tik om de app te openen.</string>
+    <string name="cause_playback_wedged">Het afspelen zit vast in de app</string>
     <string name="start_failed_wedged">Het afspelen zit vast in de app. Verlaat de app een paar seconden, open de app weer en start de bewaking.</string>
     <string name="alarm_since">Al %1$s</string>
     <string name="alarm_tone_missing">Het alarmgeluid speelt nu niet. De telefoon trilt en de app start het geluid opnieuw.</string>

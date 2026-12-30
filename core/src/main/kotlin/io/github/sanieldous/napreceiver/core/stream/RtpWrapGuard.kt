@@ -61,6 +61,11 @@ public class RtpWrapGuard(
      * timestamp and the clock of its track ([SoundLag]). On the thread that reads; keep it short.
      */
     private val onAudioPacket: (timestamp: Long, clockHz: Int) -> Unit = { _, _ -> },
+    /**
+     * Issue #312: once per connection, a payload type the picture and the sound of the description
+     * share: [onAudioPacket] hears of none of its packets.
+     */
+    private val onSharedPayloadType: (payloadType: Int) -> Unit = {},
     private val onRenumbered: (channel: Int, from: Int, to: Int, firstPacket: Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     private class Channel {
@@ -99,6 +104,9 @@ public class RtpWrapGuard(
      * sends only its picture in a quiet room for one whose sound arrives and is not played.
      */
     private val videoPayloadTypes = HashSet<Int>()
+
+    /** Issue #312: [onSharedPayloadType] was told. */
+    private var sharedTold = false
 
     /** F5b: the `rtptime` that `RTP-Info` announced, by payload type and sequence number. */
     private val announced = HashMap<Pair<Int, Int>, Announced>()
@@ -139,6 +147,12 @@ public class RtpWrapGuard(
                         val clock = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 }
                         if (match.groupValues[1].toIntOrNull() == current.payloadType && clock != null) current.clockHz = clock
                     }
+                }
+            }
+            if (!sharedTold) {
+                audioSections.keys.firstOrNull { it in videoPayloadTypes }?.let {
+                    sharedTold = true
+                    onSharedPayloadType(it)
                 }
             }
         }

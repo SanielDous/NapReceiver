@@ -21,7 +21,10 @@ test class lands there. Each shard keeps its results as the artifact `e2e-result
 run lists the failed tests, written by `junit-summary.py`. A skipped test fails its shard unless
 `expected-skips.txt` names it with its reason (issue #183): an assumption that stops holding on the
 emulator must not switch a test off unseen. What the pipeline's emulator (API 36) must provide, a
-test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices. The
+test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices.
+A shard whose tests take more than 1140 s (19 minutes, about 23 on the clock of its 30-minute job)
+fails as well (`junit-summary.py --budget`): rebalance `shard-args.sh` with the times of that run.
+`test_shard_args.py` (job "CI scripts") checks that every test class runs in exactly one shard. The
 check `End-to-end tests` passes only when all six shards passed, or when they were skipped because
 the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
@@ -64,6 +67,12 @@ reported as not ready before it.
   on N8. Once the emulator's audio path runs without driver errors (#288), it can be tightened.
 - A failure lists every wait with its renderers and the audio device's stall lines in logcat
   during the span.
+
+## A test run that ends with "Process crashed"
+
+One cause is the app itself: when Android's decoders get stuck in the process (issue #316), the app
+ends its own process once monitoring is off and the app is left, and the instrumentation with it.
+Before, the tests after it failed one by one. The app's log says "playback wedged".
 
 ## The emulator's audio path
 

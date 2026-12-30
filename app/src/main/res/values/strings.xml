@@ -55,6 +55,7 @@
     <string name="notice_back_text">The connection was interrupted for %1$s.</string>
     <string name="notice_start_failed_title">Monitoring is not running</string>
     <string name="notice_start_failed_text">%1$s. Monitoring did not start. Tap to open the app.</string>
+    <string name="cause_playback_wedged">Playback is stuck inside the app</string>
     <string name="start_failed_wedged">Playback is stuck inside the app. Leave the app for a few seconds, open it again and start monitoring.</string>
     <string name="alarm_since">For %1$s</string>
     <string name="alarm_tone_missing">The alarm sound is not playing right now. The phone vibrates, and the app starts the sound again.</string>

@@ -58,6 +58,7 @@
     <string name="notice_back_text">La connessione è rimasta interrotta per %1$s.</string>
     <string name="notice_start_failed_title">Il monitoraggio non è attivo</string>
     <string name="notice_start_failed_text">%1$s. Il monitoraggio non è partito. Tocca per aprire l\'app.</string>
+    <string name="cause_playback_wedged">La riproduzione è bloccata nell\'app</string>
     <string name="start_failed_wedged">La riproduzione è bloccata nell\'app. Esci dall\'app per qualche secondo, riaprila e avvia il monitoraggio.</string>
     <string name="alarm_since">Da %1$s</string>
     <string name="alarm_tone_missing">Il suono dell\'allarme non è in riproduzione in questo momento. Il telefono vibra e l\'app riavvia il suono.</string>

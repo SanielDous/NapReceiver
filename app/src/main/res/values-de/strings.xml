@@ -52,6 +52,7 @@
     <string name="notice_back_text">Die Verbindung war %1$s unterbrochen.</string>
     <string name="notice_start_failed_title">Die Überwachung läuft nicht</string>
     <string name="notice_start_failed_text">%1$s. Die Überwachung wurde nicht gestartet. Tippe, um die App zu öffnen.</string>
+    <string name="cause_playback_wedged">Die Wiedergabe hängt in der App fest</string>
     <string name="start_failed_wedged">Die Wiedergabe hängt in der App fest. Verlasse die App für ein paar Sekunden, öffne sie wieder und starte die Überwachung.</string>
     <string name="alarm_since">Seit %1$s</string>
     <string name="alarm_tone_missing">Der Alarmton spielt gerade nicht. Das Handy vibriert, und die App startet den Ton neu.</string>

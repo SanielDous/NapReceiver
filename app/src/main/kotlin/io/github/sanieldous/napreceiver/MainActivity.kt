@@ -148,11 +148,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
         CrashNote.install(this)
-        CrashNote.untold(this)?.let { note ->
-            DiagnosticLog.add("App", "app ended after an error before this start: ${note.line}")
-            // Issue #316: where Android did not start the service again, its last lines are told here.
-            note.tail.forEach { DiagnosticLog.add("App", "${MonitorService.BEFORE_THE_END} $it") }
-        }
+        CrashNote.untold(this)?.let { DiagnosticLog.add("App", "app ended after an error before this start: $it") }
         // N4, issue #142: a log file shared in an earlier run of the app does not stay in its cache.
         val appContext = applicationContext
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
