@@ -296,6 +296,7 @@ class ResumeAfterDeathTest {
         marker.heartbeat(now - 10_000)
         noteCrash(now - 5_000)
 
+        MonitorService.startResultForTests = null
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         // The tone itself, on the alarm stream, not only the flag of the app.
@@ -311,11 +312,12 @@ class ResumeAfterDeathTest {
         // The counts are on the disk: a death now would find the loop again.
         assertEquals(3, marker.record().crashesInRow)
         // A death under the alarm starts it again: sticky until acknowledged.
-        assertEquals(Service.START_STICKY, MonitorService.startResultForTests)
+        assertEquals(Service.START_STICKY, answer())
 
+        MonitorService.startResultForTests = null
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
-        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
+        assertEquals(Service.START_NOT_STICKY, answer())
         // A second tap, or the command handed over again, does not ring once more.
         MonitorService.startResultForTests = null
         context.startService(MonitorService.acknowledgeIntent(context))
@@ -824,9 +826,10 @@ class ResumeAfterDeathTest {
         compose.onNodeWithTag("home_stop").performClick()
         // Issue #93: "stop" asks first.
         waitForTag("home_stop_confirm")
+        MonitorService.startResultForTests = null
         compose.onNodeWithTag("home_stop_confirm").performClick()
         waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
-        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
+        assertEquals(Service.START_NOT_STICKY, answer())
         DiagnosticLog.clear()
 
         // No sign of life after the stop.
@@ -1060,6 +1063,19 @@ class ResumeAfterDeathTest {
     private fun notice(): Notification {
         waitUntil("the notice is shown", 10_000) { noticeShown() }
         return notifications.activeNotifications.first { it.id == Interruption.NOTIFICATION_ID }.notification
+    }
+
+    /**
+     * What the service answers Android to the command sent last. It shows the new state, or that
+     * the alarm sounds, in the middle of the command, and answers only at its end: a stop still
+     * writes the marker, stops the player and leaves the front after it says OFF. So a test that
+     * has seen the state waits for the answer as well; without that it read the answer to the
+     * command before (nightly run 52087786079, issue #375). Set [MonitorService.startResultForTests]
+     * to null before sending the command.
+     */
+    private fun answer(): Int {
+        waitUntil("the command is answered", 5_000) { MonitorService.startResultForTests != null }
+        return checkNotNull(MonitorService.startResultForTests)
     }
 
     private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
