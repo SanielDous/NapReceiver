@@ -190,8 +190,9 @@ What the app does not do:
 ## Important safety notice
 
 NapReceiver is **not a medical device** and does not replace supervision.
-RTSP inside a home network is transmitted unencrypted. Android may stop any app
-without warning; the app cannot report its own death.
+Picture and sound travel through your home network unencrypted (RTSP), unless
+the camera offers `rtsps://` and you enter its address that way. Android may
+stop any app without warning; the app cannot report its own death.
 
 ### When NapReceiver stays silent
 
