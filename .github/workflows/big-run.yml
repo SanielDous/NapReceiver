@@ -194,6 +194,7 @@ jobs:
           cache-read-only: true
       - name: Build the app with a fault, its tests, and compile the release build
         run: |
+          set -o pipefail  # a failed build must not end with the exit code of tee
           for attempt in 1 2 3; do
             if ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest :app:compilePlayReleaseKotlin \
                 -PbigRun=true "-PcounterProof=$FAULT" --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
@@ -274,6 +275,7 @@ jobs:
       - name: Build the app and its tests
         # GRADLE_ARGS is unquoted on purpose: it holds several arguments.
         run: |
+          set -o pipefail  # a failed build must not end with the exit code of tee
           for attempt in 1 2 3; do
             if ./gradlew ":app:assemble$VARIANT" ":app:assemble${VARIANT}AndroidTest" :app:resolveTestPlatform \
                 $GRADLE_ARGS --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
@@ -288,6 +290,7 @@ jobs:
         # Block 3, case update-from-release: the debug build of the newest release tag, from its own
         # worktree, with the version of that release (e2e/big-run/lifecycle.sh installs it first).
         run: |
+          set -o pipefail  # a failed build must not end with the exit code of tee
           tag=$(bash .github/release/last-tag.sh)
           [[ -n "$tag" ]] || { echo "::error::No release tag found."; exit 1; }
           git worktree add --detach "$RUNNER_TEMP/last-release" "$tag"
