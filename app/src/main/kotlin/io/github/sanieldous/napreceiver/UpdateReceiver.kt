@@ -49,7 +49,10 @@ class UpdateReceiver : BroadcastReceiver() {
             // The channels of this version, with the alarm apart from the notices (issue #93).
             NotificationChannels.ensure(context)
             // Issue #316: a restart the old version announced does not come; the new version
-            // resumes below, or says that monitoring ended.
+            // resumes below, or says that monitoring ended. Before a notice that may ring, unlike
+            // in [MonitorService] after a death, which is harmless here: Android took the app's
+            // notifications away with the old version, the summary too, so nothing is left to take
+            // over. Did one stand after all, the notice would bring a new summary: one post more.
             RestartingNotice.cancel(context)
             // A new process of the new version: nothing runs, unless a start came first.
             if (MonitorMode.state != WatchdogState.OFF) return

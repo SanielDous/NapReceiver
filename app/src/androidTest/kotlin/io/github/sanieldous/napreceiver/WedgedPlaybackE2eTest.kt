@@ -334,9 +334,9 @@ class WedgedPlaybackE2eTest {
 
     /**
      * Issue #370: Android does not let the restarted service go in front, so the notice that
-     * monitoring ended rings by itself. It must be the app's first post: the notice of the restart
-     * goes only after it, so that the summary the dead process left is taken over, not taken away
-     * and posted again in front of the ring.
+     * monitoring ended rings by itself. The notice of the restart goes only after it, so that the
+     * summary the dead process left is taken over, not taken away and posted again in front of the
+     * ring: one post less.
      */
     @Test
     fun aRefusedRestartRingsUnderTheSummaryThatStands() {
