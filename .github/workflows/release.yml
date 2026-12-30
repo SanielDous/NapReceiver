@@ -255,6 +255,10 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           MODE: ${{ steps.key.outputs.file && 'signed' || 'unsigned' }}
         run: bash .github/release/verify-apk.sh "$VERSION" "$MODE"
+      # Review of #309: the PR's smoke job checks the play release build; this is the foss one.
+      - name: Check the APK has no probe of the player
+        if: steps.go.outputs.build == 'true'
+        run: bash e2e/check-no-probe.sh app/build/outputs/apk/foss/release/*.apk
       # Only a manual run, only on request: GitHub releases carry no app file (spec 12.3), and a run
       # artifact of a public repository is open to anybody logged in to GitHub. A way to try a signed
       # build on a phone without Google Play; the usual way is a test track of Google Play.

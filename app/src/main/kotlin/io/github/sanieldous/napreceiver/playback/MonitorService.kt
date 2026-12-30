@@ -107,6 +107,7 @@ import io.github.sanieldous.napreceiver.core.stream.CameraTls
 import io.github.sanieldous.napreceiver.core.stream.CertificateFingerprint
 import io.github.sanieldous.napreceiver.core.stream.FailedAttempt
 import io.github.sanieldous.napreceiver.core.stream.FallbackStep
+import io.github.sanieldous.napreceiver.core.stream.LagControl
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.RenewalStep
@@ -114,6 +115,7 @@ import io.github.sanieldous.napreceiver.core.stream.RtpInfoEffect
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
+import io.github.sanieldous.napreceiver.core.stream.SoundLag
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.stream.TlsPeer
@@ -127,6 +129,7 @@ import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.video.SessionFirstFrame
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
+import io.github.sanieldous.napreceiver.core.view.NotificationPacer
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -475,14 +478,13 @@ class MonitorService : MediaSessionService() {
     private fun updateDndNotice(silenced: Boolean) {
         if (silenced == dndNoticePosted) return
         dndNoticePosted = silenced
-        val notifications = getSystemService(NotificationManager::class.java)
         if (!silenced) {
-            notifications.cancel(NOTIFICATION_DND)
+            NotificationGroups.cancel(this, NOTIFICATION_DND)
             return
         }
         DiagnosticLog.add(LOG_TAG, "a mode that silences alarms came on: notification posted")
         // A phone that refuses the notification still has the note on the screens.
-        runCatching { notifications.notify(NOTIFICATION_DND, buildDndNotification()) }
+        runCatching { NotificationGroups.post(this, NOTIFICATION_DND, buildDndNotification()) }
     }
 
     /**
@@ -493,7 +495,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun cancelDndNotice() {
         dndNoticePosted = false
-        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_DND) }
+        runCatching { NotificationGroups.cancel(this, NOTIFICATION_DND) }
     }
 
     /** The texts of the check before a start, which say the same; "open setting" opens the modes. */
@@ -506,6 +508,7 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_NOTICES)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(R.color.notification_warning))
             .setContentTitle(getString(R.string.start_problem_dnd_title))
@@ -564,14 +567,15 @@ class MonitorService : MediaSessionService() {
     private fun checkBattery() {
         if (!monitoring || ++batteryTicks < BATTERY_CHECK_SECONDS) return
         batteryTicks = 0
+        // The summary of the notices stands exactly while one of them does (NotificationGroups).
+        NotificationGroups.tidyLater(this)
         val battery = BatteryReader.read(this)
         // Issue #114: one reading for the warning and for the home screen.
         MonitorMode.battery = battery
-        val notifications = getSystemService(NotificationManager::class.java)
         if (battery.onCharger && batteryShort.isNotEmpty()) {
             // On the charger the warning has done its job.
             DiagnosticLog.add(LOG_TAG, "battery warning ended, on the charger")
-            notifications.cancel(NOTIFICATION_BATTERY)
+            NotificationGroups.cancel(this, NOTIFICATION_BATTERY)
             MonitorMode.batteryText = ""
             batteryShort = ""
             showState(watchdog.snapshot)
@@ -586,9 +590,11 @@ class MonitorService : MediaSessionService() {
         MonitorMode.batteryText = text
         batteryShort = getString(R.string.notification_battery, percent)
         alarmPlayer.warn()
-        notifications.notify(
+        NotificationGroups.post(
+            this,
             NOTIFICATION_BATTERY,
             Notification.Builder(this, CHANNEL_WARNING)
+                .notice()
                 .setSmallIcon(R.drawable.ic_stat_monitor)
                 .setColor(getColor(R.color.notification_warning))
                 .setContentTitle(getString(R.string.notice_battery_title))
@@ -890,6 +896,131 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_TAG, "connection renewed: $sound, $end after ${clock() - since} ms")
     }
 
+    // --- N3, issue #301: sound that fell behind catches up, or the connection is renewed ---------
+
+    /** N3: how far the sound of the current session is behind; a new one with every session ([connect]). */
+    private var soundLag = SoundLag()
+
+    /** N3: catching up, reconnecting for lag and its bound, and the notice; for the whole run. */
+    private var lagControl = LagControl()
+
+    /** N3: the speed the player was last set to. */
+    private var playbackSpeed = LagControl.NORMAL_SPEED
+
+    /**
+     * N3, decision of the owner of 24.12.2026 (issue #348): the short form of the delay notice in
+     * the line below the state of the ongoing notification and the media card, empty without it.
+     * Said quietly: that notification's channel makes no sound and it alerts only once.
+     */
+    private var delayShort = ""
+
+    /** N3: the session whose measure was written to the log once ([logSessionLag]). */
+    private var lagLoggedSession = -1
+
+    /**
+     * N3, decision of 23.12.2026 (issue #301): once a tick, after the watchdog. While the stream is
+     * connected and the player plays, the lag is measured ([SoundLag]); sound the player holds is
+     * caught up by playing 10 % faster, pitch kept; a lag that stays is left behind by a new
+     * connection, made as a renewal (F5b): no outage, it is shown as the connection it renews, and
+     * an outage that began unseen before it keeps its beginning, so it never raises or delays an
+     * alarm. Never during an alarm, its sound or the test alarm, never while a change, a renewal,
+     * a reconnect or a move is under way. A link that stays too slow is reconnected at most
+     * [LagControl.MAX_RECONNECTS] times in 30 min; then the home screen says the sound is delayed.
+     */
+    private fun controlLag() {
+        val now = clock()
+        val snapshot = watchdog.snapshot
+        val standing = monitoring && snapshot.state == WatchdogState.CONNECTED && sessionAlive &&
+            renewingSinceMs == null && switchingToForeground == null
+        val tapSoundMs = levelMeter.sessionSoundMs().takeIf { levelMeter.session == sessionId }
+        val measure = if (standing && player.isPlaying) {
+            soundLag.measure(now, player.currentPosition, player.totalBufferedDuration, tapSoundMs)
+        } else {
+            null
+        }
+        val mayReconnect = standing && !snapshot.alarmSounding && !MonitorMode.alarm && !MonitorMode.alarmSounding &&
+            !testAlarm && !reconnectPending && pendingMove == null
+        // Review of #309: as F5b's renewal, a reconnect for lag waits for a tick at which data and
+        // packets of the sound arrived. Packets, not decoded sound: the player plays what it holds
+        // while nothing arrives. The new session must bring its sound within the detection time, so
+        // it does not replace one that stalls for a moment, nor one of a camera that sends no sound
+        // in silence (F19a), where it would end as an outage and alarm.
+        val soundPacketAt = soundLag.lastSoundPacketAtMs()
+        val flowing = now - lastSessionDataAtMs < TICK_MS && soundPacketAt != null && now - soundPacketAt < TICK_MS
+        if (measure != null) logSessionLag(measure)
+        val step = lagControl.update(now, measure, standing, mayReconnect, flowing)
+        // A new connection starts at normal speed by itself (connect).
+        if (step.speed != playbackSpeed && !step.reconnect) {
+            playbackSpeed = step.speed
+            player.setPlaybackSpeed(step.speed)
+            DiagnosticLog.add(
+                LOG_TAG,
+                when {
+                    step.speed > LagControl.NORMAL_SPEED -> "the sound is behind (${lagText(measure)}), catching up at ${step.speed}x"
+                    standing -> "sound caught up (${lagText(measure)}), normal speed"
+                    else -> "normal speed again, the connection does not stand"
+                },
+            )
+        }
+        val delayed = step.delayed && standing
+        val text = if (delayed) getString(R.string.home_sound_delayed) else ""
+        if (text != MonitorMode.delayText) {
+            MonitorMode.delayText = text
+            delayShort = if (delayed) getString(R.string.notification_sound_delayed) else ""
+            DiagnosticLog.add(
+                LOG_TAG,
+                if (delayed) "sound delayed (${lagText(measure)}), no reconnect left for it in 30 min" else "sound delay hint ended",
+            )
+            // The notification is rewritten only when something in it changes (the level only when
+            // its bar does), so the delay is written into it here.
+            if (monitoring) showState(watchdog.snapshot)
+        }
+        if (!step.reconnect) return
+        DiagnosticLog.add(
+            LOG_TAG,
+            "the sound is behind (${lagText(measure)}); reconnecting to the live stream, " +
+                "${lagControl.reconnectsLeft} more for this in 30 min",
+        )
+        // As a renewal (F5b): a change of mode to the same stream, no outage.
+        renewingSinceMs = clock()
+        feed(WatchdogEvent.RenewalStarted)
+        renewalSessionId = sessionId + 1
+        connect()
+    }
+
+    private fun lagText(measure: SoundLag.Measure?): String =
+        measure?.let { "${it.totalMs} ms: ${it.heldMs} ms held by the player, ${it.networkMs} ms by the network" } ?: "not measured"
+
+    /**
+     * N3, review of #309: once a session, [SoundLag.ANCHOR_MS] after its first measure, the lag by
+     * the player's position beside the sound that waits before the output (the level tap). Where
+     * the first is much larger, the output holds or reports sound after the decoder, which playing
+     * faster cannot win back (an output whose timestamp lags, or a queue in it).
+     */
+    private fun logSessionLag(measure: SoundLag.Measure) {
+        if (lagLoggedSession == sessionId || measure.ageMs < SoundLag.ANCHOR_MS) return
+        lagLoggedSession = sessionId
+        val tap = measure.byTapMs
+        DiagnosticLog.add(
+            LOG_TAG,
+            "sound lag of the session: ${measure.byPositionMs} ms by the player's position, " +
+                (if (tap != null) "$tap ms waiting before the output (level tap), so ${measure.byPositionMs - tap} ms after it, " else "not counted at the level tap, ") +
+                "${measure.networkMs} ms in the network",
+        )
+    }
+
+    /**
+     * N3, review of #309: the player began to wait while it caught up. If the data kept coming,
+     * its queue ran dry and what the position counted as held was not ([SoundLag.playerRanDry]);
+     * the measure then counts only what comes on top, and catching up ends at the next tick.
+     */
+    private fun waitedWhileCatchingUp() {
+        if (!monitoring || playbackSpeed <= LagControl.NORMAL_SPEED) return
+        if (soundLag.playerRanDry(SystemClock.elapsedRealtime())) {
+            DiagnosticLog.add(LOG_TAG, "catching up ran the player dry while the data kept coming: the lag by its position was not real, it is not counted for this session")
+        }
+    }
+
     /**
      * F5b: the camera's answer to PLAY announced an `rtptime` for [channel] other than the
      * timestamp of its first packet. Media3's readers of sound may count from the announced value,
@@ -990,6 +1121,7 @@ class MonitorService : MediaSessionService() {
             checkBattery()
             reconnectIfStuck()
             renewIfDue()
+            controlLag()
             writeHeartbeat()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -1198,8 +1330,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_TAG, "camera found again at a new address")
         val text = getString(R.string.notice_camera_moved, move.oldHost, move.newHost)
         MonitorMode.notice = text
-        getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
+        NotificationGroups.post(this, NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
         updateStoredCamera(expectedHost = move.oldHost) { stored ->
             stored.copy(
                 mainUrl = PickedAddress.moved(stored.mainUrl, move.newHost, emptyList()),
@@ -2158,7 +2289,7 @@ class MonitorService : MediaSessionService() {
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
                 // A "connection is back" from before must not stand beside the new alarm.
-                notifications.cancel(NOTIFICATION_BACK)
+                NotificationGroups.cancel(this, NOTIFICATION_BACK)
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
                     "alarm, cause ${causeLog(effect.cause)}, sound available=$sound, " +
@@ -2230,7 +2361,8 @@ class MonitorService : MediaSessionService() {
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the notices shows it at the top
                 // of the screen without a sound; it stays until tapped or swiped away.
-                notifications.notify(
+                NotificationGroups.post(
+                    this,
                     NOTIFICATION_START_FAILURE,
                     buildNoticeNotification(
                         getString(R.string.notice_start_failed_title),
@@ -2384,6 +2516,7 @@ class MonitorService : MediaSessionService() {
                 picture = if (shownPicture != null) pictureTime else "",
                 stream = streamShort,
                 connected = snapshot.state == WatchdogState.CONNECTED,
+                delay = delayShort,
                 notes = notes.map {
                     getString(
                         when (it) {
@@ -2407,8 +2540,20 @@ class MonitorService : MediaSessionService() {
             // Where Android shows the plain notification instead of the card, its buttons are
             // words: the question names the one to tap.
             val text = if (cardQuestion == CardQuestion.STOP) getString(R.string.notification_confirm_stop) else details
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, text, shownPicture))
+            writeOngoing(ongoingContent(title, text, shownPicture))
         }
+    }
+
+    /** See [writeOngoing]. */
+    private val ongoingPacer = NotificationPacer(ONGOING_GAP_MS)
+    private var pendingOngoing: OngoingContent? = null
+
+    /** What the last write of the ongoing notification showed. */
+    private var ongoingWritten: OngoingContent? = null
+    private val writePendingOngoing = Runnable {
+        val content = pendingOngoing ?: return@Runnable
+        pendingOngoing = null
+        if (monitoring) writeOngoing(content)
     }
 
     /**
@@ -2912,6 +3057,7 @@ class MonitorService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
         // The level meter taps the decoded audio on its way to the speaker (F30).
+        var audioSink: AudioSink? = null
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -2921,7 +3067,7 @@ class MonitorService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                     .build(),
-            )
+            ).also { audioSink = it }
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.
             override fun buildVideoRenderers(
@@ -2961,9 +3107,12 @@ class MonitorService : MediaSessionService() {
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     releaseDelayForTests = { if (debuggable()) videoDecoderReleaseDelayForTestsMs else null },
                 )
+                // Issue #323: the same decoders as the camera check; in debug builds tests may take
+                // every decoder away from the picture, as on a phone that has none for its format.
+                val selector = PictureDecoders.selector(debuggable(), mediaCodecSelector)
                 val builder = MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(setup)
-                    .setMediaCodecSelector(mediaCodecSelector)
+                    .setMediaCodecSelector(selector)
                     // Issue #180: no fallback to another decoder. A set-up that goes on off the
                     // playback thread tells Media3 "not yet" by failing (OffThreadCodecFactory);
                     // with a fallback Media3 would try the next decoder at once, on this thread.
@@ -3021,6 +3170,8 @@ class MonitorService : MediaSessionService() {
             // F33: other apps must never stop the monitor, so no automatic audio focus handling.
             .setAudioAttributes(audioAttributes, false)
             .build()
+        // Debug builds only: the probe of the player's own position (does nothing in release).
+        PlayerProbe.attach(player, audioSink) { levelMeter.sessionSoundMs() }
         // F11a, detailed log: where the first frame of each new decoder or output went.
         player.addAnalyticsListener(
             object : AnalyticsListener {
@@ -3152,6 +3303,7 @@ class MonitorService : MediaSessionService() {
                     if (rebuffer) {
                         rebuffers++
                         rebuffersTotal++
+                        waitedWhileCatchingUp()
                     }
                     val routine = rebuffer || (playbackState == Player.STATE_READY && everReady)
                     if (playbackState == Player.STATE_READY) {
@@ -3172,17 +3324,26 @@ class MonitorService : MediaSessionService() {
 
                 override fun onTracksChanged(tracks: Tracks) {
                     val summary = tracks.groups.joinToString { group ->
-                        "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
+                        "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected} playable=${group.isSupported(true)}"
                     }
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
                     // F19: the camera described its stream; see sessionReady.
                     if (!tracks.groups.isEmpty()) sessionReady = true
                     // F5b: the fastest clock decides when the session is renewed.
                     renewal?.tracks(rtpClocks(tracks))
-                    // F8, issue #323: no picture track at all, so no picture can come. Between two
-                    // sessions the tracks are empty: the last word stays until the next session's.
+                    // F8, issue #323: no picture track this phone can play, so no picture can come:
+                    // none at all, or one in a format no decoder of the phone takes, which Media3
+                    // then leaves unselected and no decoder is ever tried. A format a decoder takes
+                    // beyond its stated capabilities is tried (exceeding is allowed), and a decoder
+                    // that fails then keeps the words of F5a. The camera check judges the same way
+                    // (ConnectionTester.read). Between two sessions the tracks are empty: the last
+                    // word stays until the next session's.
                     if (!tracks.groups.isEmpty()) {
-                        MonitorMode.noPictureTrack = monitoring && !activeAudioOnly && tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
+                        val noPicture = monitoring && !activeAudioOnly &&
+                            tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO && it.isSupported(/* allowExceedsCapabilities = */ true) }
+                        // Issue #356: told apart, a picture track described but no decoder for it.
+                        MonitorMode.pictureUnplayable = noPicture && tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+                        MonitorMode.noPictureTrack = noPicture
                     }
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
@@ -3392,10 +3553,7 @@ class MonitorService : MediaSessionService() {
             return
         }
         // What the card says once the resumed run has begun, in an outage of the interruption.
-        val inFront = goInFront(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
-        )
+        val inFront = goInFrontOngoing(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted))
         if (!inFront) {
             Interruption.notifyEnded(
                 this,
@@ -3437,12 +3595,21 @@ class MonitorService : MediaSessionService() {
         return result.isSuccess
     }
 
+    /** [goInFront] with the ongoing notification, which counts for its pace (see [writeOngoing]). */
+    private fun goInFrontOngoing(title: String, text: String): Boolean {
+        val content = ongoingContent(title, text, picture = null)
+        val inFront = goInFront(NOTIFICATION_ID, buildNotification(content))
+        if (inFront) wroteOngoingInFront(content)
+        return inFront
+    }
+
     /**
      * Ends the service when it has nothing to do. A service that the receiver of an update started
      * in front (issue #98) leaves the front first; stopping it alone would be a start in front that
      * never came, which Android punishes with the end of the process.
      */
     private fun leaveFront() {
+        forgetPendingOngoing()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
     }
@@ -3458,10 +3625,7 @@ class MonitorService : MediaSessionService() {
         // A start of the user came first, or the alarm that said monitoring ended sounds, or a
         // test alarm: the service stands in front already.
         if (monitoring || endedAlarm != null || testAlarm) return
-        val inFront = goInFront(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
-        )
+        val inFront = goInFrontOngoing(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted))
         if (!inFront) {
             Interruption.notifyEnded(
                 this,
@@ -3500,9 +3664,14 @@ class MonitorService : MediaSessionService() {
      * F41: monitoring could not be resumed and is off for the rest of the night unless somebody
      * notices. A notification alone could be swallowed by "do not disturb" or a silent phone, so
      * the real alarm sounds, without a stream, until the user acknowledges it. The notification
-     * comes first, without sound, so that it is there whatever happens to the alarm. Only if
-     * Android does not let the service go in front, the notification is all that is left, and it
-     * rings by itself.
+     * comes with it, without sound, and stays after the acknowledgement. Only if Android does not
+     * let the service go in front, the notification is all that is left, and it rings by itself.
+     *
+     * Issue #370: the service tries to go in front first, and the notification is posted after
+     * that, once, quiet or ringing. The gap this leaves: should the process die in the milliseconds
+     * between going in front and that post, no notification stands until Android starts the
+     * service again (until #370 the quiet one did; it did not ring either). After a crash under
+     * this alarm (ringFirst) the notification rings from the start and is posted before the attempt.
      */
     // The alarm has no fixed end; the lock is released when it is acknowledged.
     @SuppressLint("WakelockTimeout")
@@ -3511,14 +3680,32 @@ class MonitorService : MediaSessionService() {
         val afterUpdate = resumedAfterUpdate
         val late = resumedEndedBeforeUpdate
         // Nothing of the run that ended stands beside this alarm.
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
+        NotificationGroups.cancel(this, NOTIFICATION_BACK)
         val title = getString(R.string.alarm_title_ended)
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
         )
-        Interruption.notifyEnded(this, ended, afterError, ringing = ringFirst, afterUpdate = afterUpdate, endedBeforeUpdate = late)
-        if (!goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))) {
+        // Issue #370: the notice is posted once, quiet or ringing. Android drops an update of a
+        // notification that stands (from Android 15 on also one still queued) while the app posts
+        // more than about five a second. A quiet post and a ringing one milliseconds later made the
+        // ring such an update: the last resort of F41 could stay silent. The notice may stand
+        // already under this number ("runs again" of an earlier resume, or quiet from the run
+        // before), so the single post can be an update as well; it gets through because it is the
+        // app's first post after the restart: after more than about 0.67 s without a post (1 s on
+        // Android 13 and 14) the rate is below the limit, whatever it was before. The summary of the notices (NotificationGroups)
+        // is posted before it only when Android does not list it. A notice that stands has its
+        // summary (NotificationGroups looks again 1 s after every post), so an update has none in
+        // front of it; without a standing notice the ring is a new notification, never dropped.
+        // After a crash under this alarm the notice rings from the start, posted before the
+        // attempt, in case going in front ends the process once more; it needs no second post.
+        if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        val inFront = goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
+        if (!ringFirst) {
+            Interruption.notifyEnded(this, ended, afterError, ringing = !inFront, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        if (!inFront) {
             stopUnlessStartedAgain()
             return
         }
@@ -3554,21 +3741,14 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarmTitle = ""
         MonitorMode.causeText = ""
         showAcknowledgeButton(false)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (!acknowledged) return
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
         marker.endedAcknowledged = true
         // What stays is the notification with the way back to monitoring, posted when the alarm
-        // began; again here in case it was swiped away. The marker stays too, for the hint on the
-        // home screen (F42).
-        Interruption.notifyEnded(
-            this,
-            ended,
-            endedAfterError,
-            ringing = false,
-            afterUpdate = endedAfterUpdate,
-            endedBeforeUpdate = endedBeforeUpdate,
-        )
+        // began; again here only if it was swiped away or rings by itself. The marker stays too,
+        // for the hint on the home screen (F42).
+        Interruption.endedAcknowledged(this, ended, endedAfterError, endedAfterUpdate, endedBeforeUpdate)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
     }
@@ -3647,7 +3827,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.testAlarmSounding = false
         testAlarmEnded(how, tone)
         DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (leaveFront) leaveFront()
     }
 
@@ -3725,11 +3905,9 @@ class MonitorService : MediaSessionService() {
         cancelDndNotice()
         wakeLock.acquire()
         MonitorMode.notice = ""
-        startForeground(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.watchdog_connecting), ""),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        )
+        val connecting = ongoingContent(getString(R.string.watchdog_connecting), "", picture = null)
+        startForeground(NOTIFICATION_ID, buildNotification(connecting), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        wroteOngoingInFront(connecting)
         monitoring = true
         // 14.3: from here on monitoring counts as running until the user stops it or the start fails.
         // F41: a resumed run keeps its record and counts the resume, against a loop.
@@ -3738,13 +3916,13 @@ class MonitorService : MediaSessionService() {
         val interruptionAlarm = resume != null && marker.interruptionAlarm
         // F25: a "connection is back" of an earlier run, also one left by a process that died,
         // does not stand beside this one.
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
+        NotificationGroups.cancel(this, NOTIFICATION_BACK)
         if (resume == null) {
             marker.startRun(camera, clock())
         } else {
             marker.resumed(clock())
             // The alarm notification of the process that died would stay next to "receiving sound".
-            getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+            NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         }
         lastHeartbeatMs = clock()
         pendingResumeNotice = resume != null
@@ -3795,7 +3973,7 @@ class MonitorService : MediaSessionService() {
         reconnectsTotal = 0
         alarmsTotal = 0
         lastAudioAtMs = 0
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
+        NotificationGroups.cancel(this, NOTIFICATION_START_FAILURE)
         runId++
         looking = false
         pendingMove = null
@@ -3823,6 +4001,10 @@ class MonitorService : MediaSessionService() {
         streamShort = ""
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
+        // N3, issue #301: the bound of reconnects for lag and its notice belong to the run.
+        lagControl = LagControl()
+        MonitorMode.delayText = ""
+        delayShort = ""
         startedAtMs = SystemClock.elapsedRealtime()
         firstSoundTickAtMs = 0
         // The home screen shows the battery from the start on (issue #114), from this reading.
@@ -3905,7 +4087,7 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         // The alarm notification goes in every case. During monitoring the service is in front with
         // its own notification, never with this one.
-        notifications.cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (back != null) showBackNotice(back)
     }
 
@@ -3915,9 +4097,8 @@ class MonitorService : MediaSessionService() {
      * alarm with its running clock would stay. The alarm notification is cancelled instead.
      */
     private fun showBackNotice(text: String) {
-        val notifications = getSystemService(NotificationManager::class.java)
-        notifications.cancel(NOTIFICATION_ALARM)
-        notifications.notify(NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        NotificationGroups.post(this, NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
     }
 
     /** Ends everything that belongs to a monitoring run, but leaves the service running. */
@@ -3940,7 +4121,6 @@ class MonitorService : MediaSessionService() {
         runId++
         looking = false
         pendingMove = null
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_MOVED)
         if (networkCallbackRegistered) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
@@ -3951,9 +4131,9 @@ class MonitorService : MediaSessionService() {
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BATTERY)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        // Together, so that the summary of the notices goes with the last of them.
+        NotificationGroups.cancel(this, NOTIFICATION_MOVED, NOTIFICATION_BACK, NOTIFICATION_BATTERY)
         MonitorMode.batteryText = ""
         MonitorMode.battery = null
         batteryShort = ""
@@ -3973,11 +4153,14 @@ class MonitorService : MediaSessionService() {
         MonitorMode.pictureOld = false
         MonitorMode.noPictureTrack = false
         MonitorMode.pictureAwaited = false
+        MonitorMode.pictureUnplayable = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
+        MonitorMode.delayText = ""
+        delayShort = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
         MonitorMode.alarmSilencedByDnd = false
@@ -4132,6 +4315,7 @@ class MonitorService : MediaSessionService() {
         activeAudioOnly = audioOnly
         // F8, issue #323: what the last stream had says nothing about this one, whose tracks follow.
         MonitorMode.noPictureTrack = false
+        MonitorMode.pictureUnplayable = false
         currentTlsPin = if (RtspUrl.isSecure(target)) (if (target == mainUrl) mainPin else backgroundPin) else null
         // The card shows the state from the session player (SessionPlayer). The item has no
         // metadata of its own: the player would report it, and the session would put it on the
@@ -4183,6 +4367,8 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
+        // N3, issue #301: the lag of the new session is its own, measured from its own packets.
+        val lag = SoundLag().also { soundLag = it }
         // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
         // refused to tell about home networks before, it is asked again now.
         followHomeNetworks()
@@ -4207,6 +4393,8 @@ class MonitorService : MediaSessionService() {
                         DiagnosticLog.add(LOG_TAG, "RTP-Info could not be read on this connection, nothing compared: ${e.javaClass.simpleName}")
                     }
                 },
+                // N3, issue #301: on the thread that reads the connection, as each packet arrives.
+                onAudioPacket = { timestamp, clockHz -> lag.audioPacket(SystemClock.elapsedRealtime(), timestamp, clockHz) },
                 // F4b: an rtsps:// stream is encrypted over the socket of the way (N4a), with the
                 // remembered certificate or one Android trusts for the host.
                 tls = currentTlsPin?.let { pin ->
@@ -4270,6 +4458,11 @@ class MonitorService : MediaSessionService() {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, activeAudioOnly)
             .build()
+        // N3: a new session starts at the live edge, at normal speed.
+        if (playbackSpeed != LagControl.NORMAL_SPEED) {
+            playbackSpeed = LagControl.NORMAL_SPEED
+            player.setPlaybackSpeed(LagControl.NORMAL_SPEED)
+        }
         player.setMediaItem(item, true)
         player.prepare()
         player.playWhenReady = true
@@ -4300,6 +4493,7 @@ class MonitorService : MediaSessionService() {
         currentTlsPin = null
         player.stop()
         player.clearMediaItems()
+        forgetPendingOngoing()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
     }
@@ -4329,6 +4523,7 @@ class MonitorService : MediaSessionService() {
         stopWatching()
         monitoring = false
         handler.removeCallbacks(resetCard)
+        forgetPendingOngoing()
         handler.removeCallbacks(alarmToneNoteTick)
         alarmPlayer.stop()
         worker.shutdownNow()
@@ -4336,6 +4531,7 @@ class MonitorService : MediaSessionService() {
         RtspOrigins.listener = null
         session?.release()
         session = null
+        PlayerProbe.attach(null)
         player.release()
         // F11a: the player handed the release of its decoder to the decoders' worker, and may not
         // have waited for it (issue #217); the picture surface closes behind it there.
@@ -4386,6 +4582,9 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ALARM)
+            // In no group, the app's only notification without one (NotificationGroups): Android
+            // 13 to 15 then have nothing to group it with, and SystemUI shows it and opens its
+            // screen without the 200 ms it holds back a member of a group.
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
@@ -4521,6 +4720,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun buildNoticeNotification(title: String, text: String, warning: Boolean = false): Notification =
         Notification.Builder(this, CHANNEL_NOTICES)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(if (warning) R.color.notification_warning else R.color.notification_accent))
             .setContentTitle(title)
@@ -4534,8 +4734,17 @@ class MonitorService : MediaSessionService() {
      * The ongoing notification. [title] is the short state, the same as on the media card, never a
      * fixed "monitoring is on" that would stand also during an alarm; [text] the details below it.
      */
-    private fun buildNotification(title: String, text: String, picture: ByteArray? = null): Notification {
-        val builder = Notification.Builder(this, CHANNEL_MONITORING)
+    private fun buildNotification(content: OngoingContent): Notification =
+        buildNotification(content.title, content.text, content.picture, content.buttons, content.pictureOnLockScreen)
+
+    private fun buildNotification(
+        title: String,
+        text: String,
+        picture: ByteArray?,
+        buttons: OngoingButtons,
+        pictureOnLockScreen: Boolean,
+    ): Notification {
+        val builder = Notification.Builder(this, CHANNEL_MONITORING).alone(NotificationGroups.MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
         if (picture != null) {
@@ -4543,7 +4752,7 @@ class MonitorService : MediaSessionService() {
             // from the session. Without the lock screen chosen, what the lock screen may show of
             // this notification has no picture either.
             builder.setLargeIcon(Icon.createWithData(picture, 0, picture.size))
-            if (!pictureOnLockScreen) builder.setPublicVersion(buildNotification(title, text))
+            if (!pictureOnLockScreen) builder.setPublicVersion(buildNotification(title, text, null, buttons, pictureOnLockScreen))
         }
         builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
@@ -4560,14 +4769,103 @@ class MonitorService : MediaSessionService() {
         // for places that show the plain notification, and they follow the card: "stop" asks
         // first (F11), "confirm" never stands where "stop" was, and during the alarm and the lock
         // after it there is none.
-        when {
-            acknowledgeOffered || clock() < cardLockedUntilMs -> Unit
-            cardQuestion == CardQuestion.STOP -> builder
+        when (buttons) {
+            OngoingButtons.NONE -> Unit
+            OngoingButtons.ANSWER_STOP -> builder
                 .addAction(notificationAction(R.string.action_cancel, ACTION_CANCEL, REQUEST_CANCEL))
                 .addAction(notificationAction(R.string.action_confirm, ACTION_CONFIRM, REQUEST_CONFIRM))
-            else -> builder.addAction(notificationAction(R.string.action_stop, ACTION_ASK_STOP, REQUEST_STOP))
+            OngoingButtons.STOP -> builder.addAction(notificationAction(R.string.action_stop, ACTION_ASK_STOP, REQUEST_STOP))
         }
         return builder.build()
+    }
+
+    /** The buttons of the plain notification. */
+    private enum class OngoingButtons { NONE, ANSWER_STOP, STOP }
+
+    private fun ongoingButtons(): OngoingButtons = when {
+        acknowledgeOffered || clock() < cardLockedUntilMs -> OngoingButtons.NONE
+        cardQuestion == CardQuestion.STOP -> OngoingButtons.ANSWER_STOP
+        else -> OngoingButtons.STOP
+    }
+
+    /**
+     * What the ongoing notification shows, to tell whether it changed. The picture counts by
+     * identity: every new picture is a new array, and comparing the bytes would cost for nothing.
+     */
+    private class OngoingContent(
+        val title: String,
+        val text: String,
+        val picture: ByteArray?,
+        val buttons: OngoingButtons,
+        val pictureOnLockScreen: Boolean,
+    ) {
+        override fun equals(other: Any?): Boolean = other is OngoingContent &&
+            title == other.title && text == other.text && picture === other.picture &&
+            buttons == other.buttons && pictureOnLockScreen == other.pictureOnLockScreen
+
+        override fun hashCode(): Int = title.hashCode() * 31 + text.hashCode()
+    }
+
+    private fun ongoingContent(title: String, text: String, picture: ByteArray?): OngoingContent =
+        OngoingContent(title, text, picture, ongoingButtons(), pictureOnLockScreen)
+
+    /**
+     * Writes the ongoing notification, paced by [ongoingPacer]: Android sheds an app's updates
+     * of notifications above five a second, the alarm's among them. A change within the gap is
+     * written at its end, the latest only; the same content is not written again.
+     */
+    private fun writeOngoing(content: OngoingContent) {
+        forgetPendingOngoing()
+        // Never later: a change of the picture, so that the notification shows the card's (F11a);
+        // above all one that has to go (with an outage, when the screen goes off, N4). And the
+        // "stop" button that has no place beside the alarm (F11), also right after going in front.
+        // All of them are rare.
+        val before = ongoingWritten
+        val urgent = before != null && (
+            before.picture !== content.picture ||
+                (before.buttons != OngoingButtons.NONE && content.buttons == OngoingButtons.NONE)
+            )
+        val wait = ongoingPacer.waitMs(content, clock(), urgent, ::ongoingStands) ?: return
+        if (wait > 0) {
+            pendingOngoing = content
+            handler.postDelayed(writePendingOngoing, wait)
+            return
+        }
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(content))
+        wroteOngoing(content, unpaced = urgent)
+    }
+
+    /**
+     * Notes a write of the ongoing notification. One that did not wait for the gap (urgent, or in
+     * front) may come right behind other posts and be shed by Android, which the app cannot see:
+     * it is written once more at the end of the gap, so that what stands is what was meant.
+     */
+    private fun wroteOngoing(content: OngoingContent, unpaced: Boolean) {
+        ongoingPacer.wrote(content, clock(), unpaced)
+        ongoingWritten = content
+        if (unpaced) {
+            pendingOngoing = content
+            handler.postDelayed(writePendingOngoing, ONGOING_GAP_MS)
+        }
+    }
+
+    /**
+     * The service went in front, never delayed, with [content]: that write counts for the pace as
+     * well, and one that was due before is overtaken by it.
+     */
+    private fun wroteOngoingInFront(content: OngoingContent) {
+        forgetPendingOngoing()
+        wroteOngoing(content, unpaced = true)
+    }
+
+    private fun ongoingStands(): Boolean = runCatching {
+        getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == NOTIFICATION_ID }
+    }.getOrDefault(true)
+
+    /** Nothing written later: the notification went with the front, or a new one came in front. */
+    private fun forgetPendingOngoing() {
+        handler.removeCallbacks(writePendingOngoing)
+        pendingOngoing = null
     }
 
     private fun notificationAction(name: Int, action: String, request: Int): Notification.Action =
@@ -4659,6 +4957,12 @@ class MonitorService : MediaSessionService() {
         private const val BATTERY_CHECK_SECONDS = 30
         private const val BATTERY_FIRST_CHECK_SECONDS = 5
         private const val NOTIFICATION_ID = 1
+
+        /**
+         * At least this long between two writes of the ongoing notification, at most two a second:
+         * Android sheds an app's updates above five a second, and the alarm's would go with them.
+         */
+        private const val ONGOING_GAP_MS = 500L
         private const val NOTIFICATION_ALARM = 2
 
         /** F25: "connection is back", apart from the alarm (Interruption uses 7, RestartNotice 6). */
@@ -4831,6 +5135,15 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var newVideoDecoderFailsForTests = false
+
+        /**
+         * F8, issue #323: tests give the picture no decoder at all, as on a phone without one for
+         * the camera's format: Media3 then names the picture track unplayable and selects it not.
+         * Read when Media3 selects the tracks of a session. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var noVideoDecoderForTests = false
 
         /**
          * Issue #180: tests make every running video decoder fail, as [failVideoDecoderForTests]

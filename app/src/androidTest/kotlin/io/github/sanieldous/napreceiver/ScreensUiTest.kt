@@ -155,6 +155,28 @@ class ScreensUiTest {
         // A stream without sound says what to do about it.
         compose.runOnIdle { result = ConnectionTestResult.Reachable(listOf(StreamTrack(TrackKind.VIDEO, "video/avc", "640x360"))) }
         compose.onNodeWithTag("camera_test_no_audio").assertTextEquals(context.getString(R.string.camera_test_no_audio))
+        assertTrue("a picture this phone shows has no sentence of #356", compose.onAllNodesWithTag("camera_test_unplayable_picture").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * Issue #356: the test of a stream whose picture no decoder of this phone takes says so, and
+     * points to another main stream only where the page lets the user choose one.
+     */
+    @Test
+    fun theTestOfAPictureThisPhoneCannotShowSaysSo() {
+        val unplayable = ConnectionTestResult.Reachable(
+            listOf(StreamTrack(TrackKind.VIDEO, "video/hevc", "2304x1296", playable = false), StreamTrack(TrackKind.AUDIO, "audio/mp4a-latm", "16000 Hz")),
+        )
+        var hint by mutableStateOf(true)
+        compose.setContent { TestResult(R.string.camera_test_main, unplayable, onAllowLocalNetwork = { }, streamsButton = true, otherStreamHint = hint) }
+        val sentence = context.getString(R.string.camera_test_unplayable_picture)
+        compose.onNodeWithTag("camera_test_unplayable_picture").assertTextEquals(sentence + " " + context.getString(R.string.camera_test_other_stream_hint))
+        compose.runOnIdle { hint = false }
+        compose.onNodeWithTag("camera_test_unplayable_picture").assertTextEquals(sentence)
+        // No picture track is named, the sound track is.
+        val track = { kind: Int -> context.getString(R.string.camera_test_track, context.getString(kind), "") }
+        assertTrue(compose.onAllNodes(hasText(track(R.string.track_video), substring = true)).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText(track(R.string.track_audio), substring = true)).fetchSemanticsNodes().isNotEmpty())
     }
 
     /** F24, O11: in landscape and with twice the font size "Acknowledge alarm" is on the screen. */
@@ -547,7 +569,7 @@ class ScreensUiTest {
         main.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
         background.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream2")
         compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOn()
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle { assertEquals(stored, saved) }
         compose.onNodeWithTag("camera_back").performClick()
         assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
@@ -577,7 +599,10 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().assert(hasEditableText(moved.settings.mainUrl))
         compose.onNodeWithTag("camera_background_url").performScrollTo().assert(hasEditableText(moved.settings.backgroundUrl))
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Nursery")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        // The keyboard slides in for the name and moves the pinned button: a tap aimed before that
+        // hits nothing (CI 52693311661: the keyboard was shown 0.3 s after the name got the focus,
+        // and the tap in between saved nothing).
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             assertEquals(moved.copy(settings = moved.settings.copy(name = "Nursery")), saved)
             saved = null
@@ -587,7 +612,7 @@ class ScreensUiTest {
         val learnt = moved.copy(settings = moved.settings.copy(deviceId = "urn:uuid:00000000-0000-0000-0000-000000000003"))
         compose.runOnIdle { camera = learnt }
         compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText("Nursery"))
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle { assertEquals(learnt.copy(settings = learnt.settings.copy(name = "Nursery")), saved) }
     }
 

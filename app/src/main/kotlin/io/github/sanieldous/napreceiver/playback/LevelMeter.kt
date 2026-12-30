@@ -62,9 +62,27 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
      * is never seen with the count of the previous one.
      */
     fun beginSession(id: Int) {
+        sessionSamples = 0
         sessionBuffers = 0
         firstBufferAtMs = 0
         session = id
+    }
+
+    /**
+     * N3, issue #301: the 16-bit samples of [session] that passed, over all channels. With
+     * [samplesPerSecond], how much sound of the session reached the speaker's path ([sessionSoundMs]).
+     */
+    @Volatile
+    private var sessionSamples: Long = 0
+
+    /**
+     * N3, issue #301: how much sound of [session] passed here, in ms of media; null for a format
+     * whose samples are not counted. It runs ahead of what was heard by the audio track's buffer.
+     */
+    fun sessionSoundMs(): Long? {
+        val rate = samplesPerSecond
+        if (encoding != C.ENCODING_PCM_16BIT || rate <= 0) return null
+        return sessionSamples * 1_000 / rate
     }
 
     /**
@@ -96,6 +114,7 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
 
     @Volatile
     private var encoding = C.ENCODING_INVALID
+    @Volatile
     private var samplesPerSecond = 0
     private var loudest = Double.NEGATIVE_INFINITY
     private var samples = ShortArray(0)
@@ -125,6 +144,7 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
         val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val count = shorts.remaining()
         if (count == 0) return
+        sessionSamples += count
         if (samples.size < count) samples = ShortArray(count)
         shorts.get(samples, 0, count)
         val level = AudioLevel.rmsDbfs(samples, 0, count)

@@ -13,6 +13,29 @@ import kotlin.test.assertTrue
 class RtpWrapGuardTest {
 
     /** An RTP packet of version 2 with [sequence], [timestamp] and [payload]. */
+    /**
+     * Issue #301: the guard tells each packet of the sound with its timestamp and the clock of its
+     * track, from the description; not the picture, not RTCP, and with the static clock of G.711
+     * where the description gives no `a=rtpmap`.
+     */
+    @Test
+    fun `tells each packet of the sound with its clock, and nothing else`() {
+        val heard = mutableListOf<Pair<Long, Int>>()
+        val guard = RtpWrapGuard(onAudioPacket = { timestamp, clockHz -> heard += timestamp to clockHz })
+        guard.sdp(
+            "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n" +
+                "m=audio 0 RTP/AVP 8\r\na=control:trackID=1\r\nm=audio 0 RTP/AVP 97\r\na=rtpmap:97 MPEG4-GENERIC/16000/1\r\n",
+        )
+        val video = rtp(1, 9_000, payloadType = 96)
+        val alaw = rtp(2, 160, payloadType = 8)
+        val aac = rtp(3, 1_024, payloadType = 97)
+        val rtcp = rtp(4, 5, payloadType = 72)
+        guard.rewrite(0, video, 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, alaw, 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(4, aac, 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(3, rtcp, 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(160L to 8_000, 1_024L to 16_000), heard)
+    }
     private fun rtp(sequence: Int, timestamp: Long, payloadType: Int = 96, marker: Boolean = false, payload: Int = 20): ByteArray =
         ByteArray(RtpWrapGuard.RTP_HEADER_BYTES + payload).also {
             it[0] = 0x80.toByte()

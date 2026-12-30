@@ -203,6 +203,23 @@ class CheckFactsTest(unittest.TestCase):
         )
         self.assertEqual(errors, [])
 
+    # French spaces
+
+    def test_narrow_spaces_in_french_pass(self):
+        write(self.res / "values-fr" / "strings.xml", '<resources><string name="a">Trop lente\u202f; une '
+              'adresse\u00a0: rtsp://192.0.2.10\u202f? Un mot de passe contenant /, ? ou #.</string></resources>')
+        errors = []
+        self.assertEqual(check_facts.check_french_spaces(self.res, errors), 1)
+        self.assertEqual(errors, [])
+
+    def test_a_plain_space_before_a_semicolon_in_french_fails(self):
+        write(self.res / "values-fr" / "strings.xml",
+              '<resources><string name="home_sound_delayed">trop lente pour son flux ; une</string></resources>')
+        errors = []
+        check_facts.check_french_spaces(self.res, errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("home_sound_delayed", errors[0])
+
     def test_plain_removes_tags_and_entities(self):
         self.assertEqual(check_facts.plain("<b>30</b>&nbsp;seconds\n  by default"), "30 seconds by default")
 

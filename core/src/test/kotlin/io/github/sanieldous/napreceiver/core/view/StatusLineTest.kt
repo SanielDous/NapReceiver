@@ -150,6 +150,25 @@ class StatusLineTest {
         assertEquals(listOf("Battery 12 %"), switching)
     }
 
+    /** N3, issue #348: the sound delay stands behind the stream, beside a working connection only. */
+    @Test
+    fun `the sound delay stands behind the stream, and not during an outage or a change`() {
+        fun parts(cause: String = "", connected: Boolean = true) = StatusLine.parts(
+            cause = cause,
+            hearing = "",
+            vibrates = "",
+            battery = "Battery 12 %",
+            silenceHint = "",
+            level = "Sound ▮▯▯▯▯",
+            stream = "main stream in use",
+            connected = connected,
+            delay = "sound a few seconds late",
+        )
+        assertEquals(listOf("Battery 12 %", "main stream in use", "sound a few seconds late", "Sound ▮▯▯▯▯"), parts())
+        assertEquals(listOf("No data from the camera", "Battery 12 %"), parts(cause = "No data from the camera"))
+        assertEquals(listOf("Battery 12 %", "Sound ▮▯▯▯▯"), parts(connected = false))
+    }
+
     @Test
     fun `notes about the phone stand behind what is heard and before the battery, also during an outage`() {
         val notes = listOf("Do not disturb: alarm silent", "sound on Bluetooth")

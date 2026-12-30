@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -84,6 +85,8 @@ class ConnectionTester @VisibleForTesting constructor(
     @Volatile
     private var wayOfTest = WayKind.NONE
 
+    private fun debuggable(): Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     private fun wayTo(host: String?): CameraNetwork? {
         wayOfTest = WayKind.NONE
         return wayFor(host).also { wayOfTest = it?.kind ?: WayKind.NONE }
@@ -126,7 +129,9 @@ class ConnectionTester @VisibleForTesting constructor(
         val allowed = vpnAllowed()
         blockedWay(url, kind, allowed)?.let { return ConnectionTestResult.Failed(it) }
         DiagnosticLog.captureMedia3()
-        val player = ExoPlayer.Builder(context.applicationContext)
+        // Issue #323: the decoders of monitoring, so that a picture no decoder takes counts as none.
+        val renderers = DefaultRenderersFactory(context.applicationContext).setMediaCodecSelector(PictureDecoders.selector(debuggable()))
+        val player = ExoPlayer.Builder(context.applicationContext, renderers)
             .setMediaSourceFactory(cameraSource(url, certificate))
             .build()
         return try {
@@ -217,7 +222,7 @@ class ConnectionTester @VisibleForTesting constructor(
         val renderers = object : DefaultRenderersFactory(context.applicationContext) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DecodedOnlyAudioSink(DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(level))).build())
-        }
+        }.setMediaCodecSelector(PictureDecoders.selector(debuggable()))
         val player = ExoPlayer.Builder(context.applicationContext, renderers)
             .setMediaSourceFactory(cameraSource(url, certificate))
             .build()
@@ -321,6 +326,9 @@ class ConnectionTester @VisibleForTesting constructor(
                 TrackKind.VIDEO,
                 mimeType,
                 if (format.width > 0 && format.height > 0) "${format.width}x${format.height}" else "",
+                // F8, F1, issue #323: as monitoring judges it (MonitorService.onTracksChanged): a
+                // decoder takes the format, also beyond its stated capabilities.
+                playable = group.isSupported(/* allowExceedsCapabilities = */ true),
             )
 
             C.TRACK_TYPE_AUDIO -> StreamTrack(
@@ -401,7 +409,7 @@ class ConnectionTester @VisibleForTesting constructor(
 
     private fun describe(result: ConnectionTestResult): String = when (result) {
         is ConnectionTestResult.Reachable ->
-            result.tracks.joinToString { "${it.mimeType} ${it.detail}".trim() }.ifEmpty { "no tracks" } +
+            result.tracks.joinToString { "${it.mimeType} ${it.detail}${if (it.playable) "" else " unplayable"}".trim() }.ifEmpty { "no tracks" } +
                 // F4b: how the certificate was accepted; its fingerprint shortened, nothing else of it.
                 result.tls?.let { tls ->
                     ", ${tls.protocol}, certificate " +

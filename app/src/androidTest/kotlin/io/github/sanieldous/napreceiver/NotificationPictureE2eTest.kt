@@ -752,18 +752,20 @@ class NotificationPictureE2eTest {
      * 3.15 s behind when the video came back, over 2 s in 7 of 19 repeats; part of it a wait for a
      * key frame at the start, most of it the API 33 image reporting the position late, below).
      * The camera's first key frame comes late here ([startWithALateKeyFrame]), so that a start
-     * that waits for it leaves the sound behind for certain. Asserted is #304's part of N3, the lag
-     * at the start. The lag after the return is logged in every run ("live lag: …", and at each
-     * station "live lag at …", right before and after each change of the video decoder) and not
-     * asserted here. On the API 33 image the lag read from the position is larger in later repeats
-     * on the same emulator (big run 51523643807, trial 407). Beside it stand two facts of issue
-     * #348: by ear the sound reached the speaker flat 0.74 to 0.92 s after the camera, and the
-     * reported position fell 0.41 ms further behind per second of the emulator's uptime (run
+     * that waits for it leaves the sound behind for certain. Asserted is N3 at the start (#304) and
+     * after the return (#309: at most 2 s); the lag is logged at each station ("live lag at …",
+     * right before and after each change of the video decoder, from the player, the controller and
+     * the level tap side by side). On the API 33 image the lag read from the position is larger in
+     * later repeats on the same emulator (big run 51523643807, trial 407). Beside it stand two facts
+     * of issue #348: by ear the sound reached the speaker flat 0.74 to 0.92 s after the camera, and
+     * the reported position fell 0.41 ms further behind per second of the emulator's uptime (run
      * 51579623294). The drift does not account for the step within one session (307 to 2737 ms in
      * 26 s, at the decoder's return); that step is unexplained, and it was read through the media
-     * controller's estimated position, so it may be the estimate's error at a decoder change. The
-     * returning picture follows the reported position; on images that report it late the wait for
-     * it is longer ([RETURN_LATE_POSITION_MS]), and "lag <= 2 s" becomes the assertion with #309.
+     * controller's estimated position, so it may be the estimate's error at a decoder change. On
+     * images that report the position late (the argument positionReportedLate, e2e/README.md),
+     * [LiveLag] reads the sound waiting before the level tap instead (owner's decision, issue
+     * #348). The returning picture follows the reported position whatever [LiveLag] reads; on those
+     * images the wait for it is longer ([RETURN_LATE_POSITION_MS]).
      */
     @Test
     fun aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported() {
@@ -804,7 +806,8 @@ class NotificationPictureE2eTest {
         // image that reports the position late (the argument positionReportedLate, listed in
         // e2e/README.md), and only there, this wait gets [RETURN_LATE_POSITION_MS]. It is not a
         // loosening elsewhere: 5 s stays on every other image, and every other assertion stays.
-        // The lag and the time the picture took are logged side by side.
+        // The lag (#309: kept under 2 s by catching up) and the time the picture took are logged
+        // side by side.
         val returnMs = if (positionReportedLate()) RETURN_LATE_POSITION_MS else UI_MS
         val lagBeforeVideoMs = checkNotNull(liveLag).measureMs()
         relay().video = true
@@ -820,38 +823,35 @@ class NotificationPictureE2eTest {
         waitsBefore.assertVideoNeverHeldTheSound("the player never waited", log)
         assertFalse(MonitorMode.alarm)
         logLag("the picture back (the new decoder shows frames)")
-        // N3 after the return is logged here, not asserted. #304's part of N3, the lag right after
-        // the first connection, is asserted in startWithALateKeyFrame. Here the test once asserted
-        // "lag less the player's waits <= 2 s", on the premise that only a wait of the player adds
-        // to the lag. On the image of API 33 the lag read from the position starts at 127 to 323 ms
-        // in every session and is larger in later repeats on the same emulator, with the player
-        // ready, no wait and no underrun (big run 51523643807: 238, 1881 and 2737 ms in three
-        // repeats; trial 407 on two emulators alike: about 0.2-0.4, 1.4-1.9 and 2.4-2.6 s, then
-        // the wait for the picture ran out). Beside it (issue #348): by ear the sound reached the
-        // speaker flat 0.74 to 0.92 s after the camera, and the reported position fell 0.41 ms
-        // further behind per second of the emulator's uptime (run 51579623294). The drift does not
-        // account for a step of 307 to 2737 ms within 26 s of one session at the decoder's return;
-        // that step is unexplained. All these figures were read through the media controller's
-        // estimated position (LiveLag), so a step at a decoder change may be the estimate's error.
-        // The lag is logged at each station ("live lag at …"): a step at a change of the video
-        // decoder would be a finding of the sound-first start. The plain "lag <= 2 s after the
-        // return" is asserted with #309. A green run here does not say that the lag is bounded.
+        // N3 after the return, asserted (#309): the sound is at most 2 s behind the camera, read
+        // from the service player's own position, or on an image that reports it late from the
+        // sound waiting before the level tap ([LiveLag], issue #348). Once #304 no longer lets a
+        // start wait for the picture, only the output can add to the lag, and the app catches up
+        // from 1.5 s held (LagControl). Before, this was logged only (big run 51523643807: 238,
+        // 1881 and 2737 ms in three repeats, read through the controller's estimate). The lag at
+        // each station stays logged ("live lag at …"): a step at a change of the video decoder is
+        // #304's finding, a steady growth #309's.
         val behindMs = checkNotNull(liveLag).measureMs()
         val waitsMs = sinceStart.waitsMs().filter { it != Long.MAX_VALUE }
-        Log.i(TAG, "live lag: $behindMs ms, waits ${waitsMs.sum()} ms $waitsMs, after the picture came back (not asserted before #309)")
+        Log.i(TAG, "live lag: ${checkNotNull(liveLag).bothMs()}, waits ${waitsMs.sum()} ms $waitsMs, after the picture came back")
+        assertTrue(
+            "N3: the sound is at most ${LiveLag.MOST_MS} ms behind the camera after the picture came back: $behindMs ms; $log",
+            behindMs <= LiveLag.MOST_MS,
+        )
     }
+
+    /** The argument of issue #348: this image reports the player position late (e2e/README.md). */
+    private fun positionReportedLate(): Boolean =
+        InstrumentationRegistry.getArguments().getString("positionReportedLate") == "true"
 
     /**
      * Review of PR #304, round 3: the lag at a station of a test, with what the controller says is
      * buffered (it read 0 in every sample of a session without a picture, so it may say nothing),
      * so that the log shows where the lag grows. Logged only.
      */
-    private fun positionReportedLate(): Boolean =
-        InstrumentationRegistry.getArguments().getString("positionReportedLate") == "true"
-
     private fun logLag(station: String) {
         val lag = checkNotNull(liveLag)
-        Log.i(TAG, "live lag at $station: ${lag.measureMs()} ms, buffered ${lag.bufferedMs()} ms ahead (controller)")
+        Log.i(TAG, "live lag at $station: ${lag.bothMs()}, buffered ${lag.bufferedMs()} ms ahead (controller)")
     }
 
     /** The log after the last line with [marker], or nothing if there is none. */
@@ -1032,6 +1032,7 @@ class NotificationPictureE2eTest {
         val lag = LiveLag(relay()).also { liveLag = it }
         val startLagMs = lag.measureMs()
         Log.i(TAG, "live lag after the first connection: $startLagMs ms")
+        Log.i(TAG, "live lag after the first connection, controller: ${lag.measureControllerMs()} ms")
         assertTrue(
             "the sound is at most $START_LAG_MS ms behind the camera right after the first connection: $startLagMs ms; $log",
             startLagMs <= START_LAG_MS,

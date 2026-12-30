@@ -139,7 +139,7 @@ class RtspsE2eTest {
         compose.onNodeWithTag("camera_certificate_accept").performClick()
         waitUntilGone("camera_certificate_question")
         compose.onNodeWithTag("camera_check_again").inReach().performClick()
-        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
+        compose.waitForCheckPassed()
         compose.onNodeWithTag("camera_save").inReach().performClick()
         waitForTag("home_start")
         val camera = CameraStore(context).all().single()

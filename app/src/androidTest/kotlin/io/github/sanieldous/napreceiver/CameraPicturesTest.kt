@@ -438,7 +438,7 @@ class CameraPicturesTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
         next()
         waitFor("camera_check_passed")
-        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_streams")
         waitFor("camera_streams_apply")
         compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
         compose.onNodeWithTag("camera_streams_apply").performClick()
@@ -516,8 +516,14 @@ class CameraPicturesTest {
         save("camera-test-alarm-bar")
     }
 
-    /** By its action, not by a tap: an open keyboard may cover the button on a small screen. */
+    /**
+     * By its action, not by a tap: an open keyboard may cover the button on a small screen. Once the
+     * page is at rest: the keyboard of the password is taller on Android 17, "Continue" then leaves
+     * its pinned place for one in the content, and the node found before is gone when its action runs
+     * (big run 52679193450, API 37.2: "the Modifier node is not currently attached").
+     */
     private fun next() {
+        compose.waitUntilAtRest("camera_signin_next")
         compose.onNodeWithTag("camera_signin_next").inReach().performSemanticsAction(SemanticsActions.OnClick)
     }
 

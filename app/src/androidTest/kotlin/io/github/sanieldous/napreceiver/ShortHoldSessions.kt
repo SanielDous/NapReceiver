@@ -19,12 +19,14 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.PlayerProbe
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 
 /**
  * F19 (the detection time): the camera's stream stops for well under a second and then comes on
@@ -50,6 +52,10 @@ import org.junit.Before
  * [ShortHoldAllSessionsE2eTest] has the other two and runs in the big run only (e2e/shard-args.sh).
  */
 abstract class ShortHoldSessions {
+
+    /** Outermost: a failed tear-down never hides the test's own failure in the report. */
+    @get:Rule(order = Int.MIN_VALUE)
+    val firstFailure = FirstFailureFirst()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
@@ -126,16 +132,25 @@ abstract class ShortHoldSessions {
         /** The waits of the player from the hold's start to the end of the watch, in ms. */
         val waitsMs: List<Long>,
         val trace: String,
+        /**
+         * The probe, from the player's own position ([PlayerProbe]), logged only: from the hold's
+         * end until the first step of samples after it in which that position moved at least half
+         * as fast as the clock (-1: not within the watch), and the longest time it moved slower
+         * than that while the controller said the player played.
+         */
+        val realSoundBackMs: Long = -1,
+        val realStillMs: Long = 0,
     ) {
         val failed: Boolean
             get() = outage || soundBackMs !in 0..SOUND_BACK_MS || waitsMs.size > MAX_WAITS_PER_HOLD
 
         override fun toString() =
-            "hold $number ($lastsMs ms, outage $outage, sound back after ${soundBackMs} ms, ${waitsMs.size} waits $waitsMs ms)"
+            "hold $number ($lastsMs ms, outage $outage, sound back after ${soundBackMs} ms, ${waitsMs.size} waits $waitsMs ms; " +
+                "probe: player's position moves again after $realSoundBackMs ms, stood still at most $realStillMs ms while playing)"
     }
 
     /** What the player says through the media session, as the card sees it. */
-    private class Sample(val text: String, val playing: Boolean)
+    private class Sample(val text: String, val playing: Boolean, val realPositionMs: Long?)
 
     /**
      * [HOLDS] holds, each followed by a watch of more than the detection time, in a session that
@@ -150,8 +165,17 @@ abstract class ShortHoldSessions {
     /** The session plays and has played for a while, as the session of the soak had. */
     protected fun settle() = SystemClock.sleep(SETTLE_MS)
 
-    /** What the player holds of the sound that arrived and is not played yet, in ms ([LiveLag]). */
-    protected fun heldMs(): Long = LiveLag(relay()).use { it.measureMs() }
+    /**
+     * What the player holds of the sound that arrived and is not played yet, in ms ([LiveLag], from
+     * the player's own position; in a release build from the controller's estimate, which reads
+     * no more than that).
+     */
+    protected fun heldMs(): Long = LiveLag(relay()).use { lag ->
+        lag.measureMs().also {
+            val source = if (lag.fromPlayer) "player" else "level tap or controller (see the LiveLag line)"
+            Log.i(TAG, "held before a hold: $source $it ms, controller ${lag.measureControllerMs()} ms")
+        }
+    }
 
     /** One hold of [lastsMs] in a session that plays, followed by a watch of more than the detection time. */
     protected fun hold(number: Int, lastsMs: Long, where: String): Hold {
@@ -167,6 +191,11 @@ abstract class ShortHoldSessions {
         var endedAt = -1L
         var buffersAtEnd = 0
         var soundBackMs = -1L
+        // The probe: the player's own position between two samples.
+        var lastReal: Pair<Long, Long>? = null
+        var realSoundBackMs = -1L
+        var stillSinceMs = -1L
+        var realStillMs = 0L
         while (SystemClock.elapsedRealtime() - begunAt < lastsMs + WATCH_MS) {
             val now = SystemClock.elapsedRealtime()
             val since = now - begunAt
@@ -180,12 +209,27 @@ abstract class ShortHoldSessions {
             if (endedAt >= 0 && soundBackMs < 0 && sample.playing && meter.totalBuffers > buffersAtEnd) {
                 soundBackMs = SystemClock.elapsedRealtime() - endedAt
             }
+            val real = sample.realPositionMs
+            val previous = lastReal
+            if (real != null && previous != null) {
+                val moved = real - previous.second
+                val passed = now - previous.first
+                val moving = moved * 2 >= passed
+                if (endedAt >= 0 && realSoundBackMs < 0 && moving && previous.first >= endedAt) realSoundBackMs = now - endedAt
+                if (!moving && sample.playing) {
+                    if (stillSinceMs < 0) stillSinceMs = previous.first
+                    realStillMs = maxOf(realStillMs, now - stillSinceMs)
+                } else {
+                    stillSinceMs = -1
+                }
+            }
+            if (real != null) lastReal = now to real
             if (MonitorMode.state != WatchdogState.CONNECTED) outage = true
             SystemClock.sleep(POLL_MS)
         }
         relay().holdingMedia = false
         if (interruptionLines() > interruptionsBefore) outage = true
-        val hold = Hold(number, lastsMs, outage, soundBackMs, waits.waitsMs(), trace.toString())
+        val hold = Hold(number, lastsMs, outage, soundBackMs, waits.waitsMs(), trace.toString(), realSoundBackMs, realStillMs)
         Log.i(TAG, "$where: $hold\n$trace")
         return hold
     }
@@ -198,8 +242,9 @@ abstract class ShortHoldSessions {
                 Sample(
                     "$sinceMs ms: state ${held.playbackState}, playing ${held.isPlaying}, position ${held.currentPosition}, " +
                         "buffered ${held.bufferedPosition} (${held.totalBufferedDuration} ms ahead), watchdog ${MonitorMode.state}, " +
-                        "sound buffers ${MonitorMode.levelMeter?.totalBuffers}",
+                        "sound buffers ${MonitorMode.levelMeter?.totalBuffers}, probe: player's position ${PlayerProbe.positionMs()}",
                     held.isPlaying,
+                    PlayerProbe.positionMs(),
                 ),
             )
         }

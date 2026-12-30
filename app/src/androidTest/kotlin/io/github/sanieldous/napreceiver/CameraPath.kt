@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 
 /**
  * Issue #114, camera variant A: the way through the assistant for a new camera. From its first
@@ -76,6 +79,10 @@ internal fun ComposeTestRule.tapAfterTyping(tag: String, tryMs: Long = TAP_TRY_M
  * had gone, and the test waited in vain for the next page (big run 51234775766, API 37.2, five
  * tests of CameraFlowUiTest, each in one of three runs). A person sees the button go and taps
  * where it is now; this waits for the same.
+ *
+ * The first button on the page after "Continue" needs it too: the keyboard still slides away there,
+ * and a made-up check has passed by then, while a real one takes seconds (big run 51821537087, API
+ * 35: "Streams" tapped within 0.3 s of the keyboard being told to hide, and no page opened).
  */
 internal fun ComposeTestRule.tapWhenAtRest(tag: String) {
     waitUntilAtRest(tag)
@@ -146,6 +153,24 @@ internal fun SemanticsNodeInteraction.inReach(): SemanticsNodeInteraction {
 internal fun ComposeTestRule.hasCameraTag(tag: String): Boolean =
     onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
+/**
+ * Waits until the check ends and asserts that it passed ("Picture and sound arrive"). A check that
+ * ends otherwise fails at once, with the title it ended with and the end of the app's log, instead
+ * of a bare timeout after [waitMs]: a check after the search on API 33 (big run 51656579230) said
+ * "Camera not reached" after 5 s, and the test only said "Condition still not satisfied after
+ * 40000 ms" 35 s later, which read like a search that found nothing.
+ */
+internal fun ComposeTestRule.waitForCheckPassed(waitMs: Long = CHECK_WAIT_MS) {
+    waitUntil(waitMs) { CHECK_ENDS.any { hasCameraTag(it) } }
+    if (hasCameraTag("camera_check_passed")) return
+    val ended = CHECK_ENDS.filter { hasCameraTag(it) }
+    val title = ended.firstOrNull()?.let { tag ->
+        runCatching { onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString() }.getOrNull()
+    }
+    val log = DiagnosticLog.text().lines().takeLast(CHECK_LOG_LINES).joinToString("\n")
+    throw AssertionError("the check did not pass: it ended with $ended, \"$title\"\n$log")
+}
+
 internal const val CAMERA_WAIT_MS = 10_000L
 private const val TAP_TRIES = 4
 private const val LOG_TAG = "CameraPath"
@@ -156,3 +181,13 @@ private const val AT_REST_WAIT_MS = 10_000L
 
 /** A check plays the stream and waits for its sound: longer than a test of the connection. */
 internal const val CHECK_WAIT_MS = 40_000L
+
+/**
+ * The titles a check ends with (CameraPages: passed, no picture, no sound, failed or not reached, no
+ * streams), and "Check again", the only way on from a check that was stopped.
+ */
+private val CHECK_ENDS = listOf(
+    "camera_check_passed", "camera_check_no_picture", "camera_check_no_sound", "camera_check_failed",
+    "camera_check_no_streams", "camera_check_again",
+)
+private const val CHECK_LOG_LINES = 12

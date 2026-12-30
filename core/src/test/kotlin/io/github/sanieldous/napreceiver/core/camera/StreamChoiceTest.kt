@@ -196,4 +196,47 @@ class StreamChoiceTest {
         assertEquals(main, selection.main?.offer)
         assertNull(selection.background)
     }
+
+    // Issue #356: the main stream's picture is H.265, and this phone has no decoder for it.
+    private val hevc = setOf("video/hevc")
+    private val mainHevc = main.copy(videoEncoding = "H265")
+
+    @Test
+    fun anotherStreamMayShowAPictureUnlessTheAppKnowsBetter() {
+        // Not played, announced in a format the phone has a decoder for: maybe.
+        assertTrue(StreamChoice.otherMayShowPicture(listOf(mainHevc, minor), mainHevc.url, hevc, emptyList()))
+        // Not played, its encoding unknown: not held against it.
+        assertTrue(StreamChoice.otherMayShowPicture(listOf(mainHevc, minor.copy(videoEncoding = "")), mainHevc.url, hevc, emptyList()))
+        // The same format as the main stream's: no decoder for it either.
+        assertFalse(StreamChoice.otherMayShowPicture(listOf(mainHevc, minor.copy(videoEncoding = "HEVC")), mainHevc.url, hevc, emptyList()))
+        // JPEG: Media3 reads no picture of it from RTSP.
+        assertFalse(StreamChoice.otherMayShowPicture(listOf(mainHevc, jpeg), mainHevc.url, hevc, emptyList()))
+        // The camera has only the one stream.
+        assertFalse(StreamChoice.otherMayShowPicture(listOf(mainHevc), mainHevc.url, hevc, emptyList()))
+        assertFalse(StreamChoice.otherMayShowPicture(emptyList(), mainHevc.url, hevc, emptyList()))
+    }
+
+    @Test
+    fun aStreamPlayedInTheCheckCountsByWhatItShowed() {
+        val unplayable = ConnectionTestResult.Reachable(
+            listOf(StreamTrack(TrackKind.VIDEO, "video/avc", "1280x720", playable = false), StreamTrack(TrackKind.AUDIO, "audio/g711-alaw", "8000 Hz")),
+        )
+        val soundOnly = ConnectionTestResult.Reachable(listOf(StreamTrack(TrackKind.AUDIO, "audio/g711-alaw", "8000 Hz")))
+        val offers = listOf(mainHevc, minor)
+        // Played as the background stream with a picture the phone shows: yes.
+        assertTrue(StreamChoice.otherMayShowPicture(offers, mainHevc.url, hevc, listOf(StreamTrial(minor, sound, soundArrived = true))))
+        // Played, and its picture is unplayable too, or it has none, or it did not play: no.
+        assertFalse(StreamChoice.otherMayShowPicture(offers, mainHevc.url, hevc, listOf(StreamTrial(minor, unplayable, soundArrived = true))))
+        assertFalse(StreamChoice.otherMayShowPicture(offers, mainHevc.url, hevc, listOf(StreamTrial(minor, soundOnly, soundArrived = true))))
+        assertFalse(StreamChoice.otherMayShowPicture(offers, mainHevc.url, hevc, listOf(StreamTrial(minor, noAnswer, soundArrived = false))))
+        assertFalse(StreamChoice.otherMayShowPicture(offers, mainHevc.url, hevc, listOf(StreamTrial(minor, sound, soundArrived = false))))
+    }
+
+    @Test
+    fun theFormatsOfTheEncodingsAsOnvifNamesThem() {
+        assertEquals("video/avc", StreamChoice.formatOf("H264"))
+        assertEquals("video/hevc", StreamChoice.formatOf(" hevc "))
+        assertEquals("", StreamChoice.formatOf("JPEG"))
+        assertEquals("", StreamChoice.formatOf(""))
+    }
 }

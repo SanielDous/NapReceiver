@@ -18,6 +18,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">background stream not answering, main stream in use</string>
     <string name="home_stream_fallback">The background stream does not answer. Until monitoring ends, the main stream runs in the background as well, which costs more battery and data. Check the streams on the camera page.</string>
+    <string name="home_sound_delayed">The sound arrives a few seconds late. Usually the connection to the camera is too slow for its stream; then better Wi-Fi reception or a stream with a lower data rate helps.</string>
+    <string name="notification_sound_delayed">sound a few seconds late</string>
     <string name="camera_background_stream_failed">During this monitoring the background stream did not answer, so the main stream runs in its place. Check the streams, or choose none for the background.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Connecting…</string>
@@ -200,6 +202,8 @@
     <string name="camera_test_ok">The connection works.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">This stream has no sound, and monitoring needs sound. Switch on the microphone of the camera in the app of its manufacturer, or pick another stream.</string>
+    <string name="camera_test_unplayable_picture">This phone cannot show this stream\'s picture.</string>
+    <string name="camera_test_other_stream_hint">If the camera has another stream, it may show a picture. Choose it above under \"Main stream\".</string>
     <string name="camera_test_unreadable">The camera answers, but the stream cannot be read. Check the part after the last slash of the address, or try another stream of the camera.</string>
     <string name="camera_test_auth_failed">The camera rejects the user name or password. This means the camera\'s own account, not your account with the manufacturer (Tapo: \"Camera account\" in the Tapo app).</string>
     <string name="camera_test_not_found">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or tap \"Main stream\" to ask the camera for its streams.</string>
@@ -518,6 +522,7 @@
     <string name="home_picture_old">No new picture from the camera at the moment. The sound plays on.</string>
     <string name="home_picture_stuck">The picture is stuck. The app keeps trying to bring it back. The sound plays on.</string>
     <string name="home_picture_none">This camera sends no picture. The sound is playing.</string>
+    <string name="home_picture_unplayable">This phone cannot show this camera\'s picture. The sound is playing.</string>
     <string name="home_chip_battery_charging">%1$s, charging</string>
     <string name="home_chip_battery_not_charging">%1$s, not charging</string>
     <string name="start_problem_alarm_volume_fixed_title">The alarm volume cannot be raised</string>
@@ -634,8 +639,12 @@
     <string name="camera_check_interrupted">The check was cancelled because the app went to the background or monitoring started. Tap \"Check again\".</string>
     <string name="camera_save_check_cancel">Cancel the check</string>
     <string name="camera_check_no_picture_title">Sound yes, but no picture</string>
+    <string name="camera_check_unplayable_picture_title">Sound yes, but this phone cannot show the picture</string>
     <string name="camera_check_no_picture_box">No picture from this stream</string>
     <string name="camera_check_no_picture">Monitoring works: you hear your child and the alarm watches the connection to the camera. This stream has no picture.</string>
+    <string name="camera_check_unplayable_picture_box">A picture in a format this phone cannot show</string>
+    <string name="camera_check_unplayable_picture">Monitoring works: you hear your child and the alarm watches the connection to the camera. This phone cannot show this stream\'s picture.</string>
+    <string name="camera_check_other_stream_hint">Another stream of the camera may show a picture. Tap \"Pick another stream\".</string>
     <string name="action_save_anyway">Save anyway</string>
     <string name="camera_check_failed_title">The check failed</string>
     <string name="camera_check_not_reached_title">Camera not reached</string>
