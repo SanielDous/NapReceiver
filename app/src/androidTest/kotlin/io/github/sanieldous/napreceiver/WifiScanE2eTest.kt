@@ -6,7 +6,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +47,9 @@ class WifiScanE2eTest : ShortHoldSessions() {
                 NetworkSpan.completedScans().any { it >= askedAt }
             }
             val tookMs = SystemClock.elapsedRealtime() - began
+            // The watchdog looks once a second: an outage of this scan may show only at its next look.
+            SystemClock.sleep(TICK_MS)
+            interrupted = interrupted || MonitorMode.state == WatchdogState.INTERRUPTED
             val buffers = meter.totalBuffers
             // Within less than the grace period (30 s), or the alarm would come.
             waitUntil("connected with new sound after $scan", BACK_MS) {
@@ -61,8 +63,8 @@ class WifiScanE2eTest : ShortHoldSessions() {
             )
             settle()
         }
+        waitUntil("connected at the end", BACK_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         assertFalse("no alarm: ${DiagnosticLog.text()}", "-> ALARM" in DiagnosticLog.text())
-        assertEquals("connected at the end:\n${DiagnosticLog.text()}", WatchdogState.CONNECTED, MonitorMode.state)
     }
 
     private companion object {
@@ -71,5 +73,6 @@ class WifiScanE2eTest : ShortHoldSessions() {
         /** A full scan took 3.8 s on API 33 to 36 and 8.6 s on 37.2. */
         const val SCAN_MS = 20_000L
         const val BACK_MS = 20_000L
+        const val TICK_MS = 1_500L
     }
 }

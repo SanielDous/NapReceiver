@@ -46,7 +46,7 @@ of the emulator image. Now and then they made Settings search for Wi-Fi networks
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
 6 s, an outage in tests that expect none. It also switches "Do not disturb" off, in case a test
 that switched it on (`DeviceNotesE2eTest`) died before its teardown. And it keeps the emulator from
-scanning for Wi-Fi networks while it is connected (location off, and an overlay that switches off
+scanning for Wi-Fi networks while it is connected (location off, and a setting of its Wi-Fi service that switches off
 Android's search for a better Wi-Fi), because a scan can lose a packet on the virtual Wi-Fi; the
 script says why and how, and warns where an image refuses.
 
