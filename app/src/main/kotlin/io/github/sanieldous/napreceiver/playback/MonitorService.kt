@@ -3261,7 +3261,7 @@ class MonitorService : MediaSessionService() {
             // AAC, and no data. The fourth limit (playback suppressed for 10 min) stays: nothing
             // suppresses this player, and a quiet camera does not either.
             .apply {
-                if (!Faults.media3StuckDetector) {
+                if (!Faults.libraryStuckDetector) {
                     setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
                     setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
                     setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)

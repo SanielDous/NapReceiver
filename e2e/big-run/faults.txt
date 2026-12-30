@@ -34,6 +34,6 @@ lag-reconnect-restarts suite             SoundLagE2eTest.aLagReconnectIntoACamer
 summary-posted-again lifecycle            Lifecycle.takeover | the new process posted the summary again
 quiet-by-update      suite                ResumeAfterDeathTest.aQuickAcknowledgeEndsTheRingOfTheNoticeAlsoInABurstOfUpdates | the notice is quiet: flags
 no-held-sound        suite                StuckPlayerE2eTest.aPlayerThatWaitsWithItsSoundAlarms StuckPlayerE2eTest.aPlaybackThreadThatStandsStillIsAnOutage | waiting until the outage is seen\. State CONNECTED
-media3-stuck-detector suite               StuckPlayerE2eTest.aQuietCameraWithAHealthyPlayerDoesNotAlarm | no outage for a quiet camera
+library-stuck-detector suite               StuckPlayerE2eTest.aQuietCameraWithAHealthyPlayerDoesNotAlarm | no outage for a quiet camera
 alarm-notice-lost    lifecycle            Lifecycle.kill-under-alarm | the alarm sounds without its notification
 alarm-guard-off      suite                AlarmAfterRestartE2eTest.aLostNotificationOfTheAlarmComesBack | the notification of the alarm is back

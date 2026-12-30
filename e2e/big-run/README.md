@@ -347,7 +347,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `summary-posted-again` | the summary of the notices that a dead process left is not taken over but posted again after the restart (issue #370) |
 | `quiet-by-update` | the acknowledgement posts the quiet notice over the ringing one instead of cancelling that first; Android drops the update in a burst (issue #370) |
 | `no-held-sound` | sound the player holds without playing it, and a playback thread that stands still, are not told to the watchdog: with a format that may be silent the app stays "connected" (F19a, issue #312) |
-| `media3-stuck-detector` | Media3's own judgement of a stuck player stays on: a quiet camera becomes an outage (F19a, issue #312) |
+| `library-stuck-detector` | Media3's own judgement of a stuck player stays on: a quiet camera becomes an outage (F19a, issue #312) |
 | `alarm-notice-lost` | after a restart under an alarm the alarm sounds, but its notification is never posted, and the look 1 s later that would repair it is off as well (PR #392) |
 | `alarm-guard-off` | only that look is off: a notification of the alarm that Android dropped does not come back (PR #392) |
 

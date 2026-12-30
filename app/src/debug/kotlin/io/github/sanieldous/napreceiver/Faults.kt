@@ -44,7 +44,7 @@ internal object Faults {
     val noHeldSound: Boolean = fault == "counterproof:no-held-sound"
 
     /** Media3's own judgement of a stuck player is left on. */
-    val media3StuckDetector: Boolean = fault == "counterproof:media3-stuck-detector"
+    val libraryStuckDetector: Boolean = fault == "counterproof:library-stuck-detector"
 
     /** After a restart under an alarm the alarm sounds, but its notification is never posted, nor looked for. */
     val alarmNoticeLost: Boolean = fault == "counterproof:alarm-notice-lost"
