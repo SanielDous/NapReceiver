@@ -1,0 +1,41 @@
+name: Safety note measurement (throwaway)
+on:
+  push:
+    branches: [docs/safety-note-pictures]
+    paths: [.github/workflows/safety-note-measure.yml, e2e/safety-note-measure.sh, 'app/**']
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.text }} text
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        text: [old, new]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # main at 10e0b2aa, before #403: the app differs from this branch in its texts only.
+      - name: Take the texts of main
+        if: matrix.text == 'old'
+        run: |
+          git fetch -q --depth 1 origin 10e0b2aa2085ed925ff912493328234768bb664c
+          git checkout FETCH_HEAD -- app/src/main
+          git diff --cached --stat
+      - uses: ./.github/actions/e2e-prepare
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash e2e/safety-note-measure.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measured-${{ matrix.text }}
+          path: measured/
