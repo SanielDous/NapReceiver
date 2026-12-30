@@ -299,7 +299,7 @@ class SoundLagE2eTest {
     /**
      * Review of #309, F19a: a real lag far behind, then the camera's sound stops while its picture
      * goes on, as a camera that sends no sound in silence (L16 here; Opus and others do so). The
-     * reconnect for the lag would fall due 1.5 s into the silence, and its new session would have
+     * reconnect for the lag would fall due 1.5 to 2.5 s into the silence, and its new session would have
      * no sound to bring: an outage and, after the grace period, an alarm that the app made. It waits
      * for a tick at which sound arrives, and by then the lag is under 5 s; no reconnect, no outage.
      */
@@ -504,14 +504,20 @@ class SoundLagE2eTest {
         const val SILENCE_HOLD_MS = 10_000L
 
         /**
-         * At least this far behind when catching up starts: 8.5 s at 1.1x lower it by some 0.85 s,
-         * and 1.5 s of silence by some 1.65 s, so it is still over 5 s when the 10 s are up.
+         * At least this far behind when catching up starts: 7.5 s at 1.1x lower it by some 0.75 s,
+         * and 2.5 s of silence by some 2.75 s, so it is still over 5 s when the 10 s are up.
          */
-        const val SILENCE_BEHIND_MS = 8_000L
+        const val SILENCE_BEHIND_MS = 8_600L
 
 
-        /** The silence begins this long before the reconnect would fall due: more than a tick. */
-        const val SILENCE_BEFORE_DUE_MS = 1_500L
+        /**
+         * The silence begins this long before 10 s after the line "catching up": more than two ticks.
+         * One, because the 10 s can begin a tick before that line: at the tick in which the hold ends
+         * the backlog still counts as the network's, which is far behind but nothing to catch up.
+         * One more, because sound that arrived up to a tick ago still lets the reconnect go (big run
+         * 52698080606, API 35: it came 9.0 s after the line, half a second into the silence).
+         */
+        const val SILENCE_BEFORE_DUE_MS = 2_500L
         val BEHIND = Regex("""the sound is behind \((\d+) ms""")
 
         /** A hold of 8 s is no outage (15 s), and the shortest grace period, so that the alarm comes soon. */
