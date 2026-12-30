@@ -40,14 +40,28 @@ echo "Location enabled: $(adb shell cmd location is-location-enabled 2>&1 | tr -
 adb shell settings put global wifi_scan_always_enabled 0 || echo "::warning::Could not switch off the scans for location"
 # "enabled enabled" are Android's own values of the two settings before it; "-a 2" is the switch.
 selection="$(adb shell cmd wifi set-network-selection-config enabled enabled -a 2 2>&1 | tr -d '\r' | head -3)"
-# The command prints nothing when it is accepted. dumpsys cannot confirm it: its
-# "isAssociatedNetworkSelectionEnabled" stands in old lines of the service's log, from before the
-# command. Newer lines in the logcat say false, and the scans stopped (big run 52672697472).
-if [ -z "$selection" ]; then
+# A series of scans that began at the boot goes on by its own timer, one scan every 160 s, and does
+# not ask for the setting (big run 52679193450: 7 scans in each run of a shard whose tests leave the
+# screen on). A change of the screen ends it, so the screen goes off and on once.
+sleep 1
+adb shell input keyevent KEYCODE_SLEEP
+sleep 2
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard > /dev/null 2>&1
+# The service writes the setting into its log at each change of the screen; the newest line counts,
+# older ones are from before the command.
+state=""
+for ((try = 0; try < 10; try++)); do
+  sleep 1
+  state="$(adb shell dumpsys wifi 2> /dev/null | tr -d '\r' | grep -o 'isAssociatedNetworkSelectionEnabled=[a-z]*' | tail -1)"
+  [ "${state#*=}" = "false" ] && break
+done
+if [ -z "$selection" ] && [ "${state#*=}" = "false" ]; then
   echo "Wi-Fi scans while connected: switched off"
 else
-  echo "::warning::Could not switch off the Wi-Fi scans while connected: $selection"
+  echo "::warning::Could not switch off the Wi-Fi scans while connected: ${selection:-no message} (${state:-the log does not say})"
 fi
+echo "Screen after that: $(adb shell dumpsys power 2> /dev/null | tr -d '\r' | grep -o 'mWakefulness=[A-Za-z]*' | head -1)"
 
 # Issue #261: a test that switches "Do not disturb" on and dies before its teardown would leave it
 # on for every class after it, with the alarm stream and the media stream muted. What was found
