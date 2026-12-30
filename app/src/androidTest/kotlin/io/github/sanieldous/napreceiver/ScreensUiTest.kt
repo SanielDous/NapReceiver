@@ -569,7 +569,7 @@ class ScreensUiTest {
         main.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
         background.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream2")
         compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOn()
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle { assertEquals(stored, saved) }
         compose.onNodeWithTag("camera_back").performClick()
         assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
@@ -599,7 +599,10 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().assert(hasEditableText(moved.settings.mainUrl))
         compose.onNodeWithTag("camera_background_url").performScrollTo().assert(hasEditableText(moved.settings.backgroundUrl))
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Nursery")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        // The keyboard slides in for the name and moves the pinned button: a tap aimed before that
+        // hits nothing (CI 52693311661: the keyboard was shown 0.3 s after the name got the focus,
+        // and the tap in between saved nothing).
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             assertEquals(moved.copy(settings = moved.settings.copy(name = "Nursery")), saved)
             saved = null
@@ -609,7 +612,7 @@ class ScreensUiTest {
         val learnt = moved.copy(settings = moved.settings.copy(deviceId = "urn:uuid:00000000-0000-0000-0000-000000000003"))
         compose.runOnIdle { camera = learnt }
         compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText("Nursery"))
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle { assertEquals(learnt.copy(settings = learnt.settings.copy(name = "Nursery")), saved) }
     }
 
