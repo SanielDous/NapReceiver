@@ -2293,18 +2293,21 @@ class MonitorService : MediaSessionService() {
                     "alarm, cause ${causeLog(effect.cause)}, sound available=$sound, " +
                         "full screen allowed=${fullScreenAllowed(notifications)}",
                 )
-                notifications.notify(
-                    NOTIFICATION_ALARM,
-                    buildAlarmNotification(
-                        MonitorMode.alarmTitle,
-                        if (interruption) getString(R.string.resume_alarm_cause) else causeText(effect.cause),
-                        // The time of an interruption lies in the past; nothing to count on.
-                        outageSinceMs = if (interruption) null else effect.outageSinceMs,
-                    ),
-                )
+                postAlarm {
+                    notifications.notify(
+                        NOTIFICATION_ALARM,
+                        buildAlarmNotification(
+                            MonitorMode.alarmTitle,
+                            if (interruption) getString(R.string.resume_alarm_cause) else causeText(effect.cause),
+                            // The time of an interruption lies in the past; nothing to count on.
+                            outageSinceMs = if (interruption) null else effect.outageSinceMs,
+                        ),
+                    )
+                }
             }
             WatchdogEffect.StopAlarmSound -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "alarm sound stopped")
+                forgetAlarmPost()
                 MonitorMode.alarmSounding = false
                 MonitorMode.alarmOfInterruption = false
                 showAcknowledgeButton(false)
@@ -3563,6 +3566,10 @@ class MonitorService : MediaSessionService() {
             stopUnlessStartedAgain()
             return
         }
+        // The alarm notification of the process that died would stay next to "receiving sound". As
+        // early as possible: an alarm that is due at once waits until it is gone (postAlarm).
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        oldAlarmCancelled = true
         DiagnosticLog.add(LOG_TAG, "resuming monitoring after ${decision.gapMs / 1000} s without it")
         // Issue #250, F1a: the camera of the run becomes the chosen one again, should another have
         // been chosen in the gap before Android restarted the service.
@@ -3920,11 +3927,10 @@ class MonitorService : MediaSessionService() {
         // does not stand beside this one.
         NotificationChannels.cancel(this, NOTIFICATION_BACK)
         if (resume == null) {
+            oldAlarmCancelled = false
             marker.startRun(camera, clock())
         } else {
             marker.resumed(clock())
-            // The alarm notification of the process that died would stay next to "receiving sound".
-            NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         }
         lastHeartbeatMs = clock()
         pendingResumeNotice = resume != null
@@ -4715,6 +4721,81 @@ class MonitorService : MediaSessionService() {
         }
     }
 
+    /** [resume] cancelled the alarm notification of the process that died; Android may still list it. */
+    private var oldAlarmCancelled = false
+
+    /** The post of an alarm that waits, or the look after it; see [postAlarm]. */
+    private var alarmPost: Runnable? = null
+
+    /**
+     * Posts the notification of an alarm that begins, whose sound and vibration run already.
+     *
+     * At once, except after a restart (F41) while Android still lists the alarm notification of the
+     * process that died, which [resume] cancelled. Until Android has handled that cancel, a post
+     * under the same id counts as an update; above about five posts a second Android drops it
+     * without a word and then carries out the cancel: the alarm would sound without notification,
+     * without "acknowledge" and without its screen. So the post waits until the old one is gone, and
+     * is a new notification then, which Android never drops. Until then the old one stands, with a
+     * working "acknowledge". Posting over the old one instead of cancelling it is no way out:
+     * SystemUI opens the alarm screen only for a notification that is added, not for an update
+     * (Android 13 to 16, `onEntryAdded`). After [OLD_ALARM_WAIT_MS] it is posted in any case.
+     *
+     * Then one look after [ALARM_STANDS_MS]: an alarm that sounds without its notification gets it
+     * back. One swiped away within that time (possible from Android 14 on) comes back once.
+     *
+     * The end of the alarm, by "acknowledge", a stop or the stream that is back, ends both
+     * ([forgetAlarmPost]).
+     */
+    private fun postAlarm(post: () -> Unit) {
+        forgetAlarmPost()
+        val wait = oldAlarmCancelled && alarmListed()
+        oldAlarmCancelled = false
+        if (!wait) {
+            post()
+            lookAfterAlarm()
+            return
+        }
+        // Set by every post of the alarm notification: a change of its text may come first.
+        alarmNotificationShown = null
+        val until = clock() + OLD_ALARM_WAIT_MS
+        val look = object : Runnable {
+            override fun run() {
+                if (alarmNotificationShown == null) {
+                    if (alarmListed() && clock() < until) {
+                        handler.postDelayed(this, OLD_ALARM_LOOK_MS)
+                        return
+                    }
+                    post()
+                }
+                lookAfterAlarm()
+            }
+        }
+        alarmPost = look
+        handler.postDelayed(look, OLD_ALARM_LOOK_MS)
+    }
+
+    private fun lookAfterAlarm() {
+        val look = Runnable {
+            alarmPost = null
+            val shown = alarmNotificationShown ?: return@Runnable
+            if (!watchdog.snapshot.alarmSounding || alarmListed()) return@Runnable
+            DiagnosticLog.add(LOG_TAG, "the notification of the alarm does not stand, posted again")
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ALARM, buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs))
+        }
+        alarmPost = look
+        handler.postDelayed(look, ALARM_STANDS_MS)
+    }
+
+    private fun forgetAlarmPost() {
+        alarmPost?.let(handler::removeCallbacks)
+        alarmPost = null
+    }
+
+    private fun alarmListed(): Boolean = (debuggable() && oldAlarmListedForTests) || runCatching {
+        getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == NOTIFICATION_ALARM }
+    }.getOrDefault(false)
+
     /**
      * A notice that only informs, on a channel of its own: switching it off leaves the alarm alone.
      * [warning]: a failed start (F22a), amber as in the app; the others are indigo.
@@ -4937,6 +5018,13 @@ class MonitorService : MediaSessionService() {
 
         /** F23: how often the alarm notification looks whether its sentence about the tone changed. */
         private const val ALARM_TONE_NOTE_TICK_MS = 1_000L
+
+        /** [postAlarm]: how often it looks whether the old alarm notification is gone, and how long at most. */
+        private const val OLD_ALARM_LOOK_MS = 20L
+        private const val OLD_ALARM_WAIT_MS = 2_000L
+
+        /** [postAlarm]: when it looks whether the notification of the alarm stands. */
+        private const val ALARM_STANDS_MS = 1_000L
         private const val LEVEL_SECONDS = 5
 
         /** F11a: lines about waits of the player in the background, at most this many a run. */
@@ -5004,6 +5092,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var refuseForegroundForTests: Boolean = false
+
+        /** F41: tests let Android seem slow to carry out a cancel: the alarm notification counts as listed. */
+        @Volatile
+        @VisibleForTesting
+        var oldAlarmListedForTests: Boolean = false
 
         /** F33: tests say whether a call is going on, in the place of the phone. */
         @Volatile

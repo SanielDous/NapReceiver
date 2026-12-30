@@ -1,0 +1,296 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * F41, issue #370: an alarm that sounds has its notification, with "acknowledge" and the alarm
+ * screen, also after a restart under an alarm nobody acknowledged. The resumed run cancels the
+ * notification of the process that died and posts its own under the same id; Android drops a post
+ * that comes before it handled the cancel while the app posts more than about five a second.
+ *
+ * The death of the process is simulated as in [ResumeAfterDeathTest]: its alarm notification
+ * stands, the marker says the alarm was not acknowledged, and the service gets the command that
+ * stands for Android's restart. That Android is slow with the cancel is simulated too
+ * ([MonitorService.oldAlarmListedForTests]); a real one is a matter of milliseconds.
+ */
+@RunWith(AndroidJUnit4::class)
+class AlarmAfterRestartE2eTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val marker = MonitoringMarker(context)
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private var relay: TcpRelay? = null
+    private var burst: UpdateBurst? = null
+    private var fullScreenAllowedByTest = false
+
+    @Before
+    fun setUp() {
+        Phone.screenOnAndUnlocked()
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        Cleanup.clearStores(context)
+        SettingsStore(context).save(SHORT)
+        SetupMarker(context).finished = true
+        notifications.cancelAll()
+        NotificationChannels.ensure(context)
+        // The app must be on screen, otherwise Android does not let it start the service.
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        MonitorMode.notice = ""
+        DiagnosticLog.clear()
+    }
+
+    @After
+    fun tearDown() {
+        MonitorService.oldAlarmListedForTests = false
+        burst?.stop()
+        try {
+            Phone.screenOnAndUnlocked()
+        } finally {
+            try {
+                Cleanup.stopMonitoring(context)
+            } finally {
+                relay?.close()
+                Phone.finishAll(AlarmActivity::class.java)
+                scenario?.close()
+                Phone.finishAll(MainActivity::class.java)
+                if (fullScreenAllowedByTest) Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP default")
+                marker.wasMonitoring = false
+                Cleanup.clearStores(context)
+                notifications.cancelAll()
+                MonitorMode.notice = ""
+            }
+        }
+        Cleanup.waitUntilServiceIsGone(context)
+    }
+
+    /**
+     * The alarm goes on after the restart, on a phone with the screen off, while the app posts more
+     * than Android takes: its notification is a new one, stands while the alarm sounds, and opens
+     * the alarm screen.
+     */
+    @Test
+    fun theAlarmAfterARestartHasItsNotificationAndItsScreen() {
+        allowFullScreen()
+        val oldPostedAt = leaveUnacknowledgedAlarm()
+        Phone.screenOff()
+        burst = UpdateBurst(context).apply { start() }
+        SystemClock.sleep(UpdateBurst.WARM_UP_MS)
+
+        restart()
+        waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
+        waitUntil("the notification of the alarm is a new one", WAIT_ENDS_MS) {
+            alarmPostedAt().let { it != null && it != oldPostedAt }
+        }
+        checkNotNull(burst).stop()
+        waitUntil("the alarm screen opens", UI_MS) { Phone.resumed<AlarmActivity>() != null }
+        val until = SystemClock.elapsedRealtime() + STANDS_WATCH_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            assertAlarmStands()
+            SystemClock.sleep(POLL_MS)
+        }
+        assertTrue("the alarm sounds", MonitorMode.alarmSounding)
+    }
+
+    /**
+     * Android still lists the old notification: the sound does not wait for it. An acknowledgement
+     * or a stop during the wait ends it; no notification of the alarm appears afterwards.
+     */
+    @Test
+    fun theEndOfTheAlarmDuringTheWaitLeavesNoNotification() {
+        for (stop in listOf(false, true)) {
+            leaveUnacknowledgedAlarm()
+            MonitorService.oldAlarmListedForTests = true
+            restart()
+            waitUntil("the alarm sounds, stop=$stop", UI_MS) { MonitorMode.alarmSounding }
+            waitUntil("the old notification is gone, stop=$stop", UI_MS) { alarmPostedAt() == null }
+
+            context.startService(if (stop) MonitorService.stopIntent(context) else MonitorService.acknowledgeIntent(context))
+            waitUntil("the alarm ends, stop=$stop", UI_MS) { !MonitorMode.alarmSounding }
+            MonitorService.oldAlarmListedForTests = false
+            val until = SystemClock.elapsedRealtime() + WAIT_ENDS_MS
+            while (SystemClock.elapsedRealtime() < until) {
+                assertNull("no notification of the alarm after its end, stop=$stop", alarmPostedAt())
+                SystemClock.sleep(POLL_MS)
+            }
+            Cleanup.stopMonitoring(context)
+        }
+    }
+
+    /** Should Android list the old notification without end, the alarm gets its own after 2 s; its sound came before. */
+    @Test
+    fun theWaitForTheOldNotificationHasAnEnd() {
+        leaveUnacknowledgedAlarm()
+        MonitorService.oldAlarmListedForTests = true
+        restart()
+        waitUntil("the alarm is audible", UI_MS) { MonitorMode.alarmSounding && Phone.alarmAudibleProblem().isEmpty() }
+        waitUntil("the notification of the alarm comes", WAIT_ENDS_MS) { alarmPostedAt() != null }
+        assertAlarmStands()
+    }
+
+    /** What is left when Android dropped the post: the alarm sounds, its notification is gone. It comes back, once. */
+    @Test
+    fun aLostNotificationOfTheAlarmComesBack() {
+        leaveUnacknowledgedAlarm()
+        restart()
+        waitUntil("the alarm sounds and has its notification", UI_MS) { MonitorMode.alarmSounding && alarmPostedAt() != null }
+        // From the post on the look is 1 s away; the wait above notices the post within 20 ms.
+        val firstPostedAt = alarmPostedAt()
+        notifications.cancel(ALARM_ID)
+        waitUntil("the notification of the alarm is back", WAIT_ENDS_MS) { alarmPostedAt().let { it != null && it != firstPostedAt } }
+        assertAlarmStands()
+        assertEquals("it alerts again", 0, checkNotNull(alarm()).flags and Notification.FLAG_ONLY_ALERT_ONCE)
+    }
+
+    /** An alarm without a restart is posted at once, whatever Android lists, and not again. */
+    @Test
+    fun anOrdinaryAlarmIsPostedAtOnceAndNotAgain() {
+        val camera = Uri.parse(cameraUrl)
+        val relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT).also { this.relay = it }
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
+        waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        MonitorService.oldAlarmListedForTests = true
+        relay.cut()
+        waitUntil("the alarm sounds", ALARM_MS) { MonitorMode.alarmSounding }
+        waitUntil("its notification stands at once", AT_ONCE_MS) { alarmPostedAt() != null }
+        SystemClock.sleep(STANDS_WATCH_MS)
+        assertAlarmStands()
+        assertTrue("not posted again", "posted again" !in DiagnosticLog.text())
+    }
+
+    /** The alarm notification of a process that died under an alarm nobody acknowledged; its post time. */
+    private fun leaveUnacknowledgedAlarm(): Long {
+        val id = storeCamera()
+        notifications.notify(
+            ALARM_ID,
+            Notification.Builder(context, NotificationChannels.ALARM)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(context.getString(R.string.alarm_title_interrupted))
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setOngoing(true)
+                .build(),
+        )
+        waitUntil("the old notification stands", UI_MS) { alarmPostedAt() != null }
+        val postedAt = checkNotNull(alarmPostedAt())
+        marker.startRun(id, SystemClock.elapsedRealtime() - 3_000)
+        marker.interruptionAlarm = true
+        return postedAt
+    }
+
+    /** What stands for Android's start of a sticky service after the death of its process. */
+    private fun restart() {
+        context.startService(
+            Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_RESTARTED_FOR_TESTS),
+        )
+    }
+
+    private fun assertAlarmStands() {
+        val shown = checkNotNull(alarm()) { "an alarm sounds without its notification:\n${DiagnosticLog.text()}" }
+        assertTrue("with the alarm screen", shown.fullScreenIntent != null)
+        assertEquals("with one button", listOf(context.getString(R.string.action_acknowledge)), shown.actions.orEmpty().map { it.title.toString() })
+    }
+
+    private fun alarm(): Notification? = notifications.activeNotifications.firstOrNull { it.id == ALARM_ID }?.notification
+
+    private fun alarmPostedAt(): Long? = notifications.activeNotifications.firstOrNull { it.id == ALARM_ID }?.postTime
+
+    private fun storeCamera(): String {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        val store = CameraStore(context)
+        val camera = Camera(
+            id = store.newId(),
+            settings = CameraSettings(name = "Test camera", mainUrl = RtspUrl.redacted(cameraUrl)),
+            credentials = Credentials(user, password),
+        )
+        store.save(camera)
+        store.selectedId = camera.id
+        return camera.id
+    }
+
+    /** As in [AlarmScreenE2eTest]: where Android 14 and newer do not allow it yet, for this test. */
+    private fun allowFullScreen() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()) return
+        Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP allow")
+        fullScreenAllowedByTest = true
+        waitUntil("the full screen intent is allowed", UI_MS) { notifications.canUseFullScreenIntent() }
+    }
+
+    /** T6: waits against the clock of the device, with a generous limit for slow runners. */
+    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(POLL_MS)
+        }
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
+                "sounding ${MonitorMode.alarmSounding}, log:\n${DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n")}",
+        )
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val RTSP_PORT = 554
+
+        /** Short times: an ordinary alarm comes about 13 s after the cut. */
+        val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
+
+        /** `MonitorService.NOTIFICATION_ALARM`. */
+        const val ALARM_ID = 2
+        const val UI_MS = 10_000L
+        const val CONNECT_MS = 30_000L
+        const val ALARM_MS = 40_000L
+        const val POLL_MS = 20L
+
+        /** The app waits 2 s for the old notification and looks once more 1 s after its post; with room. */
+        const val WAIT_ENDS_MS = 4_000L
+
+        /** Well below the 2 s of the wait: this alarm must not wait. */
+        const val AT_ONCE_MS = 1_000L
+
+        /** Past the app's look 1 s after the post. */
+        const val STANDS_WATCH_MS = 2_000L
+        const val LOG_LINES = 25
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
+    }
+}
