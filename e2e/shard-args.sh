@@ -17,12 +17,9 @@ package=io.github.sanieldous.napreceiver
 # Expected with all of them, from the larger of the times in CI 51821767677 and 52652210027:
 # about 1060 / 1045 / 1040 / 1075 / 1070 / 1060 s, counting
 #   in shard 1 SilentNetworkE2eTest (about 90 s),
-#   in shard 3 StuckPlayerE2eTest (60 s; about 100 s since its quiet camera outlasts Media3's
-#   detector) and WedgedPlaybackE2eTest (125 s, about 165 s with its four tests),
+#   in shard 3 StuckPlayerE2eTest (60 s; about 100 s since its quiet camera outlasts Media3's detector) and WedgedPlaybackE2eTest (125 s),
 #   in shard 6 AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s),
-#   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (20 s).
-# NavigationUiTest (64 s) then went from shard 3 to 2: CI 52665499790 of #364 had 1006 / 975 / 961 /
-# 1050 / 956 / 628 s, and WedgedPlaybackE2eTest would have taken shard 3 to about 1125 s.
+#   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (45 s).
 # Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
 # than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
 # the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
@@ -57,9 +54,11 @@ package=io.github.sanieldous.napreceiver
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
 # StuckPlayerE2eTest (#312, about 60 s) is named in shard 3, the shortest in CI run 51800453189 of
 # #364 (15.5 min on the clock), where the catch-all shard 6 took 28.5 min of its 30.
-# WedgedPlaybackE2eTest (#316, about 3 min) joins it: in shard 6 it ran into the job's limit of 30
-# min (CI run 51809089535 of #367, cancelled during its second test).
-# SilentNetworkE2eTest (#316, about 90 s) goes to shard 1, so that shard 3 does not take it as well.
+# WedgedPlaybackE2eTest (#316, five tests, about 165 s) joins it: in shard 6 it ran into the job's
+# limit of 30 min (CI run 51809089535 of #367, cancelled during its second test). NavigationUiTest
+# (62 s) makes room and goes to shard 2, SilentNetworkE2eTest (#316, 62 s) to shard 1. Measured in
+# CI 52786515922 of #364 without the two new classes: 977 / 999 / 967 / 1048 / 1051 / 957 s;
+# expected with them: 1040 / 1060 / 1070 / 1050 / 1050 / 960 s.
 shard1=(
   OutageE2eTest
   AlarmRepeatE2eTest
@@ -83,22 +82,22 @@ shard1=(
 # in CI run 51417349133); the test waits for them now. The order stays; it costs nothing.
 shard2=(
   HomeLayoutUiTest
+  NavigationUiTest
   VideoRepairE2eTest
   StreamFormatsE2eTest
   LeaveHintE2eTest
-  NavigationUiTest
   ResumeAfterDeathTest
 )
 shard3=(
   VideoAfterHoursE2eTest
   MonitoringE2eTest
+  WedgedPlaybackE2eTest
   BackgroundFallbackE2eTest
   DecoderErrorE2eTest
   PictureInPictureE2eTest
   PictureInPictureLifecycleE2eTest
   ServiceNoticesE2eTest
   StuckPlayerE2eTest
-  WedgedPlaybackE2eTest
 )
 shard4=(
   NotificationPictureE2eTest

@@ -482,14 +482,13 @@ class MonitorService : MediaSessionService() {
     private fun updateDndNotice(silenced: Boolean) {
         if (silenced == dndNoticePosted) return
         dndNoticePosted = silenced
-        val notifications = getSystemService(NotificationManager::class.java)
         if (!silenced) {
-            NotificationChannels.cancel(this, NOTIFICATION_DND)
+            NotificationGroups.cancel(this, NOTIFICATION_DND)
             return
         }
         DiagnosticLog.add(LOG_TAG, "a mode that silences alarms came on: notification posted")
         // A phone that refuses the notification still has the note on the screens.
-        runCatching { notifications.notify(NOTIFICATION_DND, buildDndNotification()) }
+        runCatching { NotificationGroups.post(this, NOTIFICATION_DND, buildDndNotification()) }
     }
 
     /**
@@ -500,7 +499,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun cancelDndNotice() {
         dndNoticePosted = false
-        runCatching { NotificationChannels.cancel(this, NOTIFICATION_DND) }
+        runCatching { NotificationGroups.cancel(this, NOTIFICATION_DND) }
     }
 
     /** The texts of the check before a start, which say the same; "open setting" opens the modes. */
@@ -513,6 +512,7 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_NOTICES)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(R.color.notification_warning))
             .setContentTitle(getString(R.string.start_problem_dnd_title))
@@ -571,14 +571,15 @@ class MonitorService : MediaSessionService() {
     private fun checkBattery() {
         if (!monitoring || ++batteryTicks < BATTERY_CHECK_SECONDS) return
         batteryTicks = 0
+        // The summary of the notices stands exactly while one of them does (NotificationGroups).
+        NotificationGroups.tidyLater(this)
         val battery = BatteryReader.read(this)
         // Issue #114: one reading for the warning and for the home screen.
         MonitorMode.battery = battery
-        val notifications = getSystemService(NotificationManager::class.java)
         if (battery.onCharger && batteryShort.isNotEmpty()) {
             // On the charger the warning has done its job.
             DiagnosticLog.add(LOG_TAG, "battery warning ended, on the charger")
-            NotificationChannels.cancel(this, NOTIFICATION_BATTERY)
+            NotificationGroups.cancel(this, NOTIFICATION_BATTERY)
             MonitorMode.batteryText = ""
             batteryShort = ""
             showState(watchdog.snapshot)
@@ -593,9 +594,11 @@ class MonitorService : MediaSessionService() {
         MonitorMode.batteryText = text
         batteryShort = getString(R.string.notification_battery, percent)
         alarmPlayer.warn()
-        notifications.notify(
+        NotificationGroups.post(
+            this,
             NOTIFICATION_BATTERY,
             Notification.Builder(this, CHANNEL_WARNING)
+                .notice()
                 .setSmallIcon(R.drawable.ic_stat_monitor)
                 .setColor(getColor(R.color.notification_warning))
                 .setContentTitle(getString(R.string.notice_battery_title))
@@ -1397,8 +1400,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_TAG, "camera found again at a new address")
         val text = getString(R.string.notice_camera_moved, move.oldHost, move.newHost)
         MonitorMode.notice = text
-        getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
+        NotificationGroups.post(this, NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
         updateStoredCamera(expectedHost = move.oldHost) { stored ->
             stored.copy(
                 mainUrl = PickedAddress.moved(stored.mainUrl, move.newHost, emptyList()),
@@ -2360,7 +2362,7 @@ class MonitorService : MediaSessionService() {
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
                 // A "connection is back" from before must not stand beside the new alarm.
-                NotificationChannels.cancel(this, NOTIFICATION_BACK)
+                NotificationGroups.cancel(this, NOTIFICATION_BACK)
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
                     "alarm, cause ${causeLog(effect.cause)}, sound available=$sound, " +
@@ -2434,7 +2436,8 @@ class MonitorService : MediaSessionService() {
                 // of the screen without a sound; it stays until tapped or swiped away.
                 fun tell(textInApp: String, reason: String) {
                     MonitorMode.tellStartFailed(textInApp)
-                    notifications.notify(
+                    NotificationGroups.post(
+                        this,
                         NOTIFICATION_START_FAILURE,
                         buildNoticeNotification(
                             getString(R.string.notice_start_failed_title),
@@ -3683,9 +3686,19 @@ class MonitorService : MediaSessionService() {
      * alarm says so.
      */
     private fun resumeAfterDeath(afterUpdate: Boolean = false) {
-        // Issue #316: the restart the old process announced has come; whatever is decided below
-        // says what follows (a resumed run, or the alarm that monitoring ended).
-        RestartingNotice.cancel(this)
+        try {
+            decideAfterDeath(afterUpdate)
+        } finally {
+            // Issue #316: the restart the old process announced has come, and what was decided has
+            // been said (a resumed run, or the alarm that monitoring ended). Not before: with its
+            // last notice the summary of the notices would go, and the notice that monitoring ended,
+            // which may ring, would no longer be the app's first post after the restart (issue
+            // #370); it takes the standing summary over instead (NotificationGroups).
+            RestartingNotice.cancel(this)
+        }
+    }
+
+    private fun decideAfterDeath(afterUpdate: Boolean) {
         // A start of the user came first: nothing to resume.
         if (monitoring) return
         // The alarm that said monitoring ended was acknowledged; a second tap or a command handed
@@ -3860,9 +3873,14 @@ class MonitorService : MediaSessionService() {
      * F41: monitoring could not be resumed and is off for the rest of the night unless somebody
      * notices. A notification alone could be swallowed by "do not disturb" or a silent phone, so
      * the real alarm sounds, without a stream, until the user acknowledges it. The notification
-     * comes first, without sound, so that it is there whatever happens to the alarm. Only if
-     * Android does not let the service go in front, the notification is all that is left, and it
-     * rings by itself.
+     * comes with it, without sound, and stays after the acknowledgement. Only if Android does not
+     * let the service go in front, the notification is all that is left, and it rings by itself.
+     *
+     * Issue #370: the service tries to go in front first, and the notification is posted after
+     * that, once, quiet or ringing. The gap this leaves: should the process die in the milliseconds
+     * between going in front and that post, no notification stands until Android starts the
+     * service again (until #370 the quiet one did; it did not ring either). After a crash under
+     * this alarm (ringFirst) the notification rings from the start and is posted before the attempt.
      */
     // The alarm has no fixed end; the lock is released when it is acknowledged.
     @SuppressLint("WakelockTimeout")
@@ -3871,14 +3889,32 @@ class MonitorService : MediaSessionService() {
         val afterUpdate = resumedAfterUpdate
         val late = resumedEndedBeforeUpdate
         // Nothing of the run that ended stands beside this alarm.
-        NotificationChannels.cancel(this, NOTIFICATION_BACK)
+        NotificationGroups.cancel(this, NOTIFICATION_BACK)
         val title = getString(R.string.alarm_title_ended)
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
         )
-        Interruption.notifyEnded(this, ended, afterError, ringing = ringFirst, afterUpdate = afterUpdate, endedBeforeUpdate = late)
-        if (!goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))) {
+        // Issue #370: the notice is posted once, quiet or ringing. Android drops an update of a
+        // notification that stands (from Android 15 on also one still queued) while the app posts
+        // more than about five a second. A quiet post and a ringing one milliseconds later made the
+        // ring such an update: the last resort of F41 could stay silent. The notice may stand
+        // already under this number ("runs again" of an earlier resume, or quiet from the run
+        // before), so the single post can be an update as well; it gets through because it is the
+        // app's first post after the restart: after more than about 0.67 s without a post (1 s on
+        // Android 13 and 14) the rate is below the limit, whatever it was before. The summary of the notices (NotificationGroups)
+        // is posted before it only when Android does not list it. A notice that stands has its
+        // summary (NotificationGroups looks again 1 s after every post), so an update has none in
+        // front of it; without a standing notice the ring is a new notification, never dropped.
+        // After a crash under this alarm the notice rings from the start, posted before the
+        // attempt, in case going in front ends the process once more; it needs no second post.
+        if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        val inFront = goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
+        if (!ringFirst) {
+            Interruption.notifyEnded(this, ended, afterError, ringing = !inFront, afterUpdate = afterUpdate, endedBeforeUpdate = late)
+        }
+        if (!inFront) {
             stopUnlessStartedAgain()
             return
         }
@@ -3919,16 +3955,9 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
         marker.endedAcknowledged = true
         // What stays is the notification with the way back to monitoring, posted when the alarm
-        // began; again here in case it was swiped away. The marker stays too, for the hint on the
-        // home screen (F42).
-        Interruption.notifyEnded(
-            this,
-            ended,
-            endedAfterError,
-            ringing = false,
-            afterUpdate = endedAfterUpdate,
-            endedBeforeUpdate = endedBeforeUpdate,
-        )
+        // began; again here only if it was swiped away or rings by itself. The marker stays too,
+        // for the hint on the home screen (F42).
+        Interruption.endedAcknowledged(this, ended, endedAfterError, endedAfterUpdate, endedBeforeUpdate)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
     }
@@ -4096,7 +4125,7 @@ class MonitorService : MediaSessionService() {
         val interruptionAlarm = resume != null && marker.interruptionAlarm
         // F25: a "connection is back" of an earlier run, also one left by a process that died,
         // does not stand beside this one.
-        NotificationChannels.cancel(this, NOTIFICATION_BACK)
+        NotificationGroups.cancel(this, NOTIFICATION_BACK)
         if (resume == null) {
             marker.startRun(camera, clock())
         } else {
@@ -4153,8 +4182,8 @@ class MonitorService : MediaSessionService() {
         reconnectsTotal = 0
         alarmsTotal = 0
         lastAudioAtMs = 0
-        NotificationChannels.cancel(this, NOTIFICATION_START_FAILURE)
-        // Issue #316: a restart the app announced is over; this run is the user's.
+        NotificationGroups.cancel(this, NOTIFICATION_START_FAILURE)
+        // Issue #316: a restart the app announced is over; this run is what follows it.
         RestartingNotice.cancel(this)
         runId++
         looking = false
@@ -4279,9 +4308,8 @@ class MonitorService : MediaSessionService() {
      * alarm with its running clock would stay. The alarm notification is cancelled instead.
      */
     private fun showBackNotice(text: String) {
-        val notifications = getSystemService(NotificationManager::class.java)
         NotificationChannels.cancel(this, NOTIFICATION_ALARM)
-        notifications.notify(NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
+        NotificationGroups.post(this, NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
     }
 
     /** Ends everything that belongs to a monitoring run, but leaves the service running. */
@@ -4304,7 +4332,6 @@ class MonitorService : MediaSessionService() {
         runId++
         looking = false
         pendingMove = null
-        NotificationChannels.cancel(this, NOTIFICATION_MOVED)
         if (networkCallbackRegistered) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
@@ -4316,8 +4343,8 @@ class MonitorService : MediaSessionService() {
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         NotificationChannels.cancel(this, NOTIFICATION_ALARM)
-        NotificationChannels.cancel(this, NOTIFICATION_BACK)
-        NotificationChannels.cancel(this, NOTIFICATION_BATTERY)
+        // Together, so that the summary of the notices goes with the last of them.
+        NotificationGroups.cancel(this, NOTIFICATION_MOVED, NOTIFICATION_BACK, NOTIFICATION_BATTERY)
         MonitorMode.batteryText = ""
         MonitorMode.battery = null
         batteryShort = ""
@@ -4793,6 +4820,9 @@ class MonitorService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ALARM)
+            // In no group, the app's only notification without one (NotificationGroups): Android
+            // 13 to 15 then have nothing to group it with, and SystemUI shows it and opens its
+            // screen without the 200 ms it holds back a member of a group.
             .setSmallIcon(R.drawable.ic_stat_monitor)
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
@@ -4928,6 +4958,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun buildNoticeNotification(title: String, text: String, warning: Boolean = false): Notification =
         Notification.Builder(this, CHANNEL_NOTICES)
+            .notice()
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setColor(getColor(if (warning) R.color.notification_warning else R.color.notification_accent))
             .setContentTitle(title)
@@ -4951,7 +4982,7 @@ class MonitorService : MediaSessionService() {
         buttons: OngoingButtons,
         pictureOnLockScreen: Boolean,
     ): Notification {
-        val builder = Notification.Builder(this, CHANNEL_MONITORING)
+        val builder = Notification.Builder(this, CHANNEL_MONITORING).alone(NotificationGroups.MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
         if (picture != null) {

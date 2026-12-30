@@ -30,6 +30,7 @@ import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.NotificationGroups
 import io.github.sanieldous.napreceiver.playback.RestartingNotice
 import io.github.sanieldous.napreceiver.playback.StartedActivities
 import io.github.sanieldous.napreceiver.playback.WedgedProcess
@@ -106,6 +107,7 @@ class WedgedPlaybackE2eTest {
             MonitorMode.notice = ""
             MonitorMode.endedUnexpectedly = false
             DeviceChecks.fixedForTests = null
+            MonitorService.refuseForegroundForTests = false
         }
         Cleanup.waitUntilServiceIsGone(context)
         instrumentation.runOnMainSync { WedgedProcess.forget() }
@@ -160,6 +162,8 @@ class WedgedPlaybackE2eTest {
         assertEquals(context.getString(R.string.notice_restarting_title), restarting.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("a channel without a sound", NotificationChannels.NOTICES, restarting.channelId)
         assertEquals("no notification of the service itself", 0, restarting.flags and Notification.FLAG_FOREGROUND_SERVICE)
+        assertEquals("in the group of the notices", NotificationGroups.NOTICES, restarting.group)
+        AppGroups.assertSummaryStandsWithTheNotices(notifications)
         val kept = checkNotNull(marker.record().outage)
         assertEquals(outage.outageSinceMs, kept.outageSinceMs)
         assertEquals(outage.interruptedSinceMs, kept.interruptedSinceMs)
@@ -326,6 +330,34 @@ class WedgedPlaybackE2eTest {
         assertTrue(marker.wasMonitoring)
         scenario?.close()
         scenario = null
+    }
+
+    /**
+     * Issue #370: Android does not let the restarted service go in front, so the notice that
+     * monitoring ended rings by itself. It must be the app's first post: the notice of the restart
+     * goes only after it, so that the summary the dead process left is taken over, not taken away
+     * and posted again in front of the ring.
+     */
+    @Test
+    fun aRefusedRestartRingsUnderTheSummaryThatStands() {
+        val id = storeCamera()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
+        RestartingNotice.post(context)
+        waitUntil("the notice of the restart stands under the summary", UI_MS) {
+            restartingNotice() != null && AppGroups.summary(notifications) != null
+        }
+        val summaryPosted = checkNotNull(AppGroups.summary(notifications)).postTime
+
+        MonitorService.refuseForegroundForTests = true
+        context.startService(Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_RESTARTED_FOR_TESTS))
+        assertTrue("the notice rings", notice().flags and Notification.FLAG_INSISTENT != 0)
+        waitUntil("the notice of the restart goes", UI_MS) { restartingNotice() == null }
+        // Longer than the looks after a post: whatever they do to the summary is done.
+        settle(NotificationGroups.FRESH_MS + TICKS_MS)
+        assertEquals("the summary is the one that stood, not posted again", summaryPosted, AppGroups.summary(notifications)?.postTime)
+        assertTrue("the notice still rings", notice().flags and Notification.FLAG_INSISTENT != 0)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
     /**

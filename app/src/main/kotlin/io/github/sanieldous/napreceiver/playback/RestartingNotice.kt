@@ -1,7 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -25,16 +24,16 @@ import io.github.sanieldous.napreceiver.R
  * update of the app ([io.github.sanieldous.napreceiver.UpdateReceiver]) takes it away, since the
  * new version either resumes or says that monitoring ended.
  *
- * Posted once and never updated: whoever could post it again took it away first. Android sheds only
- * updates of a notification that stands (issue #275), so this one is never lost to the rate.
+ * A notice like the others: in their group, under the summary of the app ([NotificationGroups]).
  *
- * After PR #366 (one summary for every notice): post with `NotificationGroups.post(context,
- * NOTIFICATION_ID, notification)` and take away with `NotificationGroups.cancel(context,
- * NOTIFICATION_ID)`.
+ * Posted once and never updated, so Android, which sheds only updates (issue #370), never drops it.
+ * It is posted right before the process ends, and the next process takes it away when it resumes; until
+ * that one can post it again, the playback has to wedge anew, which takes 10 s at least, so the
+ * cancel is long carried out.
  */
 object RestartingNotice {
 
-    /** The service uses 1 to 5, 8 and 9; [RestartNotice] 6, [Interruption] 7. */
+    /** The service uses 1 to 5, 8 and 9; [RestartNotice] 6, [Interruption] 7, [NotificationGroups] 20. */
     const val NOTIFICATION_ID = 10
 
     private const val CHANNEL = NotificationChannels.NOTICES
@@ -47,9 +46,11 @@ object RestartingNotice {
         runCatching {
             NotificationChannels.ensure(context)
             val text = context.getString(R.string.notice_restarting_text)
-            context.getSystemService(NotificationManager::class.java).notify(
+            NotificationGroups.post(
+                context,
                 NOTIFICATION_ID,
                 Notification.Builder(context, CHANNEL)
+                    .notice()
                     .setSmallIcon(R.drawable.ic_stat_monitor)
                     .setColor(context.getColor(R.color.notification_warning))
                     .setContentTitle(context.getString(R.string.notice_restarting_title))
@@ -72,6 +73,6 @@ object RestartingNotice {
 
     /** Monitoring runs again, ended in a way that says so, or was started or stopped by the user. */
     fun cancel(context: Context) {
-        runCatching { NotificationChannels.cancel(context, NOTIFICATION_ID) }
+        runCatching { NotificationGroups.cancel(context, NOTIFICATION_ID) }
     }
 }
