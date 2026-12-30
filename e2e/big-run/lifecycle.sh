@@ -80,6 +80,22 @@ fail() {
 }
 
 app_pid() { sh pidof "$pkg"; }
+
+# SIGKILL for the app's process, as the low-memory killer sends it. Android 13 does not let run-as
+# do it (SELinux: denied { sigkill } from runas_app, run 52810851316); there the root shell of the
+# test image does. A case goes on only when the process is really gone.
+kill_app() { # kill_app <pid>
+  local by
+  for by in "run-as $pkg" "su 0"; do
+    sh "$by kill -9 $1" > /dev/null 2>&1
+    for _ in 1 2 3 4 5; do
+      [[ " $(app_pid) " == *" $1 "* ]] || { note "killed pid $1 with SIGKILL (${by%% *})"; return 0; }
+      sleep 0.2
+    done
+  done
+  fail "the process $1 could not be killed; the case proves nothing"
+  return 1
+}
 # Captured first: with pipefail, grep -q ending a pipe early would fail it by SIGPIPE.
 service_runs() { local dump; dump=$(sh dumpsys activity services "$pkg"); grep -q 'ServiceRecord.*MonitorService' <<< "$dump"; }
 
@@ -234,8 +250,7 @@ case_kill() {
   local pid
   pid=$(app_pid)
   evidence "before"
-  sh run-as "$pkg" kill -9 "$pid"
-  note "killed pid $pid with SIGKILL"
+  kill_app "$pid" || return 1
   wait_new_process "$pid" 90 "after the kill" || return 1
   step expectResumed -e after kill
 }
@@ -280,8 +295,7 @@ notice_under_summary() { # notice_under_summary <label>
 # notice of the run before still stands and would answer for the new one.
 kill_and_resume() { # kill_and_resume <pid> <what>
   local new deadline
-  sh run-as "$pkg" kill -9 "$1"
-  note "killed pid $1 with SIGKILL"
+  kill_app "$1" || return 1
   wait_new_process "$1" 90 "$2" || return 1
   new=$(app_pid)
   deadline=$((SECONDS + 90))
@@ -367,8 +381,8 @@ case_kill-under-alarm() {
   sleep 1
   local killed_at
   killed_at=$(sh date +%s%3N)
-  sh run-as "$pkg" kill -9 "$pid"
-  note "killed pid $pid with SIGKILL under the alarm at $killed_at"
+  kill_app "$pid" || { wait "$load"; return 1; }
+  note "killed under the alarm at $killed_at"
   wait_new_process "$pid" 90 "after the kill" || { wait "$load"; return 1; }
   new=$(app_pid)
   step expectAlarmAgain -e killedAt "$killed_at"
