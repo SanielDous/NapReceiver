@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -488,6 +489,94 @@ class ResumeAfterDeathTest {
         // Acknowledged: the notice stays, without ringing.
         waitUntil("the notice is quiet", 5_000) { notice().flags and Notification.FLAG_INSISTENT == 0 }
     }
+
+    /**
+     * Big run 454: the alarm is acknowledged about 0.1 s after the notice began to ring by itself,
+     * while the app posts more than Android takes. A quiet post over the ringing notice would be an
+     * update, which Android drops then, and the notice would ring on. It is quiet within 1.5 s and
+     * stays so.
+     */
+    @Test
+    fun aQuickAcknowledgeEndsTheRingOfTheNoticeAlsoInABurstOfUpdates() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val burst = UpdateBurst(context).apply { start() }
+        try {
+            SystemClock.sleep(UpdateBurst.WARM_UP_MS)
+            val now = SystemClock.elapsedRealtime()
+            marker.startRun(id, now - 20_000)
+            marker.counted(deathsInRow = 3, crashesInRow = 3, nowMs = now - 10_000)
+            noteCrash(now - 5_000)
+            restart()
+            val ringsBy = SystemClock.elapsedRealtime() + 10_000
+            while (!(MonitorMode.alarmSounding && noticeFlags().let { it != null && it and Notification.FLAG_INSISTENT != 0 })) {
+                assertTrue("the notice rings beside the alarm", SystemClock.elapsedRealtime() < ringsBy)
+                SystemClock.sleep(FAST_POLL_MS)
+            }
+
+            context.startService(MonitorService.acknowledgeIntent(context))
+            val acknowledgedAt = SystemClock.elapsedRealtime()
+            while (noticeFlags().let { it == null || it and Notification.FLAG_INSISTENT != 0 }) {
+                assertTrue("the notice is quiet: flags ${noticeFlags()}", SystemClock.elapsedRealtime() - acknowledgedAt < QUIET_BY_MS)
+                SystemClock.sleep(FAST_POLL_MS)
+            }
+            Log.i(TAG, "quiet ${SystemClock.elapsedRealtime() - acknowledgedAt} ms after the acknowledgement")
+            SystemClock.sleep(1_000)
+        } finally {
+            burst.stop()
+        }
+        val ended = notice()
+        assertEquals("it stays quiet", 0, ended.flags and Notification.FLAG_INSISTENT)
+        assertNull(ended.fullScreenIntent)
+        assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
+        assertFalse(MonitorMode.alarmSounding)
+    }
+
+    /**
+     * Big run 454: beside the alarm of the service the notice stands quiet from the start; a quick
+     * acknowledgement posts it not again, which was an update Android could drop. One that was
+     * swiped away under the alarm comes back.
+     */
+    @Test
+    fun theAcknowledgementPostsTheQuietNoticeOnlyWhenItIsGone() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        for (swiped in listOf(false, true)) {
+            marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+            val from = System.currentTimeMillis()
+            restart()
+            waitUntil("the alarm sounds, swiped=$swiped", 10_000) { MonitorMode.alarmSounding }
+            notice()
+            if (swiped) {
+                notifications.cancel(Interruption.NOTIFICATION_ID)
+                waitUntil("the notice is swiped away", 5_000) { !noticeShown() }
+            }
+            context.startService(MonitorService.acknowledgeIntent(context))
+            waitUntil("the alarm is acknowledged, swiped=$swiped", 10_000) { !MonitorMode.alarmSounding }
+            settle(1_000)
+            assertEquals("quiet, swiped=$swiped", 0, notice().flags and Notification.FLAG_INSISTENT)
+            assertEquals("posts of the notice, swiped=$swiped", if (swiped) 2 else 1, noticePosts(from))
+            // The next round begins without it, and past the pace of the posts of this one.
+            Interruption.cancel(context)
+            waitUntil("the notice is gone", 5_000) { !noticeShown() }
+            settle(1_000)
+        }
+    }
+
+    /** The flags of the notice at this look; null while it does not stand. */
+    private fun noticeFlags(): Int? =
+        notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification?.flags
+
+    /** How often Android took a post of the notice since [fromWallMs], from its event log. */
+    private fun noticePosts(fromWallMs: Long): Int =
+        Phone.shell("logcat -d -b events -v epoch -T %d.%03d -s notification_enqueue".format(fromWallMs / 1000, fromWallMs % 1000)).lines()
+            .count { line ->
+                // "notification_enqueue: [10216,4321,<package>,7,NULL,0,Notification(…),1]"
+                val fields = line.substringAfter("notification_enqueue: [", "").split(',')
+                fields.size > 3 && fields[2] == context.packageName && fields[3] == Interruption.NOTIFICATION_ID.toString()
+            }
 
     /** F25, E1 switched off: "connection is back" keeps the button to acknowledge while the alarm goes on. */
     @Test
@@ -1095,8 +1184,13 @@ class ResumeAfterDeathTest {
     private fun noticeShown(): Boolean = notifications.activeNotifications.any { it.id == Interruption.NOTIFICATION_ID }
 
     private fun notice(): Notification {
-        waitUntil("the notice is shown", 10_000) { noticeShown() }
-        return notifications.activeNotifications.first { it.id == Interruption.NOTIFICATION_ID }.notification
+        // One look for both: a ringing notice is gone for a moment before it stands quiet.
+        var shown: Notification? = null
+        waitUntil("the notice is shown", 10_000) {
+            shown = notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification
+            shown != null
+        }
+        return checkNotNull(shown)
     }
 
     /**
@@ -1174,6 +1268,11 @@ class ResumeAfterDeathTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val TAG = "ResumeAfterDeathTest"
+        const val FAST_POLL_MS = 20L
+
+        /** From the acknowledgement to the quiet notice; the app needs about 0.1 s for it. */
+        const val QUIET_BY_MS = 1_500L
 
         /** `Notification.FLAG_SILENT`, hidden in the SDK: set by Android 16 on what it bundles. */
         const val FLAG_SILENT = 0x20000

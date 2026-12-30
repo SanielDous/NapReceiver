@@ -3746,16 +3746,9 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
         marker.endedAcknowledged = true
         // What stays is the notification with the way back to monitoring, posted when the alarm
-        // began; again here in case it was swiped away. The marker stays too, for the hint on the
-        // home screen (F42).
-        Interruption.notifyEnded(
-            this,
-            ended,
-            endedAfterError,
-            ringing = false,
-            afterUpdate = endedAfterUpdate,
-            endedBeforeUpdate = endedBeforeUpdate,
-        )
+        // began; again here only if it was swiped away or rings by itself. The marker stays too,
+        // for the hint on the home screen (F42).
+        Interruption.endedAcknowledged(this, ended, endedAfterError, endedAfterUpdate, endedBeforeUpdate)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
     }
