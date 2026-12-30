@@ -263,7 +263,8 @@ scan in 40, and no gap in about 15,700 s of playing without one). A gap in the s
 waited for the camera's data (`NetworkSpan.kt`, used by `SoundWatch`, `IdlePhoneE2eTest` and the ear
 probe). It stays red, and the limit of one second stands. The label of a lost connection says "around a Wi-Fi scan in
 the guest" when one completed from 1 s before to 2 s after the connect. A phone scans too: `WifiScanE2eTest`
-(block 1) asks for scans while the camera plays and expects no outage.
+(block 1) asks for full scans while the camera plays and expects the sound back by itself and no alarm;
+a full scan stops everything for about 3.8 s on the images of API 33 to 36, so an outage is right there.
 
 The ear probe (`EarDelayProbeTest`, `EarDelayProbeLastTest`, shard 1 of the versions block) may skip
 "at times": on the API 35 and 36 images when their audio driver fails, and on every version when a

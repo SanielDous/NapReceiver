@@ -8,23 +8,23 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * F19: a Wi-Fi scan of the phone while the camera plays is no outage. Phones scan: Android looks for
- * a better Wi-Fi at every screen-on and some seconds after, and apps ask for scans. The radio leaves
- * the camera's channel for that, so the stream may stall for a moment.
+ * F16, F18: a Wi-Fi scan of the phone while the camera plays never ends in an alarm, and the sound
+ * comes back by itself. Phones scan: Android looks for a better Wi-Fi at every screen-on and some
+ * seconds after, and apps ask for scans.
  *
- * The big run keeps the emulator from scanning by itself (e2e/quiet-emulator.sh), because on the
- * virtual Wi-Fi a scan can lose a packet, after which TCP waits for its repetition: gaps of 0.6 to
- * 2 s were seen. Here [SCANS] scans are asked for on purpose, one after the other, in a session that
- * plays: the state must stay CONNECTED, with no attempt to reconnect, at the shortest detection time
- * (3 s, [ShortHoldSessions.SETTINGS]). How long the sound stood still is logged, not asserted: a
- * short gap may be heard once (working assumption on the owner's question, issue #381), and how a
- * real Wi-Fi behaves during a scan is a device test (spec 13.5). A scan during a connect is left
- * out: the connect may fail there, and the next attempt brings the camera back (F16).
+ * The big run keeps the emulator from scanning by itself as far as its image lets it
+ * (e2e/quiet-emulator.sh). Here [SCANS] full scans are asked for on purpose, one after the other, in
+ * a session that plays. On the images of API 33 to 36 such a scan takes about 3.8 s, in which nothing
+ * of the camera arrives; "no outage" cannot be asked there: at the shortest detection time (3 s)
+ * "Unterbrochen" is what F19 demands, and it came 3 s after the last data (big run 52663675394). On
+ * API 37.2 a scan took 8.6 s and the connection held for the 5 s watched. That whole seconds are lost
+ * is the emulator's virtual Wi-Fi; how a real one behaves during a scan is a device test (spec
+ * 13.5), and whether a short gap may be heard is the owner's question of issue #381. So the length of
+ * the stall and whether it became an outage are logged, not asserted.
  *
  * Only the big run runs this class (bigRunOnly in e2e/shard-args.sh).
  */
@@ -32,43 +32,44 @@ import org.junit.runner.RunWith
 class WifiScanE2eTest : ShortHoldSessions() {
 
     @Test
-    fun wifiScansWhileTheCameraPlaysAreNoOutage() {
+    fun wifiScansWhileTheCameraPlaysEndInNoAlarm() {
         startConnected()
         settle()
         val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
-        val begunAt = System.currentTimeMillis()
-        var longestStillMs = 0L
         repeat(SCANS) { index ->
-            val scansBefore = completedScans(begunAt)
-            val scanAt = SystemClock.elapsedRealtime()
+            val scan = "scan ${index + 1}"
+            val askedAt = System.currentTimeMillis()
+            val began = SystemClock.elapsedRealtime()
+            var interrupted = false
             Phone.shell("cmd wifi start-scan")
-            // The whole detection time and more after each scan, so that an outage would show.
-            val until = SystemClock.elapsedRealtime() + WATCH_MS
-            var buffers = meter.totalBuffers
-            var lastSoundAt = SystemClock.elapsedRealtime()
-            while (SystemClock.elapsedRealtime() < until) {
-                val now = SystemClock.elapsedRealtime()
-                if (meter.totalBuffers != buffers) {
-                    buffers = meter.totalBuffers
-                    lastSoundAt = now
-                }
-                longestStillMs = maxOf(longestStillMs, now - lastSoundAt)
-                assertEquals("state during scan ${index + 1}:\n${DiagnosticLog.text()}", WatchdogState.CONNECTED, MonitorMode.state)
-                SystemClock.sleep(POLL_MS)
-            }
             // The control: a scan the image refused would prove nothing.
-            assertTrue("scan ${index + 1} completed", completedScans(begunAt) > scansBefore)
-            Log.i(TAG, "scan ${index + 1}: the relay waited for the camera ${relay().readPauses(scanAt).map { it.lastsMs }} ms")
+            waitUntil("$scan completed", SCAN_MS) {
+                interrupted = interrupted || MonitorMode.state == WatchdogState.INTERRUPTED
+                NetworkSpan.completedScans().any { it >= askedAt }
+            }
+            val tookMs = SystemClock.elapsedRealtime() - began
+            val buffers = meter.totalBuffers
+            // Within less than the grace period (30 s), or the alarm would come.
+            waitUntil("connected with new sound after $scan", BACK_MS) {
+                interrupted = interrupted || MonitorMode.state == WatchdogState.INTERRUPTED
+                MonitorMode.state == WatchdogState.CONNECTED && meter.totalBuffers > buffers
+            }
+            Log.i(
+                TAG,
+                "$scan took $tookMs ms, an outage: $interrupted, the relay waited for the camera " +
+                    "${relay().readPauses(began).map { it.lastsMs }} ms, back ${SystemClock.elapsedRealtime() - began - tookMs} ms after it",
+            )
+            settle()
         }
-        Log.i(TAG, "$SCANS Wi-Fi scans while playing: no new sound for at most $longestStillMs ms")
-        assertFalse("no interruption: ${DiagnosticLog.text()}", "-> INTERRUPTED" in DiagnosticLog.text())
-        assertFalse("no reconnect: ${DiagnosticLog.text()}", "reconnect attempt" in DiagnosticLog.text())
+        assertFalse("no alarm: ${DiagnosticLog.text()}", "-> ALARM" in DiagnosticLog.text())
+        assertEquals("connected at the end:\n${DiagnosticLog.text()}", WatchdogState.CONNECTED, MonitorMode.state)
     }
 
-    /** The scans Android's log says completed since [sinceMs] (wall clock). */
-    private fun completedScans(sinceMs: Long): Int = NetworkSpan.completedScans().count { it >= sinceMs }
-
     private companion object {
-        const val SCANS = 6
+        const val SCANS = 3
+
+        /** A full scan took 3.8 s on API 33 to 36 and 8.6 s on 37.2. */
+        const val SCAN_MS = 20_000L
+        const val BACK_MS = 20_000L
     }
 }

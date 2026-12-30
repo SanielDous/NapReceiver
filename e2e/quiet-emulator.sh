@@ -38,14 +38,26 @@ echo "Location enabled: $(adb shell cmd location is-location-enabled 2>&1 | tr -
 adb shell settings put global wifi_scan_always_enabled 0 || echo "::warning::Could not switch off the scans for location"
 wifi_resources="$(adb shell pm list packages 2> /dev/null | tr -d '\r' | sed -n 's/^package:\(.*wifi\.resources\)$/\1/p' | head -1)"
 if [ -n "$wifi_resources" ]; then
-  # 0x12 is the type of a boolean (TypedValue.TYPE_INT_BOOLEAN), 0x0 is false.
-  adb shell su 0 cmd overlay fabricate --target "$wifi_resources" --target-name WifiCustomization --name QuietWifi \
-    "com.android.wifi.resources:bool/config_wifi_framework_enable_associated_network_selection" 0x12 0x0 2>&1 | tr -d '\r'
-  adb shell su 0 cmd overlay enable --user 0 com.android.shell:QuietWifi 2>&1 | tr -d '\r'
-  overlay="$(adb shell cmd overlay list "$wifi_resources" 2>&1 | tr -d '\r' | grep QuietWifi)"
+  # 0x12 is the type of a boolean (TypedValue.TYPE_INT_BOOLEAN), 0x0 is false. The images differ in
+  # the package name inside the resources and say nothing when a name does not match, so each is tried.
+  overlay=""
+  for name in "" "$wifi_resources:" "com.android.wifi.resources:"; do
+    for only in "--target-name WifiCustomization" ""; do
+      # shellcheck disable=SC2086 # $only is an option with its value, or nothing
+      made="$(adb shell su 0 cmd overlay fabricate --target "$wifi_resources" $only --name QuietWifi \
+        "${name}bool/config_wifi_framework_enable_associated_network_selection" 0x12 0x0 2>&1 | tr -d '\r')"
+      made="$made $(adb shell su 0 cmd overlay enable --user 0 com.android.shell:QuietWifi 2>&1 | tr -d '\r')"
+      overlay="$(adb shell cmd overlay list "$wifi_resources" 2>&1 | tr -d '\r' | grep QuietWifi)"
+      echo "Wi-Fi overlay with '${name}bool/...' ${only:-without a target name}: ${overlay:-none} $made"
+      case "$overlay" in "[x]"*) break 2 ;; esac
+    done
+  done
   case "$overlay" in
     "[x]"*) echo "No Wi-Fi scans while connected: $overlay ($wifi_resources)" ;;
-    *) echo "::warning::Could not switch off the Wi-Fi scans while connected: ${overlay:-no overlay} ($wifi_resources)" ;;
+    *)
+      echo "::warning::Could not switch off the Wi-Fi scans while connected: ${overlay:-no overlay} ($wifi_resources)"
+      adb shell cmd overlay dump com.android.shell:QuietWifi 2>&1 | tr -d '\r' | head -20
+      ;;
   esac
 else
   echo "::warning::Could not switch off the Wi-Fi scans while connected: no package of the Wi-Fi resources"
