@@ -176,6 +176,11 @@ class NoticeGroupE2eTest {
     @Test
     fun aNoticePostedAsTheLastOneIsSwipedKeepsASummary() {
         repeat(ROUNDS) { round ->
+            // Each round from a normal rate of posts, as [setUp] leaves the first. The summary posted
+            // while its removal is queued counts as an update, and in rounds back to back Android
+            // dropped it (big run 52759019251, API 35: 6 and 18 posts a second). That pace is the
+            // test's: the app has no reason for a notice every half second.
+            if (round > 0) SystemClock.sleep(RATE_FALLS_MS)
             NotificationGroups.post(context, A, notice("A"))
             waitUntil("A and the summary are listed, round $round", UI_MS) { listed(A) && AppGroups.summary(notifications) != null }
 
