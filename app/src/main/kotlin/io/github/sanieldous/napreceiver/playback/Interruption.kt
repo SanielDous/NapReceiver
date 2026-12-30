@@ -123,7 +123,7 @@ object Interruption {
      * it was swiped away, and never rings on; see [keepQuietly].
      */
     fun endedAcknowledged(context: Context, ended: Ended, afterError: Boolean, afterUpdate: Boolean, endedBeforeUpdate: Boolean) =
-        keepQuietly(context, endedNotification(context, ended, afterError, ringing = false, afterUpdate, endedBeforeUpdate))
+        notifyEnded(context, ended, afterError, ringing = false, afterUpdate, endedBeforeUpdate)
 
     private fun endedNotification(
         context: Context,
