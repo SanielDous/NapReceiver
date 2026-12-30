@@ -134,7 +134,6 @@ internal object NotificationGroups {
         worker.schedule({ tidy(app, emptySet()) }, SECOND_LOOK_MS, TimeUnit.MILLISECONDS)
         // That look sees the summary of before if Android is more than a second behind with the
         // removal; with monitoring off nothing would look again until the app is opened.
-        worker.schedule({ tidy(app, emptySet(), repairFor = id) }, LAST_LOOK_MS, TimeUnit.MILLISECONDS)
     }
 
     /**
