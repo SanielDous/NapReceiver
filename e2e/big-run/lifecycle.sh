@@ -503,6 +503,10 @@ wedge_until_resumed() { # wedge_until_resumed <pid>
 case_wedge-off() {
   # Stored first and opened anew: the app must stand on its home screen, not in the assistant.
   open_app && step storeOnly || return 1
+  # Home first: Android writes what the app stored (apply) by then. Killed 50 ms after the step, the
+  # app had lost it and opened in the assistant.
+  sh input keyevent KEYCODE_HOME > /dev/null
+  sleep 3
   sh am force-stop "$pkg"
   open_app || return 1
   local pid started
