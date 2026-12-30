@@ -40,11 +40,17 @@ echo "Location enabled: $(adb shell cmd location is-location-enabled 2>&1 | tr -
 adb shell settings put global wifi_scan_always_enabled 0 || echo "::warning::Could not switch off the scans for location"
 # "enabled enabled" are Android's own values of the two settings before it; "-a 2" is the switch.
 selection="$(adb shell cmd wifi set-network-selection-config enabled enabled -a 2 2>&1 | tr -d '\r' | head -3)"
-state="$(adb shell dumpsys wifi 2> /dev/null | tr -d '\r' | grep -o 'isAssociatedNetworkSelectionEnabled[=:] *[a-z]*' | head -1)"
-if [ -z "$selection" ]; then
-  echo "No Wi-Fi scans while connected (${state:-dumpsys does not say})"
+# The service applies it a moment after the command has returned.
+state=""
+for ((try = 0; try < 10; try++)); do
+  state="$(adb shell dumpsys wifi 2> /dev/null | tr -d '\r' | grep -o 'isAssociatedNetworkSelectionEnabled=[a-z]*' | head -1)"
+  [ "${state#*=}" = "false" ] && break
+  sleep 1
+done
+if [ "${state#*=}" = "false" ]; then
+  echo "No Wi-Fi scans while connected ($state)"
 else
-  echo "::warning::Could not switch off the Wi-Fi scans while connected: $selection (${state:-dumpsys does not say})"
+  echo "::warning::Could not switch off the Wi-Fi scans while connected: ${selection:-no message} (${state:-dumpsys does not say})"
 fi
 
 # Issue #261: a test that switches "Do not disturb" on and dies before its teardown would leave it
