@@ -39,4 +39,10 @@ internal object Faults {
 
     /** The acknowledgement posts the quiet notice over the ringing one, an update Android may drop. */
     val quietByUpdate: Boolean = fault == "counterproof:quiet-by-update"
+
+    /** Sound the player holds and does not play, or a playback thread that stands still, is not told to the watchdog. */
+    val noHeldSound: Boolean = fault == "counterproof:no-held-sound"
+
+    /** Media3's own judgement of a stuck player is left on. */
+    val media3StuckDetector: Boolean = fault == "counterproof:media3-stuck-detector"
 }

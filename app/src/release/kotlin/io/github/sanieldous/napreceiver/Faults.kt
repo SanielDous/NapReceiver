@@ -15,4 +15,6 @@ internal object Faults {
     const val lagReconnectRestarts: Boolean = false
     const val summaryPostedAgain: Boolean = false
     const val quietByUpdate: Boolean = false
+    const val noHeldSound: Boolean = false
+    const val media3StuckDetector: Boolean = false
 }

@@ -1125,7 +1125,7 @@ class MonitorService : MediaSessionService() {
             tickBuffers = buffers
             if (debuggable()) hangPlaybackThreadForTests()
             // Issue #312: whether the player holds sound it does not play, for every format.
-            feed(WatchdogEvent.PlayerHeld(playerHeldSinceMs()))
+            feed(WatchdogEvent.PlayerHeld(if (Faults.noHeldSound) null else playerHeldSinceMs()))
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updatePicture()
@@ -3260,9 +3260,13 @@ class MonitorService : MediaSessionService() {
             // played, and a playback thread that stands still (HeldSound), no sound for G.711 and
             // AAC, and no data. The fourth limit (playback suppressed for 10 min) stays: nothing
             // suppresses this player, and a quiet camera does not either.
-            .setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
-            .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
-            .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
+            .apply {
+                if (!Faults.media3StuckDetector) {
+                    setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
+                    setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
+                    setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
+                }
+            }
             .build()
         // Debug builds only: the probe of the player's own position (does nothing in release).
         PlayerProbe.attach(player, audioSink) { levelMeter.sessionSoundMs() }

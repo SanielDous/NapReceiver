@@ -345,6 +345,8 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `lag-reconnect-restarts` | a reconnect because the sound is far behind (N3) is told to the watchdog as a stop and a new start instead of a renewal: a camera that dies at it raises no alarm (F22a) |
 | `summary-posted-again` | the summary of the notices that a dead process left is not taken over but posted again after the restart (issue #370) |
 | `quiet-by-update` | the acknowledgement posts the quiet notice over the ringing one instead of cancelling that first; Android drops the update in a burst (issue #370) |
+| `no-held-sound` | sound the player holds without playing it, and a playback thread that stands still, are not told to the watchdog: with a format that may be silent the app stays "connected" (F19a, issue #312) |
+| `media3-stuck-detector` | Media3's own judgement of a stuck player stays on: a quiet camera becomes an outage (F19a, issue #312) |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so

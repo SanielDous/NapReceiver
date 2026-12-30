@@ -33,3 +33,5 @@ not-sticky           lifecycle            Lifecycle.kill | did not start the app
 lag-reconnect-restarts suite             SoundLagE2eTest.aLagReconnectIntoACameraThatDiesAlarmsOnTime SoundLagE2eTest.soundFarBehindGetsANewConnectionThatIsNoOutage | waiting until the alarm\. State OFF | connected again:
 summary-posted-again lifecycle            Lifecycle.takeover | the new process posted the summary again
 quiet-by-update      suite                ResumeAfterDeathTest.aQuickAcknowledgeEndsTheRingOfTheNoticeAlsoInABurstOfUpdates | the notice is quiet: flags
+no-held-sound        suite                StuckPlayerE2eTest.aPlayerThatWaitsWithItsSoundAlarms StuckPlayerE2eTest.aPlaybackThreadThatStandsStillIsAnOutage | waiting until the outage is seen\. State CONNECTED
+media3-stuck-detector suite               StuckPlayerE2eTest.aQuietCameraWithAHealthyPlayerDoesNotAlarm | no outage for a quiet camera
