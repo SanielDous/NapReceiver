@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Checks e2e/shard-args.sh: every test class of app/src/androidTest runs in exactly one of the six
+"""Checks e2e/shard-args.sh: every test class of app/src/androidTest runs in exactly one of the seven
 shards of the pull requests, apart from the classes only the big run runs.
 
-Shards 1 to 5 name their classes, shard 6 runs every class they do not name. So a class runs twice
+Shards 1 to 5 and 7 name their classes, shard 6 runs every class they do not name. So a class runs twice
 if two shards name it, and the test runner fails on a named class it cannot load. Both are checked
 here, together with shard 6: it leaves out exactly the named classes and those of the big run.
+The jobs of .github/workflows/ci.yml must be these shards: one missing there would run nowhere.
 Run: python3 -I e2e/test_shard_args.py
 """
 
@@ -18,7 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "e2e" / "shard-args.sh"
 TESTS = ROOT / "app" / "src" / "androidTest" / "kotlin"
 PACKAGE = "io.github.sanieldous.napreceiver"
-SHARDS = range(1, 7)
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+SHARDS = range(1, 8)
+CATCH_ALL = 6
+NAMED = [shard for shard in SHARDS if shard != CATCH_ALL]
 
 
 def shard_argument(shard):
@@ -50,11 +54,27 @@ def big_run_only():
     return [line.strip() for line in match.group(1).splitlines() if line.strip() and not line.strip().startswith("#")]
 
 
-def main():
+def workflow_errors():
+    """What does not fit the shards in ci.yml: its matrix, and the count in the names of the jobs."""
+    text = WORKFLOW.read_text(encoding="utf-8")
     errors = []
+    matrix = re.findall(r"^\s+shard: \[([\d, ]+)\]$", text, re.M)
+    if [[int(shard) for shard in row.split(",")] for row in matrix] != [list(SHARDS)]:
+        errors.append(f"the matrix of ci.yml is not the shards {list(SHARDS)}: {matrix}")
+    counts = set(re.findall(r"matrix\.shard \}\} of (\d+)", text))
+    if counts != {str(len(SHARDS))}:
+        errors.append(f"the names in ci.yml do not say {len(SHARDS)} shards: {sorted(counts)}")
+    beyond = subprocess.run([shutil.which("bash") or "bash", str(SCRIPT), str(len(SHARDS) + 1)], capture_output=True)
+    if beyond.returncode == 0:
+        errors.append(f"shard-args.sh has more than {len(SHARDS)} shards")
+    return errors
+
+
+def main():
+    errors = workflow_errors()
     existing = test_classes()
     named = {}  # class -> shards that name it
-    for shard in SHARDS[:-1]:
+    for shard in NAMED:
         kind, listed = names(shard_argument(shard))
         if kind != "class":
             errors.append(f"shard {shard} does not name its classes")
@@ -68,14 +88,14 @@ def main():
     errors += [f"{name} of bigRunOnly is no test class in app/src/androidTest" for name in only if name not in existing]
     errors += [f"{name} is in bigRunOnly and named in shard {named[name][0]}" for name in only if name in named]
 
-    kind, left_out = names(shard_argument(6))
+    kind, left_out = names(shard_argument(CATCH_ALL))
     if kind != "notClass":
         errors.append("shard 6 does not run all other classes")
     if sorted(left_out) != sorted(set(named) | set(only)) or len(left_out) != len(set(left_out)):
-        errors.append("shard 6 does not leave out exactly the classes of shards 1 to 5 and bigRunOnly")
+        errors.append("shard 6 does not leave out exactly the classes of the other shards and bigRunOnly")
 
     catch_all = sorted(existing - set(named) - set(only))
-    for shard in SHARDS[:-1]:
+    for shard in NAMED:
         print(f"shard {shard}: {sorted(name for name, shards in named.items() if shard in shards)}")
     print(f"shard 6: {catch_all}")
     print(f"big run only: {only}")
