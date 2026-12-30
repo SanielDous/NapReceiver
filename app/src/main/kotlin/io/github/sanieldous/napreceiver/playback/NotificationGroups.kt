@@ -214,7 +214,7 @@ internal object NotificationGroups {
             val freshIds = fresh.filterValues { now - it < FRESH_MS }.keys.toSet()
             val listedIds = listedNotices.keys - gone
             val standing = listedIds + freshIds
-            if (repairFor != null && (standing.isEmpty() || repairFor !in channelOf)) return@synchronized
+            if (repairFor != null && (standing.isEmpty() || !channelOf.containsKey(repairFor))) return@synchronized
             again = (freshIds - listedIds).isNotEmpty()
             if (standing.isEmpty()) {
                 // Also a summary not listed yet: a cancel of nothing does no harm.
