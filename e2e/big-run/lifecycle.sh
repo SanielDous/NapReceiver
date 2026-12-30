@@ -37,6 +37,7 @@
 #   wedge                playback stuck in the process (test hook) while monitoring: the alarm, then,
 #                        once acknowledged, the app ends its own process for real; Android restarts the
 #                        service, the alarm sounds again, the camera comes back (F41, issue #316)
+#   wedge-open           the same with the app open in front from the beginning
 #   wedge-off            the same at a start: it fails without an alarm; the process stays while the app
 #                        is in front, ends once it is left, nothing restarts, the next start connects
 #   app-standby          standby bucket "restricted", screen off, unplugged: recorded only (spec T4e)
@@ -66,7 +67,7 @@ activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
 app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
-read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm wedge wedge-off force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm wedge wedge-open wedge-off force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -420,18 +421,80 @@ was_posted() { # was_posted <id>
   [[ -n "$posted" ]]
 }
 
-case_wedge() {
+# The process <pid> ended by a SIGKILL, as Android recorded it (reason 2, SIGNALED, status 9): not by
+# a crash, a forced stop or for lack of memory. Android writes the reason a moment after the death.
+ended_by_sigkill() { # ended_by_sigkill <pid>
+  local record="" try
+  for ((try = 0; try < 15; try++)); do
+    sh dumpsys activity exit-info "$pkg" > "$dir/exit-info.txt" 2>&1
+    if ! grep -q 'ApplicationExitInfo #' "$dir/exit-info.txt" && ((try == 14)); then
+      note "exit-info names no ended process on this image; the reason is not judged"
+      return 0
+    fi
+    record=$(awk -v pid="pid=$1" '
+      /ApplicationExitInfo #/ { if (found) exit; record = "" }
+      { record = record " " $0; for (i = 1; i <= NF; i++) if ($i == pid) found = 1 }
+      END { if (found) print record }' "$dir/exit-info.txt")
+    if grep -q 'reason=2 ' <<< "$record" && grep -Eq 'status=9( |$)' <<< "$record"; then
+      note "exit: $(grep -o 'reason=.*status=[0-9]*' <<< "$record")"
+      return 0
+    fi
+    sleep 1
+  done
+  fail "issue #316: the process $1 did not end by its own SIGKILL (reason 2, status 9) but: ${record:-no record of it}"
+}
+
+case_wedge() { wedge_case background; }
+case_wedge-open() { wedge_case open; }
+
+# Issue #370: the summary of the app's notices (20) must not stand without one of them. The app takes
+# it away at once or, after a post, 2 s later (NotificationGroups.FRESH_MS). Looked at from before the
+# process ends until the notices have settled, over the change of the process.
+watch_summary() { # writes a line per look: ms, "alone", "with" or "none"; ends when $dir/watching goes
+  while [[ -f "$dir/watching" ]]; do
+    echo "$(date +%s%3N) $(notifications | awk '
+      /NotificationRecord\(/ && /groupKey=napreceiver\.notices/ { if (/ id=20 /) summary = 1; else notice = 1 }
+      END { print summary ? (notice ? "with" : "alone") : "none" }')"
+  done > "$dir/summary-looks.txt"
+}
+
+summary_never_alone() {
+  local looks with longest
+  looks=$(wc -l < "$dir/summary-looks.txt")
+  with=$(grep -c ' with$' "$dir/summary-looks.txt")
+  longest=$(awk '$2 == "alone" { if (!since) since = $1; if ($1 - since > most) most = $1 - since; next } { since = 0 } END { print most + 0 }' "$dir/summary-looks.txt")
+  note "summary (20): $looks looks, $with with a notice, $(grep -c ' alone$' "$dir/summary-looks.txt") alone, the longest stretch alone $longest ms"
+  ((with > 0)) || fail "the summary (20) was never seen with a notice; the looks prove nothing"
+  ((longest <= 2000)) || fail "issue #370: the summary (20) stood without a notice for $longest ms (summary-looks.txt)"
+}
+
+wedge_case() { # wedge_case background|open
   open_app && step prepare || return 1
-  to_background
+  [[ "$1" == open ]] || to_background
   local pid
   pid=$(app_pid)
   evidence "before"
+  touch "$dir/watching"
+  watch_summary &
+  local watcher=$!
+  wedge_until_resumed "$pid"
+  local result=$?
+  # The app's looks after a post are over by then.
+  ((result == 0)) && sleep 5
+  rm -f "$dir/watching"
+  wait "$watcher"
+  ((result == 0)) || return 1
+  summary_never_alone
+  [[ "$1" == open ]] || notice_under_summary "after"
+}
+
+wedge_until_resumed() { # wedge_until_resumed <pid>
+  local pid=$1
   # Returns with the acknowledgement still to come (3 s later): a step that is under way when the
   # process dies would count as crashed.
   step wedge || return 1
   wait_new_process "$pid" 90 "after the wedge" || return 1
-  sh dumpsys activity exit-info "$pkg" > "$dir/exit-info.txt" 2>&1
-  note "exit: $(grep -m 1 'reason=' "$dir/exit-info.txt")"
+  ended_by_sigkill "$pid"
   was_posted 10 || fail "F41: \"monitoring is restarting\" (10) was never posted"
   step expectResumedAfterWedge || return 1
   if has_notification 10; then fail "F41: \"monitoring is restarting\" (10) still stands after the restart"; fi
