@@ -50,16 +50,17 @@ import java.util.concurrent.TimeUnit
  *   is off, nothing of the app stands that Android could bundle.
  * - [cancel] cancels without [lock]: it is on the alarm's path and must never wait. The summary
  *   goes later, in [tidy], which decides under [lock] from what Android lists and from what was
- *   posted in the last [FRESH_MS] (Android lists a post up to 200 ms late), and cancels the summary
+ *   posted in the last [FRESH_MS] (Android lists a post some milliseconds late), and cancels the summary
  *   when nothing stands. Android cancels every member with a summary, so a decision and its cancel
  *   must not let a post fall between them: [lock] keeps them apart, and a post after the cancel
  *   brings its own summary. When a decision rested on a post not yet listed, [tidy] looks again
- *   after [FRESH_MS].
+ *   after [FRESH_MS]. A notice that is listed without the summary has lost it, however short ago
+ *   the app posted the summary; [tidy] posts it again.
+ * - A summary left by a process that died stands and is taken over ([summaryStands], [tidy]).
  *
  * The alarm never takes [lock]. [post] holds it across two posts and one look at Android's list;
- * [tidy] reads Android's list and
- * the channels before it takes [lock] and holds it across one post or cancel only. So a [post] on
- * the main thread waits at most for one such call of [tidy].
+ * [tidy] reads Android's list and the channels before it takes [lock] and holds it across one post
+ * or cancel only. So a [post] on the main thread waits at most for one such call of [tidy].
  *
  * The summary never alerts ([Notification.GROUP_ALERT_CHILDREN]); each notice alerts as before
  * ([Notification.GROUP_ALERT_ALL]: being in a group silences nothing, nor a heads-up or a full
@@ -205,7 +206,12 @@ internal object NotificationGroups {
             }
             val postedJustNow = now - summaryPostedAt < FRESH_MS
             val onOpenChannel = summaryChannel?.let { it in open } == true
-            if ((summaryListed || postedJustNow) && onOpenChannel) return@synchronized
+            // The app's own post counts only while no notice is listed either: the summary is in
+            // Android's queue before its notice, so a listed notice without it has lost it (a
+            // removal still queued when [post] looked), and it is posted again. Should this list
+            // have been read just before the summary got in, that costs one silent post.
+            val summaryComing = postedJustNow && listedIds.isEmpty()
+            if ((summaryListed || summaryComing) && onOpenChannel) return@synchronized
             val channel = standing.firstNotNullOfOrNull { id -> (listedNotices[id] ?: channelOf[id])?.takeIf { it in open } }
                 // Every channel of the standing notices is off: nothing stands that Android could bundle.
                 ?: return@synchronized

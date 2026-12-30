@@ -3691,11 +3691,11 @@ class MonitorService : MediaSessionService() {
         // ring such an update: the last resort of F41 could stay silent. The notice may stand
         // already under this number ("runs again" of an earlier resume, or quiet from the run
         // before), so the single post can be an update as well; it gets through because it is the
-        // app's first post after the restart: after more than about 0.67 s without a post the rate
-        // is below the limit, whatever it was before. The summary of the notices (NotificationGroups)
+        // app's first post after the restart: after more than about 0.67 s without a post (1 s on
+        // Android 13 and 14) the rate is below the limit, whatever it was before. The summary of the notices (NotificationGroups)
         // is posted before it only when Android does not list it. A notice that stands has its
-        // summary, so an update has none in front of it; without a standing notice the ring is a
-        // new notification, which Android never drops.
+        // summary (NotificationGroups looks again 1 s after every post), so an update has none in
+        // front of it; without a standing notice the ring is a new notification, never dropped.
         // After a crash under this alarm the notice rings from the start, posted before the
         // attempt, in case going in front ends the process once more; it needs no second post.
         if (ringFirst) {

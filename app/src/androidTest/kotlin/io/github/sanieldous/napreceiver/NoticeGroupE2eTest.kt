@@ -134,6 +134,60 @@ class NoticeGroupE2eTest {
         assertNeverWithoutSummary()
     }
 
+    /**
+     * A notice listed without the summary gets it back at the next look, also when the app posted
+     * the summary less than 2 s ago. The state is made here directly, as the race of
+     * [aNoticePostedAsTheLastOneIsSwipedKeepsASummary] leaves it: a notice posted without the
+     * summary, as [NotificationGroups.post] does when Android still lists one that is on its way out.
+     * No watcher's claim here: the notice stands without its summary on purpose, for a moment.
+     */
+    @Test
+    fun aNoticeWithoutItsSummaryGetsItBackAtTheNextLook() {
+        val postedAt = SystemClock.elapsedRealtime()
+        NotificationGroups.post(context, A, notice("A"))
+        waitUntil("A and the summary are listed", UI_MS) { listed(A) && AppGroups.summary(notifications) != null }
+        // As a swipe of the last notice does: both go, without the app's bookkeeping.
+        notifications.cancel(A)
+        notifications.cancel(NotificationGroups.SUMMARY_ID)
+        waitUntil("both are gone", UI_MS) { !listed(A) && AppGroups.summary(notifications) == null }
+        notifications.notify(B, notice("B"))
+        waitUntil("B is listed", UI_MS) { listed(B) }
+
+        NotificationGroups.tidyLater(context)
+        val lookedAt = SystemClock.elapsedRealtime()
+        android.util.Log.i(TAG, "looked ${lookedAt - postedAt} ms after the summary's post")
+        waitUntil("the look brings the summary back", LOOK_MS) { AppGroups.summary(notifications) != null }
+        assertTrue("B stands:\n${AppGroups.shown(notifications)}", listed(B))
+    }
+
+    /**
+     * The user swipes the last notice, SystemUI takes the summary with it, and the app posts a new
+     * notice while Android has that removal still in its queue: the new notice stands, and its
+     * summary with it, at the latest after the app's second look at 1 s. Several rounds, because
+     * only some meet the moment.
+     */
+    @Test
+    fun aNoticePostedAsTheLastOneIsSwipedKeepsASummary() {
+        repeat(ROUNDS) { round ->
+            NotificationGroups.post(context, A, notice("A"))
+            waitUntil("A and the summary are listed, round $round", UI_MS) { listed(A) && AppGroups.summary(notifications) != null }
+
+            notifications.cancel(A)
+            notifications.cancel(NotificationGroups.SUMMARY_ID)
+            NotificationGroups.post(context, B, notice("B"))
+
+            // Until the removal and the post are through, the list may still show what was before.
+            waitUntil("only B is left of the two, round $round", UI_MS) { !listed(A) && listed(B) }
+            SystemClock.sleep(QUEUE_MS)
+            waitUntil("the summary stands with B, round $round", SECOND_LOOK_WAIT_MS) { AppGroups.summary(notifications) != null }
+            assertTrue("B stands, round $round:\n${AppGroups.shown(notifications)}", listed(B))
+
+            // A as well: the app does not know yet that it went, and would keep the summary for it.
+            NotificationGroups.cancel(context, A, B)
+            waitUntil("nothing is left, round $round", AppGroups.SUMMARY_ALONE_MS) { notifications.activeNotifications.isEmpty() }
+        }
+    }
+
     private fun assertNeverWithoutSummary() {
         assertTrue("no notice was ever listed without the summary; seen:\n${seenWithoutSummary.get()}", seenWithoutSummary.get() == null)
     }
@@ -166,6 +220,14 @@ class NoticeGroupE2eTest {
         const val SETTLE_MS = 5_000L
         const val MARGIN_MS = 1_000L
         const val WATCH_MS = 20L
+
+        /** A look on request takes milliseconds; well below the 2 s after which it no longer trusts its own post. */
+        const val LOOK_MS = 1_000L
+        const val ROUNDS = 8
+        const val QUEUE_MS = 100L
+
+        /** The app's second look comes 1 s after a post; with room for a slow emulator. */
+        const val SECOND_LOOK_WAIT_MS = 2_000L
         const val POLL_MS = 50L
     }
 }
