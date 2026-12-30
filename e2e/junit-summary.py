@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Summarises the JUnit results of the end-to-end tests (spec 13.4, T5).
 
-Usage: junit-summary.py [--repeats] [--out FILE] [--expected-skips FILE] <title> <results directory>
+Usage: junit-summary.py [--repeats] [--out FILE] [--expected-skips FILE] [--budget SECONDS] <title> <results directory>
 
 Reads every TEST-*.xml below the directory and prints the counts, each skipped test by name and
 each failed test (class, method, first lines of the message) to the log and, in GitHub Actions, to the job summary, with
@@ -19,6 +19,10 @@ belongs to the run named by the nearest directory rep-<k> above it, so the shard
 lie side by side (any/rep-1, other/rep-1). A test that failed in every run it ran in is listed as
 failed, one that failed in some runs only as flaky. Exits with 1 when a run has no results.
 --out appends the same text to FILE as well.
+
+With --budget (a single run only), the summary names the seconds the tests of the shard took, and
+exits with 1 when they took more than SECONDS: a shard that grows towards the time limit of its
+job must be rebalanced (e2e/shard-args.sh) before the limit cancels it in the middle of a test.
 """
 
 import argparse
@@ -73,6 +77,33 @@ def read_cases(files, unreadable):
                 yield classname, method, "passed", []
 
 
+def test_seconds(files):
+    """The seconds of all test cases in the files, by their time attribute; unreadable files count
+    nothing (read_cases names them)."""
+    total = 0.0
+    for path in files:
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError:
+            continue
+        for case in root.iter("testcase"):
+            try:
+                total += float(case.get("time") or 0)
+            except ValueError:
+                pass
+    return total
+
+
+def budget_report(seconds, budget):
+    """The line on the time of the shard and, over the budget, the error."""
+    line = f"The tests took {seconds:.0f} s (budget {budget} s)."
+    if seconds <= budget:
+        return [line, ""], []
+    lines = [f"The tests of this shard took {seconds:.0f} s, more than the budget of {budget} s.",
+             "Rebalance e2e/shard-args.sh with the times of this run, before the shard reaches the time limit of its job."]
+    return [line, ""] + message_block(lines), [("Shard over its time budget", lines)]
+
+
 def read_expected_skips(path):
     """The names of the expected skips in the file at path: Class.method or Class.*."""
     names = set()
@@ -104,7 +135,7 @@ def message_block(lines):
     return ["```text"] + [line.replace("```", "'''") for line in lines] + ["```", ""]
 
 
-def single_report(title, directory, expected):
+def single_report(title, directory, expected, budget=None):
     files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
     unreadable = []
     cases = list(read_cases(files, unreadable))
@@ -131,7 +162,13 @@ def single_report(title, directory, expected):
     skip_report, skip_errors = unexpected_skips_report(unexpected)
     report += skip_report
     errors += skip_errors
-    return report, errors, 1 if total == 0 or unexpected else 0
+    over = False
+    if budget is not None and files:
+        budget_lines, budget_errors = budget_report(test_seconds(files), budget)
+        report += budget_lines
+        errors += budget_errors
+        over = bool(budget_errors)
+    return report, errors, 1 if total == 0 or unexpected or over else 0
 
 
 def run_of(path, root):
@@ -228,12 +265,18 @@ def main(arguments=None):
     parser.add_argument("--out", help="also append the summary to this file")
     parser.add_argument("--expected-skips", type=Path, default=EXPECTED_SKIPS,
                         help="the tests that may be skipped (default: expected-skips.txt next to this script)")
+    parser.add_argument("--budget", type=int, help="fail when the tests took more seconds than this (single run only)")
     parser.add_argument("title")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args(arguments)
 
-    build = repeats_report if args.repeats else single_report
-    report, errors, status = build(args.title, args.directory, read_expected_skips(args.expected_skips))
+    if args.repeats and args.budget is not None:
+        parser.error("--budget is for a single run")
+    expected = read_expected_skips(args.expected_skips)
+    if args.repeats:
+        report, errors, status = repeats_report(args.title, args.directory, expected)
+    else:
+        report, errors, status = single_report(args.title, args.directory, expected, args.budget)
 
     text = "\n".join(report)
     print(text)
