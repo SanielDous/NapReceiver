@@ -17,6 +17,8 @@ import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
+import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
@@ -81,6 +83,8 @@ class AlarmAfterRestartE2eTest {
     @After
     fun tearDown() {
         MonitorService.oldAlarmListedForTests = false
+        MonitorService.oldAlarmWaitForTestsMs = null
+        MonitorService.alarmStandsForTestsMs = null
         burst?.stop()
         try {
             Phone.screenOnAndUnlocked()
@@ -139,12 +143,16 @@ class AlarmAfterRestartE2eTest {
         for (stop in listOf(false, true)) {
             leaveUnacknowledgedAlarm()
             MonitorService.oldAlarmListedForTests = true
+            // Longer than a slow emulator needs from the alarm to the tap.
+            MonitorService.oldAlarmWaitForTestsMs = LONG_WAIT_MS
             restart()
             waitUntil("the alarm sounds, stop=$stop", UI_MS) { MonitorMode.alarmSounding }
             waitUntil("the old notification is gone, stop=$stop", UI_MS) { alarmPostedAt() == null }
 
             context.startService(if (stop) MonitorService.stopIntent(context) else MonitorService.acknowledgeIntent(context))
             waitUntil("the alarm ends, stop=$stop", UI_MS) { !MonitorMode.alarmSounding }
+            waitUntil("no notification of the alarm stands, stop=$stop", UI_MS) { alarmPostedAt() == null }
+            // Android lists the old one no longer: a wait that went on would post now.
             MonitorService.oldAlarmListedForTests = false
             val until = SystemClock.elapsedRealtime() + WAIT_ENDS_MS
             while (SystemClock.elapsedRealtime() < until) {
@@ -155,45 +163,109 @@ class AlarmAfterRestartE2eTest {
         }
     }
 
-    /** Should Android list the old notification without end, the alarm gets its own after 2 s; its sound came before. */
+    /** Should Android list the old notification without end, the alarm gets its own after the wait (2 s, longer here); its sound came before. */
     @Test
     fun theWaitForTheOldNotificationHasAnEnd() {
         leaveUnacknowledgedAlarm()
         MonitorService.oldAlarmListedForTests = true
+        MonitorService.oldAlarmWaitForTestsMs = AUDIBLE_WAIT_MS
         restart()
-        waitUntil("the alarm is audible", UI_MS) { MonitorMode.alarmSounding && Phone.alarmAudibleProblem().isEmpty() }
-        waitUntil("the notification of the alarm comes", WAIT_ENDS_MS) { alarmPostedAt() != null }
+        waitUntil("the old notification is gone and the alarm sounds", UI_MS) { MonitorMode.alarmSounding && alarmPostedAt() == null }
+        waitUntil("the alarm is audible", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
+        assertNull("the sound came before the notification", alarmPostedAt())
+        waitUntil("the notification of the alarm comes", AUDIBLE_WAIT_MS + UI_MS) { alarmPostedAt() != null }
         assertAlarmStands()
     }
 
     /** What is left when Android dropped the post: the alarm sounds, its notification is gone. It comes back, once. */
     @Test
     fun aLostNotificationOfTheAlarmComesBack() {
-        leaveUnacknowledgedAlarm()
+        val oldPostedAt = leaveUnacknowledgedAlarm()
+        // Time for a slow emulator to take the notification away before the look.
+        MonitorService.alarmStandsForTestsMs = LOOK_MS
         restart()
-        waitUntil("the alarm sounds and has its notification", UI_MS) { MonitorMode.alarmSounding && alarmPostedAt() != null }
-        // From the post on the look is 1 s away; the wait above notices the post within 20 ms.
+        waitUntil("the alarm sounds and has its own notification", UI_MS) {
+            MonitorMode.alarmSounding && alarmPostedAt().let { it != null && it != oldPostedAt }
+        }
         val firstPostedAt = alarmPostedAt()
+        assertTrue("not posted again yet", "posted again" !in DiagnosticLog.text())
         notifications.cancel(ALARM_ID)
-        waitUntil("the notification of the alarm is back", WAIT_ENDS_MS) { alarmPostedAt().let { it != null && it != firstPostedAt } }
+        waitUntil("the notification of the alarm is back", LOOK_MS + UI_MS) { alarmPostedAt().let { it != null && it != firstPostedAt } }
         assertAlarmStands()
+        assertTrue("by the look of the service", "posted again" in DiagnosticLog.text())
         assertEquals("it alerts again", 0, checkNotNull(alarm()).flags and Notification.FLAG_ONLY_ALERT_ONCE)
     }
 
     /** An alarm without a restart is posted at once, whatever Android lists, and not again. */
     @Test
     fun anOrdinaryAlarmIsPostedAtOnceAndNotAgain() {
+        val relay = startConnected()
+        MonitorService.oldAlarmListedForTests = true
+        MonitorService.alarmStandsForTestsMs = LOOK_MS
+        relay.cut()
+        waitUntil("the alarm sounds", ALARM_MS) { MonitorMode.alarmSounding }
+        waitUntil("its notification stands at once", AT_ONCE_MS) { alarmPostedAt() != null }
+        // From here on the look of the service sees what Android lists.
+        MonitorService.oldAlarmListedForTests = false
+        SystemClock.sleep(LOOK_MS + STANDS_WATCH_MS)
+        assertAlarmStands()
+        assertTrue("not posted again", "posted again" !in DiagnosticLog.text())
+    }
+
+    /**
+     * The text of the alarm changes while its notification waits (here: the stream is back and the
+     * alarm goes on, E1 off). The change does not go out before the wait ends, and is not lost.
+     */
+    @Test
+    fun aChangeOfTheTextDuringTheWaitIsPostedAtItsEnd() {
+        SettingsStore(context).save(SHORT.copy(silenceAlarmOnReconnect = false))
+        leaveUnacknowledgedAlarm()
+        // An ordinary outage whose alarm is due, in place of the interruption.
+        marker.interruptionAlarm = false
+        val now = SystemClock.elapsedRealtime()
+        marker.outage(EarlierOutage(now - 42_000, now - 37_000, OutageCause.NO_DATA))
+        MonitorService.oldAlarmListedForTests = true
+        MonitorService.oldAlarmWaitForTestsMs = LONG_WAIT_MS
+        restart()
+        waitUntil("the stream is back while the alarm goes on", CONNECT_MS) {
+            MonitorMode.state == WatchdogState.CONNECTED && MonitorMode.alarmSounding && MonitorMode.notice.isNotEmpty()
+        }
+        SystemClock.sleep(STANDS_WATCH_MS)
+        assertNull("the change waits as well", alarmPostedAt())
+
+        MonitorService.oldAlarmListedForTests = false
+        waitUntil("the notification of the alarm comes", UI_MS) { alarmPostedAt() != null }
+        assertAlarmStands()
+        val shown = checkNotNull(alarm())
+        assertEquals(context.getString(R.string.notice_back_title), shown.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("it alerts", 0, shown.flags and Notification.FLAG_ONLY_ALERT_ONCE)
+    }
+
+    /**
+     * A phone that does not start the service again after the death under an alarm: the user starts
+     * monitoring, and the old alarm notification goes. The next alarm is a new notification, which
+     * opens the alarm screen; an update of the old one would not.
+     */
+    @Test
+    fun theFirstAlarmAfterAStartByTheUserOpensItsScreen() {
+        allowFullScreen()
+        val oldPostedAt = leaveUnacknowledgedAlarm()
+        val relay = startConnected()
+        val goneAtTheStart = alarmPostedAt() != oldPostedAt
+        Phone.screenOff()
+        relay.cut()
+        waitUntil("the alarm sounds", ALARM_MS) { MonitorMode.alarmSounding }
+        waitUntil("the alarm screen opens", UI_MS) { Phone.resumed<AlarmActivity>() != null }
+        assertAlarmStands()
+        assertTrue("the old notification went with the start", goneAtTheStart)
+    }
+
+    private fun startConnected(): TcpRelay {
         val camera = Uri.parse(cameraUrl)
         val relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT).also { this.relay = it }
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        MonitorService.oldAlarmListedForTests = true
-        relay.cut()
-        waitUntil("the alarm sounds", ALARM_MS) { MonitorMode.alarmSounding }
-        waitUntil("its notification stands at once", AT_ONCE_MS) { alarmPostedAt() != null }
-        SystemClock.sleep(STANDS_WATCH_MS)
-        assertAlarmStands()
-        assertTrue("not posted again", "posted again" !in DiagnosticLog.text())
+        return relay
     }
 
     /** The alarm notification of a process that died under an alarm nobody acknowledged; its post time. */
@@ -282,6 +354,15 @@ class AlarmAfterRestartE2eTest {
 
         /** The app waits 2 s for the old notification and looks once more 1 s after its post; with room. */
         const val WAIT_ENDS_MS = 4_000L
+
+        /** For [MonitorService.oldAlarmWaitForTestsMs]: past everything the test does meanwhile. */
+        const val LONG_WAIT_MS = 60_000L
+
+        /** The same, where the test sees its end: past the first sound on a slow emulator. */
+        const val AUDIBLE_WAIT_MS = 8_000L
+
+        /** For [MonitorService.alarmStandsForTestsMs]. */
+        const val LOOK_MS = 5_000L
 
         /** Well below the 2 s of the wait: this alarm must not wait. */
         const val AT_ONCE_MS = 1_000L
