@@ -21,7 +21,13 @@ package io.github.sanieldous.napreceiver.core.watchdog
  */
 public class HeldSound(private val gapMs: Long = WatchdogConfig().maxHealthyGap.inWholeMilliseconds) {
 
-    private var arrivingSinceMs: Long? = null
+    /** Since when the camera's sound packets keep arriving, at the last tick; null while they do not. */
+    public var arrivingSinceMs: Long? = null
+        private set
+
+    /** Since when the playback thread owed an answer at the last tick; null while it did not. For the log. */
+    public var threadLateSinceMs: Long? = null
+        private set
 
     /**
      * Once a tick: [lastSoundPacketAtMs] is when the newest sound packet of the current session
@@ -32,6 +38,7 @@ public class HeldSound(private val gapMs: Long = WatchdogConfig().maxHealthyGap.
     public fun tick(nowMs: Long, lastSoundPacketAtMs: Long?, threadLateSinceMs: Long?): Long? {
         val arriving = lastSoundPacketAtMs != null && nowMs - lastSoundPacketAtMs < gapMs
         arrivingSinceMs = if (arriving) arrivingSinceMs ?: nowMs else null
+        this.threadLateSinceMs = threadLateSinceMs
         return listOfNotNull(arrivingSinceMs, threadLateSinceMs).minOrNull()
     }
 }

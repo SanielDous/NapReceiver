@@ -113,6 +113,7 @@ class StuckPlayerE2eTest {
             SystemClock.elapsedRealtime() - heldAt >= DETECTION_MS - SLACK_MS,
         )
         assertEquals(context.getString(R.string.cause_no_audio), MonitorMode.causeText)
+        assertTrue("the log says by which sign: ${DiagnosticLog.text()}", "sound packets of the camera arriving for " in DiagnosticLog.text())
         // The positive controls: the player waited (buffering), and the camera's sound kept coming.
         // Decoded sound is no control here: each new attempt decodes into the output until it is
         // full, and the waiting player plays none of it.
@@ -155,6 +156,7 @@ class StuckPlayerE2eTest {
             SystemClock.elapsedRealtime() - hungAt >= DETECTION_MS - SLACK_MS,
         )
         assertEquals(context.getString(R.string.cause_no_audio), MonitorMode.causeText)
+        assertTrue("the log says by which sign: ${DiagnosticLog.text()}", "the playback thread has not answered for " in DiagnosticLog.text())
         val packets = checkNotNull(relay).audioPackets.get()
         val buffers = meter.totalBuffers
         SystemClock.sleep(CHECK_MS)
@@ -172,7 +174,8 @@ class StuckPlayerE2eTest {
     /**
      * (3) The other side (F19a): the camera sends its picture and no sound, a camera that suppresses
      * pauses in a quiet room, and the player is healthy. Longer than detection time and grace
-     * period together: connected all the time, no alarm. Its audio renderer stays ready all the
+     * period together, and than the 30 s after which Media3's own detector of a stuck player gives an
+     * error on an emulator (10 s on a phone; the app switches it off): connected all the time, no alarm. Its audio renderer stays ready all the
      * while, as on a phone whose output does not run dry in Media3's eyes: the sink says it has
      * sound to play (a test hook), so that the test does not rest on the emulator, whose output is
      * taken away every ~570 ms of silence and lets the player flap (run 51815009218).
@@ -189,7 +192,7 @@ class StuckPlayerE2eTest {
         checkNotNull(relay).audio = false
         var readySinceMs: Long? = null
         var longestReadyMs = 0L
-        while (SystemClock.elapsedRealtime() < cutAt + DETECTION_MS + GRACE_MS + TICKS_MS) {
+        while (SystemClock.elapsedRealtime() < cutAt + QUIET_MS) {
             val log = DiagnosticLog.text()
             assertEquals("F19a: no outage for a quiet camera: $log", WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse("no alarm: $log", MonitorMode.alarm)
@@ -204,8 +207,8 @@ class StuckPlayerE2eTest {
         }
         MonitorService.soundSinkPendingForTests = false
         // The positive control of the hook: the player stood ready, its audio renderer with it,
-        // longer than the detection time, while no sound reached it.
-        assertTrue("the player stood ready through the silence: longest $longestReadyMs ms", longestReadyMs > DETECTION_MS + GRACE_MS)
+        // longer than Media3's detector waits, while no sound reached it.
+        assertTrue("the player stood ready through the silence: longest $longestReadyMs ms", longestReadyMs > MEDIA3_STUCK_MS)
         // The positive controls: no sound reached the phone or its speaker, the picture went on.
         val buffers = meter.totalBuffers
         SystemClock.sleep(CHECK_MS)
@@ -309,6 +312,12 @@ class StuckPlayerE2eTest {
 
         /** Player.STATE_READY. */
         const val PLAYER_READY = 3
+
+        /** ExoPlayer.DEFAULT_STUCK_PLAYING_DETECTION_TIMEOUT_MS on an emulator (Media3 1.11.1). */
+        const val MEDIA3_STUCK_MS = 30_000L
+
+        /** The silence of a quiet camera: longer than that limit, with room for the first seconds and the last polls. */
+        const val QUIET_MS = 36_000L
 
         /** One sound packet in this many ms, as Opus with DTX sends in silence. */
         const val SPARSE_MS = 400L
