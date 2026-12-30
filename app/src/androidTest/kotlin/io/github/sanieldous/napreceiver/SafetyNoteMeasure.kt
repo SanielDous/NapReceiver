@@ -96,7 +96,7 @@ class SafetyNoteMeasure {
                 val scroll = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
                     .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
                 val layouts = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithTag("safety_note_network", useUnmergedTree = true).fetchSemanticsNode()
+                compose.onNodeWithTag("safety_note_network").fetchSemanticsNode()
                     .config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
                 val text = layouts.firstOrNull()
                 val size = graphic?.let { it.size.height / density } ?: 0f
