@@ -9,6 +9,21 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
+# Current balance (25.12.2026; the history of the lists follows below). The catch-all had grown to
+# 1449 s of tests (SoundLagE2eTest alone 506 s) and took 29 of the 30 minutes of its job (CI
+# 51815009218; CI 51809089535 was cancelled by the limit). The first run of the new lists (CI
+# 51821767677) had 938 / 1018 / 815 / 1003 / 959 / 842 s of tests and took 18 to 22 minutes on the
+# clock. Three classes then left the catch-all again, to make room for the pull requests still open.
+# Expected with all of them, from the larger of the times in CI 51821767677 and 52652210027:
+# about 1060 / 1045 / 1040 / 1075 / 1070 / 1060 s, counting
+#   in shard 1 SilentNetworkE2eTest (about 90 s),
+#   in shard 3 StuckPlayerE2eTest (60 s) and WedgedPlaybackE2eTest (125 s),
+#   in shard 6 AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s),
+#   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (20 s).
+# Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
+# than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
+# the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
+#
 # The lists are balanced by the run time of the classes in the JUnit XML of CI run 51316657957 of
 # #269 (December 2026, with StreamFormatsE2eTest). Its four shards had tests of 1001 / 1021 / 1064
 # / 1065 s and took 20m13 / 21m36 / 22m35 / 21m26 on the clock, about 4 to 5 minutes more than the
@@ -41,6 +56,8 @@ package=io.github.sanieldous.napreceiver
 # #364 (15.5 min on the clock), where the catch-all shard 6 took 28.5 min of its 30.
 shard1=(
   OutageE2eTest
+  AlarmRepeatE2eTest
+  AlarmFromServiceE2eTest
   CameraFlowUiTest
   ReturnSoonerE2eTest
   HearingAndChecksUiTest
@@ -60,10 +77,12 @@ shard1=(
 shard2=(
   HomeLayoutUiTest
   VideoRepairE2eTest
-  VideoAfterHoursE2eTest
+  StreamFormatsE2eTest
+  LeaveHintE2eTest
   ResumeAfterDeathTest
 )
 shard3=(
+  VideoAfterHoursE2eTest
   MonitoringE2eTest
   BackgroundFallbackE2eTest
   DecoderErrorE2eTest
@@ -75,13 +94,10 @@ shard3=(
 )
 shard4=(
   NotificationPictureE2eTest
-  AlarmRepeatE2eTest
-  RestartNoticeTest
   CameraSoundE2eTest
   FullScreenControlsE2eTest
   AlarmToneE2eTest
-  CameraRestartE2eTest
-  LanguageChangeE2eTest
+  SoundLagE2eTest
 )
 shard5=(
   CameraSetupUiTest
@@ -91,11 +107,14 @@ shard5=(
   MonitoringScenariosE2eTest
   NetworkFaultsE2eTest
   SetupUiTest
-  LeaveHintE2eTest
   CameraVarietyE2eTest
   CameraCredentialsE2eTest
   SettingsUiTest
   SetupPagesUiTest
+  RestartNoticeTest
+  CameraRestartE2eTest
+  LanguageChangeE2eTest
+  AlarmLeavesScreensTest
 )
 
 # Classes that only the big run runs (e2e/big-run on the branch ci/big-run), never a shard of a
