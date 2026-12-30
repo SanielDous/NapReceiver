@@ -13,4 +13,5 @@ internal object Faults {
     const val noGracePeriod: Boolean = false
     const val notSticky: Boolean = false
     const val lagReconnectRestarts: Boolean = false
+    const val summaryPostedAgain: Boolean = false
 }

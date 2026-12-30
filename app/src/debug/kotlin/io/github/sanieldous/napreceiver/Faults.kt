@@ -33,4 +33,7 @@ internal object Faults {
 
     /** A reconnect for the sound's lag is told to the watchdog as a stop and a new start, not as a renewal. */
     val lagReconnectRestarts: Boolean = fault == "counterproof:lag-reconnect-restarts"
+
+    /** The summary of the notices left by a process that died is not taken over but posted again. */
+    val summaryPostedAgain: Boolean = fault == "counterproof:summary-posted-again"
 }

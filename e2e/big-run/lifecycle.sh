@@ -12,6 +12,9 @@
 #                        the gap and names no error and no update (F41)
 #   crash                `am crash`: restarted, resumed, the notice names the error, the log the
 #                        last crash (F41, F43)
+#   takeover             killed twice: the second run finds the notice "monitoring runs again" and the
+#                        group's summary of the first and takes the summary over; it posts the notice
+#                        anew, but not the summary (issue #370, PR #366)
 #   force-stop           `am force-stop`: nothing restarts; opening the app shows the hint (F42)
 #   force-stop-reminder  the same with the reminder of 14.3 On: opening the app after a forced stop
 #                        shows no reminder of a restart (Android 15+ sends BOOT_COMPLETED to an app
@@ -53,7 +56,7 @@ activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
 app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
-read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -226,6 +229,68 @@ case_crash() {
   note "crashed pid $pid with am crash"
   wait_new_process "$pid" 90 "after the crash" || return 1
   step expectResumed -e after crash
+}
+
+# How often the process <pid> posted the notification <id>, by the event log. The lines are
+# "[uid,pid,package,id,tag,...]": the pid is that of the app that posts, not of the log's writer.
+posts_of() { # posts_of <pid> <id>
+  timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+  grep -F "notification_enqueue" "$dir/events.txt" | grep -cE "\[[0-9]+,$1,$pkg,$2,"
+}
+
+# "Monitoring runs again" (7) and the summary of its group (20) stand, each once.
+notice_under_summary() { # notice_under_summary <label>
+  local found summary
+  evidence "$1"
+  found=$(grep -c 'NotificationRecord(.* id=7 ' "$dir/notifications-$1.txt")
+  summary=$(grep -c 'NotificationRecord(.* id=20 .*GROUP_SUMMARY.* groupKey=napreceiver\.notices' "$dir/notifications-$1.txt")
+  note "$1: notice (7) listed $found time(s), summary (20) $summary time(s)"
+  [[ "$found" == 1 && "$summary" == 1 && "$(grep -c 'NotificationRecord(.* id=20 ' "$dir/notifications-$1.txt")" == 1 ]] ||
+    fail "$1: the notice (7) and the summary of napreceiver.notices (20) do not both stand once (notifications-$1.txt)"
+}
+
+# Kills the process <pid> and waits until Android's new one runs and posted its own notice. The
+# notice of the run before still stands and would answer for the new one.
+kill_and_resume() { # kill_and_resume <pid> <what>
+  local new deadline
+  sh run-as "$pkg" kill -9 "$1"
+  note "killed pid $1 with SIGKILL"
+  wait_new_process "$1" 90 "$2" || return 1
+  new=$(app_pid)
+  deadline=$((SECONDS + 90))
+  until (($(posts_of "$new" 7) > 0)); do
+    ((SECONDS < deadline)) || { fail "$2: the process $new posted no notice (7) within 90 s"; return 1; }
+    sleep 1
+  done
+  # The app looks at the summary again 1 s after a post, and once more 2 s later.
+  sleep 5
+  step expectResumed -e after kill
+}
+
+# Nothing here opens the app or touches a notification between the two kills: either could take the
+# notice away, and the summary with it.
+case_takeover() {
+  open_app && step prepare || return 1
+  to_background
+  local first second
+  kill_and_resume "$(app_pid)" "after the first kill" || return 1
+  first=$(app_pid)
+  sleep 5
+  # The precondition: without both of them there is nothing to take over. The first run found no
+  # summary and posted it, which also shows that such a post can be seen in the event log.
+  notice_under_summary "before" || return 1
+  (($(posts_of "$first" 20) > 0)) || { fail "the event log has no post of the summary (20) by the process $first; the check below would prove nothing"; return 1; }
+  kill_and_resume "$first" "after the second kill" || return 1
+  second=$(app_pid)
+  sleep 5
+  notice_under_summary "after"
+  [[ "$(app_pid)" == "$second" ]] || fail "the process $second ended meanwhile"
+  local notices summaries
+  notices=$(posts_of "$second" 7)
+  summaries=$(posts_of "$second" 20)
+  note "the process $second posted the notice (7) $notices time(s), the summary (20) $summaries time(s)"
+  ((notices > 0)) || fail "the process $second posted no notice (7)"
+  ((summaries == 0)) || fail "issue #370: the new process posted the summary again ($summaries time(s)) instead of taking over the one that stands"
 }
 
 case_force-stop() {

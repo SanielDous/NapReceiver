@@ -31,3 +31,4 @@ no-wake-lock         suite,soak           SoakE2eTest.twoHoursOfMonitoringWithOu
 no-grace-period      suite                OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm | its end is logged
 not-sticky           lifecycle            Lifecycle.kill | did not start the app's service again
 lag-reconnect-restarts suite             SoundLagE2eTest.aLagReconnectIntoACameraThatDiesAlarmsOnTime SoundLagE2eTest.soundFarBehindGetsANewConnectionThatIsNoOutage | waiting until the alarm\. State OFF | connected again:
+summary-posted-again lifecycle            Lifecycle.takeover | the new process posted the summary again
