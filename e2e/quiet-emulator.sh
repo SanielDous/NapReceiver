@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Switches off background work of the emulator image that takes the Wi-Fi away from the tests.
+# Switches off background work of the emulator image that takes the Wi-Fi away from the tests, and
+# waits until the image has the default alarm tone.
 # Run on the running emulator, before the tests.
 #
 # The Google app binds the Wi-Fi slice of the Settings app now and then, and Settings Intelligence
@@ -64,3 +65,19 @@ if result="$(adb shell cmd notification set_dnd off 2>&1)"; then
 else
   echo "::warning::Could not switch off Do not disturb: $result"
 fi
+
+# A freshly created emulator has no default alarm tone until its first media scan, which starts
+# after the boot is reported as completed. A test class that rings the alarm in that time finds no
+# tone: AlarmPlayerTest failed as the first class of its shard (CI run 52652210027), right after the
+# boot, and passed for as long as another class happened to run before it. Phones keep the setting
+# over a restart. After the wait the tests run in any case, and say themselves what is missing.
+tone=null
+for ((second = 0; second < 90; second++)); do
+  tone="$(adb shell settings get system alarm_alert 2>&1 | tr -d '\r')"
+  case "$tone" in content://*) break ;; esac
+  sleep 1
+done
+case "$tone" in
+  content://*) echo "Default alarm tone set (after $second s)" ;;
+  *) echo "::warning::No default alarm tone after $second s (alarm_alert: $tone)" ;;
+esac
