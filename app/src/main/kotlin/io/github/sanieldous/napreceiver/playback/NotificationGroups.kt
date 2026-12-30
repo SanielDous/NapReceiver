@@ -210,7 +210,7 @@ internal object NotificationGroups {
             // Android's queue before its notice, so a listed notice without it has lost it (a
             // removal still queued when [post] looked), and it is posted again. Should this list
             // have been read just before the summary got in, that costs one silent post.
-            val summaryComing = postedJustNow && listedIds.isEmpty()
+            val summaryComing = postedJustNow
             if ((summaryListed || summaryComing) && onOpenChannel) return@synchronized
             val channel = standing.firstNotNullOfOrNull { id -> (listedNotices[id] ?: channelOf[id])?.takeIf { it in open } }
                 // Every channel of the standing notices is off: nothing stands that Android could bundle.
