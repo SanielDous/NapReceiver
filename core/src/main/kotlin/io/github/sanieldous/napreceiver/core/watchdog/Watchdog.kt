@@ -28,6 +28,11 @@ package io.github.sanieldous.napreceiver.core.watchdog
  *   brings it back until the player began to play in the attempt; before that, data carries no
  *   return on either. Once it played, everything counts as before. Its sound may arrive before it
  *   plays (the player buffers): the stream connects when it begins to play.
+ * - A stuck player is an outage for every format (issue #312, decision of 23.12.2026): while
+ *   connected, a player that holds sound and gives none to the speaker for the detection time
+ *   ([WatchdogEvent.PlayerHeld]) is "no sound", also where data alone keeps the connection (F19a).
+ *   The hold is judged by the camera's sound packets that keep arriving ([HeldSound]), not by the
+ *   player's renderer: a camera that sends no sound in a quiet room gives the player none to hold.
  *
  * Not thread-safe. Call from a single thread.
  */
@@ -110,6 +115,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     /** Issue #179: the cause that "playback does not start" replaced, given back when the player begins. */
     private var causeBeforeNotPlaying: OutageCause? = null
 
+    /** Issue #312: since when the player holds sound it does not play ([WatchdogEvent.PlayerHeld]); null while it does not. */
+    private var heldSinceMs: Long? = null
+
     private val detectionMs = config.detectionTime.inWholeMilliseconds
     private val graceMs = config.gracePeriod.inWholeMilliseconds
     private val repeatMs = config.alarmRepeat.inWholeMilliseconds
@@ -135,6 +143,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         toldSilent = false
         continuousAudio = false
         recoverySinceMs = null
+        heldSinceMs = null
         newAttempt()
         connectingSinceMs = nowMs
         snapshot = WatchdogSnapshot(state = WatchdogState.CONNECTING, lastTransitionAtMs = nowMs)
@@ -243,6 +252,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 if (event.continuous && !continuousAudio) lastAudioAtMs = nowMs
                 continuousAudio = event.continuous
             }
+            is WatchdogEvent.PlayerHeld -> heldSinceMs = event.sinceMs
             WatchdogEvent.PlayerError -> failed(OutageCause.PLAYER_ERROR, nowMs)
             WatchdogEvent.NetworkLost -> failed(OutageCause.NETWORK_LOST, nowMs)
             WatchdogEvent.VpnBlocksHomeNetwork -> failed(OutageCause.VPN_BLOCKS_HOME_NETWORK, nowMs)
@@ -326,6 +336,12 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     broken(OutageCause.NO_DATA, nowMs)
                 } else if (continuousAudio && nowMs - lastAudioAtMs >= detectionMs) {
                     broken(OutageCause.NO_AUDIO, nowMs)
+                } else {
+                    // Issue #312: a player that holds sound and plays none, for every format.
+                    val stuckFrom = heldSinceMs?.let { maxOf(it, lastAudioAtMs) }
+                    if (stuckFrom != null && nowMs - stuckFrom >= detectionMs) {
+                        broken(OutageCause.NO_AUDIO, nowMs, lastHealthyMs = stuckFrom)
+                    }
                 }
             WatchdogState.INTERRUPTED -> {
                 tellNotPlayingAtStart(nowMs)
@@ -612,7 +628,11 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private fun isRecovering(nowMs: Long): Boolean =
         recoverySinceMs != null && nowMs - lastRecoverySignalMs < maxHealthyGapMs
 
-    private fun broken(cause: OutageCause, nowMs: Long) {
+    /**
+     * [lastHealthyMs]: the last moment the stream was healthy, where the rule that broke it knows
+     * it better than the data and the sound (issue #312: when the player began to hold its sound).
+     */
+    private fun broken(cause: OutageCause, nowMs: Long, lastHealthyMs: Long? = null) {
         when (snapshot.state) {
             WatchdogState.CONNECTING -> {
                 // The outage began when the attempt began, not when we gave up on it.
@@ -640,7 +660,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 answeredAtMs = null
                 // The last sign of life the outage was judged by (issue #301): for "no data" the last
                 // packet, also while the player still played what it held; for "no sound" the last sound.
-                val lastHealthy = if (continuousAudio) minOf(lastDataAtMs, lastAudioAtMs) else lastDataAtMs
+                val lastHealthy = lastHealthyMs ?: if (continuousAudio) minOf(lastDataAtMs, lastAudioAtMs) else lastDataAtMs
                 snapshot = snapshot.copy(
                     state = WatchdogState.INTERRUPTED,
                     cause = cause,

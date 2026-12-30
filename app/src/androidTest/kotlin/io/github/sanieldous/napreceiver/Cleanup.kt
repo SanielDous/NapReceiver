@@ -1,6 +1,8 @@
 package io.github.sanieldous.napreceiver
 
 import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -54,16 +56,38 @@ internal object Cleanup {
         context.getSharedPreferences("start_ticket", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private fun waitFor(what: String, condition: () -> Boolean) {
+    /**
+     * Call it after `cancelAll()` where a test posts right away. Android carries the removal out a
+     * little later and then also takes what was posted meanwhile (big run 52805801021, API 36: asked,
+     * the alarm notification posted 2 ms later and removed after 5 ms more). An empty list does not
+     * show that the removal is through, so a short calm follows.
+     */
+    fun waitUntilRemovalsEnd(context: Context) {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        // Something posted late by the test before stands for good: the message names it.
+        waitFor(
+            "no notification of the app stands",
+            detail = {
+                notifications.activeNotifications.joinToString(prefix = ". Standing: ") {
+                    "id ${it.id} on ${it.notification.channelId} \"${it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)}\", " +
+                        "posted ${System.currentTimeMillis() - it.postTime} ms ago"
+                }
+            },
+        ) { notifications.activeNotifications.isEmpty() }
+        SystemClock.sleep(REMOVAL_ENDS_MS)
+    }
+
+    private fun waitFor(what: String, detail: () -> String = { "" }, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
             SystemClock.sleep(POLL_MS)
         }
-        throw AssertionError("Timed out after $TIMEOUT_MS ms waiting until $what. State ${MonitorMode.state}")
+        throw AssertionError("Timed out after $TIMEOUT_MS ms waiting until $what. State ${MonitorMode.state}${detail()}")
     }
 
     private const val TIMEOUT_MS = 20_000L
     private const val SESSION_TIMES = "SessionTimes"
     private const val POLL_MS = 100L
+    private const val REMOVAL_ENDS_MS = 500L
 }

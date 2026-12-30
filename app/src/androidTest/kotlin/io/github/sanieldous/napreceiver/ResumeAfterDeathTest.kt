@@ -83,6 +83,8 @@ class ResumeAfterDeathTest {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
         clear()
+        // Some tests post first thing.
+        Cleanup.waitUntilRemovalsEnd(context)
         // O8: these tests begin on the home screen, past the guided first start.
         SetupMarker(context).finished = true
         DeviceChecks.fixedForTests = READY
