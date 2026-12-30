@@ -33,7 +33,6 @@ import io.github.sanieldous.napreceiver.playback.AlarmPlayer
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
-import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -428,7 +427,15 @@ class AlarmToneMissingE2eTest {
      * gone, also over several looks of the tick.
      */
     @Test
-    fun theAlarmThatSaysMonitoringEndedSaysWhenItsToneDoesNotPlay() {
+    fun theAlarmThatSaysMonitoringEndedSaysWhenItsToneDoesNotPlay() =
+        theEndedAlarmSaysWhenItsToneDoesNotPlay(refuseRewrite = false)
+
+    /** The same where Android refuses the rewrite through startForeground: the plain way takes the id of this alarm too (issue #395). */
+    @Test
+    fun theAlarmThatSaysMonitoringEndedIsRewrittenAlsoWhenAndroidRefusesTheFront() =
+        theEndedAlarmSaysWhenItsToneDoesNotPlay(refuseRewrite = true)
+
+    private fun theEndedAlarmSaysWhenItsToneDoesNotPlay(refuseRewrite: Boolean) {
         // The start and all quick new starts but the last fail; that one plays.
         AlarmPlayer.failingTonesForTests = AlarmToneCheck.QUICK_ATTEMPTS
         // A run of a camera that is no longer stored: it cannot be resumed (ResumeAfterDeathTest).
@@ -441,6 +448,7 @@ class AlarmToneMissingE2eTest {
         Phone.waitFor("the notification says the tone is missing: ${alarmTexts()}", UI_MS) {
             alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
         }
+        MonitorService.refuseForegroundForTests = refuseRewrite
 
         Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
         assertTrue("the alarm still sounds", MonitorMode.alarmSounding)
@@ -448,6 +456,12 @@ class AlarmToneMissingE2eTest {
             alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
         }
         assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
+        // Rewritten in its place, not beside it under the id of an alarm of monitoring (issue #395).
+        assertEquals(
+            "one alarm notification:\n${AppGroups.shown(notifications)}",
+            listOf(ENDED_ALARM_ID),
+            notifications.activeNotifications.filter { AppGroups.isTheAlarm(it) }.map { it.id },
+        )
 
         context.startService(MonitorService.acknowledgeIntent(context))
         Phone.waitFor("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
@@ -474,7 +488,7 @@ class AlarmToneMissingE2eTest {
     /** The alarm notification of the service; not the notice that monitoring ended (F41), which has an id of its own. */
     private fun alarmNotification(): Notification? =
         notifications.activeNotifications
-            .firstOrNull { it.id == NOTIFICATION_ALARM && it.notification.channelId == NotificationChannels.ALARM }
+            .firstOrNull { AppGroups.isTheAlarm(it) }
             ?.notification
 
     /** The alarm notification is gone and stays so for longer than two looks of the tick of the service. */
@@ -565,8 +579,8 @@ class AlarmToneMissingE2eTest {
         /** Longer than two looks of the service's tick (one a second) at the sentence about the tone. */
         const val STAYS_GONE_MS = 3_000L
 
-        /** The id of the alarm notification in MonitorService. */
-        const val NOTIFICATION_ALARM = 2
+        /** `MonitorService.NOTIFICATION_ENDED_ALARM`. */
+        const val ENDED_ALARM_ID = 11
 
         const val TAG = "AlarmToneMissingE2e"
 

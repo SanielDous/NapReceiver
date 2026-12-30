@@ -9,8 +9,8 @@ import io.github.sanieldous.napreceiver.playback.NotificationGroups
 import org.junit.Assert.assertTrue
 
 /**
- * The groups of the app's notifications (`NotificationGroups`): the alarm (id 2 on the alarm
- * channel) stands in no group, the notification of monitoring in a group of its own, and every
+ * The groups of the app's notifications (`NotificationGroups`): the alarm (id 2 or 11 on the
+ * alarm channel, never both) stands in no group, the notification of monitoring in a group of its own, and every
  * notice in the group of the notices, under the app's own summary, which never alerts.
  *
  * Android groups an app's notifications under a summary of its own as soon as two of them are in
@@ -22,8 +22,11 @@ import org.junit.Assert.assertTrue
  */
 object AppGroups {
 
-    /** `MonitorService.NOTIFICATION_ALARM`: the alarm, the test alarm and the alarm of F41 in front. */
-    private const val ALARM_ID = 2
+    /**
+     * `MonitorService.NOTIFICATION_ALARM`: the alarm and the test alarm;
+     * `NOTIFICATION_ENDED_ALARM`: the alarm of F41 that monitoring ended.
+     */
+    private val ALARM_IDS = setOf(2, 11)
 
     /** Android's own, hidden: `Notification.FLAG_AUTOGROUP_SUMMARY` and `GroupHelper.AUTOGROUP_KEY`. */
     private const val FLAG_AUTOGROUP_SUMMARY = 0x400
@@ -37,7 +40,7 @@ object AppGroups {
         shown.notification.flags and FLAG_AUTOGROUP_SUMMARY != 0
 
     fun isTheAlarm(shown: StatusBarNotification): Boolean =
-        shown.id == ALARM_ID && shown.notification.channelId == NotificationChannels.ALARM
+        shown.id in ALARM_IDS && shown.notification.channelId == NotificationChannels.ALARM
 
     /**
      * Every notification of the app stands in a group of the app, except the alarm, which stands in

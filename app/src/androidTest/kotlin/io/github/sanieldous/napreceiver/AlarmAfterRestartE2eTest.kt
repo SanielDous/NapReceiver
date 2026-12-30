@@ -8,12 +8,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
@@ -25,6 +27,7 @@ import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
@@ -90,6 +93,11 @@ class AlarmAfterRestartE2eTest {
             Phone.screenOnAndUnlocked()
         } finally {
             try {
+                // The alarm that says monitoring ended has no monitoring to stop.
+                if (MonitorMode.alarmSounding && MonitorMode.state == WatchdogState.OFF) {
+                    context.startService(MonitorService.acknowledgeIntent(context))
+                    Phone.waitFor("the alarm is acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+                }
                 Cleanup.stopMonitoring(context)
             } finally {
                 relay?.close()
@@ -101,6 +109,7 @@ class AlarmAfterRestartE2eTest {
                 Cleanup.clearStores(context)
                 notifications.cancelAll()
                 MonitorMode.notice = ""
+                MonitorMode.endedUnexpectedly = false
             }
         }
         Cleanup.waitUntilServiceIsGone(context)
@@ -293,6 +302,81 @@ class AlarmAfterRestartE2eTest {
     }
 
     /**
+     * Issue #395: the process died once too often in a row, the last time under an alarm nobody
+     * acknowledged. The alarm that says monitoring ended is a new notification, although the old
+     * alarm's still stands, and opens the alarm screen on a phone with the screen off.
+     */
+    @Test
+    fun theAlarmAfterTooManyDeathsOpensItsScreen() {
+        endMonitoringUnderTheOldAlarm {
+            marker.counted(deathsInRow = ResumePolicy.MAX_DEATHS_IN_ROW - 1, crashesInRow = 0, nowMs = SystemClock.elapsedRealtime() - 3_000)
+        }
+        assertEquals(context.getString(R.string.cause_ended_repeated), MonitorMode.causeText)
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+        assertNoAlarmNotificationComesBack()
+    }
+
+    /** Issue #395, the same without a stored camera to resume; then the user starts monitoring under this alarm. */
+    @Test
+    fun theAlarmWithoutACameraToResumeOpensItsScreen() {
+        endMonitoringUnderTheOldAlarm { marker.startRun("deleted", SystemClock.elapsedRealtime() - 3_000) }
+        assertEquals(context.getString(R.string.cause_ended_not_resumed), MonitorMode.causeText)
+
+        Phone.screenOnAndUnlocked()
+        startConnected()
+        assertTrue("the start ends the alarm", !MonitorMode.alarmSounding)
+        assertNoAlarmNotificationComesBack()
+    }
+
+    /** Restarts under the old alarm with what [record] adds to the marker, up to the open screen of the alarm "monitoring ended". */
+    private fun endMonitoringUnderTheOldAlarm(record: () -> Unit) {
+        allowFullScreen()
+        leaveUnacknowledgedAlarm()
+        record()
+        Phone.screenOff()
+
+        restart()
+        waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
+        assertEquals(context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
+        waitUntil("the alarm is audible", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
+        // The notice beside it is quiet and has no alarm screen that could open in its place.
+        waitUntil("the notice stands", UI_MS) { notice() != null }
+        assertNull("the notice opens no screen", checkNotNull(notice()).fullScreenIntent)
+        waitUntil("the alarm screen opens", UI_MS) { Phone.resumed<AlarmActivity>() != null }
+
+        // Past the 3 s after which Android 16 looks a second time for something to bundle.
+        val until = SystemClock.elapsedRealtime() + BUNDLED_BY_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            val alarm = alarmsShown().singleOrNull()
+                ?: throw AssertionError("one alarm notification stands, not two or none:\n${AppGroups.shown(notifications)}")
+            assertEquals("that of this alarm", context.getString(R.string.alarm_title_ended), alarm.notification.extras.getString(Notification.EXTRA_TITLE))
+            assertTrue("with the alarm screen", alarm.notification.fullScreenIntent != null)
+            assertEquals("not made silent", 0, alarm.notification.flags and FLAG_SILENT)
+            assertTrue("Android bundled nothing:\n${AppGroups.shown(notifications)}", AppGroups.autoGrouped(notifications).isEmpty())
+            SystemClock.sleep(POLL_MS)
+        }
+        assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+    }
+
+    private fun notice(): Notification? =
+        notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification
+
+    /** Every notification on the channel of the alarm, whatever its id. */
+    private fun alarmsShown(): List<StatusBarNotification> =
+        notifications.activeNotifications.filter { it.notification.channelId == NotificationChannels.ALARM }
+
+    private fun assertNoAlarmNotificationComesBack() {
+        waitUntil("no alarm notification stands", UI_MS) { alarmsShown().isEmpty() }
+        val until = SystemClock.elapsedRealtime() + STANDS_WATCH_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            assertTrue("none comes back:\n${AppGroups.shown(notifications)}", alarmsShown().isEmpty())
+            SystemClock.sleep(POLL_MS)
+        }
+    }
+
+    /**
      * The tone plays, and the notification says nothing else. While the tone is missing or has just
      * come, the service writes that sentence into the notification or out of it: a post of its own,
      * which would bring back a notification the test took away.
@@ -427,6 +511,12 @@ class AlarmAfterRestartE2eTest {
 
         /** Past the app's look 1 s after the post. */
         const val STANDS_WATCH_MS = 2_000L
+
+        /** Past the 3 s after a post when Android 16 looks again, with room. */
+        const val BUNDLED_BY_MS = 5_000L
+
+        /** Hidden: `Notification.FLAG_SILENT`. */
+        const val FLAG_SILENT = 0x20000
         const val LOG_LINES = 25
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

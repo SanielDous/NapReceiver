@@ -3769,6 +3769,16 @@ class MonitorService : MediaSessionService() {
      * between going in front and that post, no notification stands until Android starts the
      * service again (until #370 the quiet one did; it did not ring either). After a crash under
      * this alarm (ringFirst) the notification rings from the start and is posted before the attempt.
+     *
+     * Issue #395: the alarm notification has an id of its own. A process that died under an alarm of
+     * monitoring leaves that alarm's notification, and a post under the same id would be an update,
+     * which opens no alarm screen (see [postAlarm]). It is cancelled *before* the service goes in
+     * front: two notifications without a group are bundled by Android as soon as the second one is
+     * posted (Android 13 to 16; the 3 s of Android 16 are for members of a group), and Android 16
+     * makes them silent. Android handles the cancel and the post in this order. The old one goes
+     * so before the notice also where Android refuses the foreground; the gap is the one above.
+     * An earlier alarm of this kind leaves nothing: Android takes the notification of a service in
+     * front away itself when the process dies.
      */
     // The alarm has no fixed end; the lock is released when it is acknowledged.
     @SuppressLint("WakelockTimeout")
@@ -3798,13 +3808,12 @@ class MonitorService : MediaSessionService() {
         if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         }
-        val inFront = goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        val inFront = goInFront(NOTIFICATION_ENDED_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
         if (!ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = !inFront, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         }
         if (!inFront) {
-            // As in [resume].
-            NotificationChannels.cancel(this, NOTIFICATION_ALARM)
             stopUnlessStartedAgain()
             return
         }
@@ -3840,7 +3849,10 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarmTitle = ""
         MonitorMode.causeText = ""
         showAcknowledgeButton(false)
-        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        // Android takes the notification of a service in front away only with the front: below, or
+        // when the start of monitoring puts its own in the place of this one. This cancel is for one
+        // that a refused rewrite posted the plain way (alarmNotificationToneChanged).
+        NotificationChannels.cancel(this, NOTIFICATION_ENDED_ALARM)
         if (!acknowledged) return
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
         marker.endedAcknowledged = true
@@ -4805,9 +4817,10 @@ class MonitorService : MediaSessionService() {
             // In front already, so going in front again only replaces the notification; should
             // Android refuse it all the same, the plain way still carries the sentence, and for the
             // rest of this alarm it is the only way tried (goInFront logs the refusal once).
+            val id = if (endedAlarm != null) NOTIFICATION_ENDED_ALARM else NOTIFICATION_ALARM
             val inFront = (testAlarm || endedAlarm != null) && !inFrontRewriteRefused &&
-                goInFront(NOTIFICATION_ALARM, notification).also { if (!it) inFrontRewriteRefused = true }
-            if (!inFront) updateAlarmNotification(notification)
+                goInFront(id, notification).also { if (!it) inFrontRewriteRefused = true }
+            if (!inFront) updateAlarmNotification(notification, id)
         }.onFailure {
             alarmNotificationShown = alarmNotificationShown?.notPosted()
             DiagnosticLog.add(LOG_TAG, "alarm notification not rewritten: ${it.javaClass.simpleName}")
@@ -4916,8 +4929,8 @@ class MonitorService : MediaSessionService() {
      * it would be the update the wait is there to avoid. The words are kept ([alarmNotificationShown])
      * and go out at the end of the wait.
      */
-    private fun updateAlarmNotification(notification: Notification) {
-        if (!alarmPostWaits) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ALARM, notification)
+    private fun updateAlarmNotification(notification: Notification, id: Int = NOTIFICATION_ALARM) {
+        if (!alarmPostWaits) getSystemService(NotificationManager::class.java).notify(id, notification)
     }
 
     private fun forgetAlarmPost() {
@@ -5187,7 +5200,12 @@ class MonitorService : MediaSessionService() {
          * Android sheds an app's updates above five a second, and the alarm's would go with them.
          */
         private const val ONGOING_GAP_MS = 500L
+
+        /** The alarm of monitoring and the test alarm. */
         private const val NOTIFICATION_ALARM = 2
+
+        /** F41, issue #395: the alarm that says monitoring ended, in front; see [soundEndedAlarm]. */
+        private const val NOTIFICATION_ENDED_ALARM = 11
 
         /** F25: "connection is back", apart from the alarm (Interruption uses 7, RestartNotice 6). */
         @VisibleForTesting
