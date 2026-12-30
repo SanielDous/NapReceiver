@@ -14,10 +14,10 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in six shards in parallel, each with its own emulator and test
-camera. `shard-args.sh` names the classes of shards 1 to 5; shard 6 runs all others, so a new
+The pipeline runs both steps in seven shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 to 5 and 7; shard 6 runs all others, so a new
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
-`e2e-results-6` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+`e2e-results-7` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. That script also judges the shard: a
 failed test, a run that broke off or a test class without a result fails it, even when Gradle
 reports success (it does when the emulator is gone before the first test). A skipped test fails its shard unless
@@ -26,8 +26,9 @@ emulator must not switch a test off unseen. What the pipeline's emulator (API 36
 test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices.
 A shard whose tests take more than 1140 s (19 minutes, about 23 on the clock of its 30-minute job)
 fails as well (`junit-summary.py --budget`): rebalance `shard-args.sh` with the times of that run.
-`test_shard_args.py` (job "CI scripts") checks that every test class runs in exactly one shard. The
-check `End-to-end tests` passes only when all six shards passed, or when they were skipped because
+`test_shard_args.py` (job "CI scripts") checks that every test class runs in exactly one shard, that `ci.yml` and the nightly run start them all,
+and that a file holds one test class of its name. The
+check `End-to-end tests` passes only when all seven shards passed, or when they were skipped because
 the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
@@ -354,7 +355,7 @@ on a phone and on a 10-inch tablet in landscape (where the test does not turn th
 runs the whole suite on API 36, the version of the pull requests, every night, also when `main` did
 not change: repeated nights are how flaky tests show. API 37.0, the `targetSdk`, runs in the night
 to Saturday (UTC) only, or in a manual run with the input `api37` (`nightly-plan.sh`). Each
-version runs in the same six shards. Each shard runs its tests three times in a row on one
+version runs in the same seven shards. Each shard runs its tests three times in a row on one
 emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the artifact
 `nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed in
 every run apart from the flaky ones that failed in some runs only, per shard and for the whole

@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Checks e2e/shard-args.sh: every test class of app/src/androidTest runs in exactly one of the six
+"""Checks e2e/shard-args.sh: every test class of app/src/androidTest runs in exactly one of the seven
 shards of the pull requests, apart from the classes only the big run runs.
 
-Shards 1 to 5 name their classes, shard 6 runs every class they do not name. So a class runs twice
+Shards 1 to 5 and 7 name their classes, shard 6 runs every class they do not name. So a class runs twice
 if two shards name it, and the test runner fails on a named class it cannot load. Both are checked
 here, together with shard 6: it leaves out exactly the named classes and those of the big run.
+The jobs of .github/workflows/ci.yml and of the nightly run must be these shards: one missing there
+would run nowhere. A test class is known by the name of its file, so a file holds one test class of
+that name, in Kotlin: any other would run in shard 6 without being expected there.
 Run: python3 -I e2e/test_shard_args.py
 
 With --classes <shard> it only prints the classes of that shard, one per line, for
 junit-summary.py --classes: a shard with a class that left no result fails.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -19,9 +23,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "e2e" / "shard-args.sh"
-TESTS = ROOT / "app" / "src" / "androidTest" / "kotlin"
+ANDROID_TEST = ROOT / "app" / "src" / "androidTest"
+TESTS = ANDROID_TEST / "kotlin"
 PACKAGE = "io.github.sanieldous.napreceiver"
-SHARDS = range(1, 7)
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+NIGHTLY = ROOT / ".github" / "workflows" / "nightly.yml"
+NIGHTLY_PLAN = ROOT / "e2e" / "nightly-plan.sh"
+TEST = re.compile(r"^([ \t]*)@(?:org\.junit\.)?Test\b", re.M)
+SHARDS = range(1, 8)
+CATCH_ALL = 6
+NAMED = [shard for shard in SHARDS if shard != CATCH_ALL]
 
 
 def shard_argument(shard):
@@ -41,8 +52,34 @@ def names(argument):
 
 
 def test_classes():
-    """The classes with at least one @Test, by the name of their file."""
-    return {path.stem for path in TESTS.rglob("*.kt") if "@Test" in path.read_text(encoding="utf-8")}
+    """The classes with at least one @Test, by the name of their file (see source_errors)."""
+    return {path.stem for path in TESTS.rglob("*.kt") if TEST.search(path.read_text(encoding="utf-8"))}
+
+
+def source_errors():
+    """Test classes that test_classes() would not know, so that nobody would miss their results."""
+    errors = []
+    for path in sorted([*ANDROID_TEST.rglob("*.kt"), *ANDROID_TEST.rglob("*.java")]):
+        text = path.read_text(encoding="utf-8")
+        tests = list(TEST.finditer(text))
+        where = path.relative_to(ROOT).as_posix()
+        if not tests:
+            if re.search(r"^@RunWith\b", text, re.M):
+                errors.append(f"{where} has @RunWith and no @Test of its own")
+            continue
+        if path.suffix != ".kt" or TESTS not in path.parents:
+            errors.append(f"{where} has a @Test: tests are Kotlin, in {TESTS.relative_to(ROOT).as_posix()}")
+            continue
+        # The class at the top of the file each @Test stands in; one of a nested class is indented further.
+        classes = list(re.finditer(r"^(?:[a-z]+ )*(?:class|interface|object) (\w+)", text, re.M))
+        owners = {next((c.group(1) for c in reversed(classes) if c.start() < test.start()), "no class") for test in tests}
+        if owners != {path.stem}:
+            errors.append(f"{where} has tests of {sorted(owners)}: one test class a file, named like it")
+        if any(test.group(1) != "    " for test in tests):
+            errors.append(f"{where} has a @Test that is not indented by 4 spaces: no nested test classes")
+        if not re.search(rf"^package {re.escape(PACKAGE)}$", text, re.M):
+            errors.append(f"{where} is not in the package {PACKAGE}")
+    return errors
 
 
 def big_run_only():
@@ -59,14 +96,38 @@ def classes_of(shard):
     return sorted(listed if kind == "class" else test_classes() - set(listed))
 
 
+def workflow_errors():
+    """What does not fit the shards in ci.yml and the nightly run: the matrix, and the count in the names of the jobs."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    errors = []
+    matrix = re.findall(r"^\s+shard: \[([\d, ]+)\]$", text, re.M)
+    if [[int(shard) for shard in row.split(",")] for row in matrix] != [list(SHARDS)]:
+        errors.append(f"the matrix of ci.yml is not the shards {list(SHARDS)}: {matrix}")
+    counts = set(re.findall(r"matrix\.shard \}\} of (\d+)", text))
+    if counts != {str(len(SHARDS))}:
+        errors.append(f"the names in ci.yml do not say {len(SHARDS)} shards: {sorted(counts)}")
+    # The names of the nightly jobs may leave the count out.
+    counts = set(re.findall(r"matrix\.shard \}\} of (\d+)", NIGHTLY.read_text(encoding="utf-8")))
+    if counts - {str(len(SHARDS))}:
+        errors.append(f"the names in nightly.yml do not say {len(SHARDS)} shards: {sorted(counts)}")
+    plan = subprocess.run([shutil.which("bash") or "bash", str(NIGHTLY_PLAN), "schedule", "37 2 * * 6", "false"], check=True, capture_output=True, text=True).stdout
+    nightly = json.loads(re.search(r"^matrix=(.*)$", plan, re.M).group(1))["shard"]
+    if nightly != list(SHARDS):
+        errors.append(f"nightly-plan.sh does not start the shards {list(SHARDS)}: {nightly}")
+    beyond = subprocess.run([shutil.which("bash") or "bash", str(SCRIPT), str(len(SHARDS) + 1)], capture_output=True)
+    if beyond.returncode == 0:
+        errors.append(f"shard-args.sh has more than {len(SHARDS)} shards")
+    return errors
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--classes":
         print("\n".join(classes_of(int(sys.argv[2]))))
         return 0
-    errors = []
+    errors = workflow_errors() + source_errors()
     existing = test_classes()
     named = {}  # class -> shards that name it
-    for shard in SHARDS[:-1]:
+    for shard in NAMED:
         kind, listed = names(shard_argument(shard))
         if kind != "class":
             errors.append(f"shard {shard} does not name its classes")
@@ -80,16 +141,18 @@ def main():
     errors += [f"{name} of bigRunOnly is no test class in app/src/androidTest" for name in only if name not in existing]
     errors += [f"{name} is in bigRunOnly and named in shard {named[name][0]}" for name in only if name in named]
 
-    kind, left_out = names(shard_argument(6))
+    kind, left_out = names(shard_argument(CATCH_ALL))
     if kind != "notClass":
         errors.append("shard 6 does not run all other classes")
     if sorted(left_out) != sorted(set(named) | set(only)) or len(left_out) != len(set(left_out)):
-        errors.append("shard 6 does not leave out exactly the classes of shards 1 to 5 and bigRunOnly")
+        errors.append("shard 6 does not leave out exactly the classes of the other shards and bigRunOnly")
 
     catch_all = sorted(existing - set(named) - set(only))
-    if classes_of(6) != catch_all:
+    if not catch_all:
+        errors.append(f"shard {CATCH_ALL} has no class left")
+    if classes_of(CATCH_ALL) != catch_all:
         errors.append("--classes 6 does not print the classes of shard 6")
-    for shard in SHARDS[:-1]:
+    for shard in NAMED:
         if classes_of(shard) != sorted(name for name, shards in named.items() if shard in shards):
             errors.append(f"--classes {shard} does not print the classes of shard {shard}")
         print(f"shard {shard}: {sorted(name for name, shards in named.items() if shard in shards)}")

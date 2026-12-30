@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver
 
 import android.app.ActivityManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.SystemClock
@@ -63,17 +64,26 @@ internal object Cleanup {
      */
     fun waitUntilRemovalsEnd(context: Context) {
         val notifications = context.getSystemService(NotificationManager::class.java)
-        waitFor("no notification of the app stands") { notifications.activeNotifications.isEmpty() }
+        // Something posted late by the test before stands for good: the message names it.
+        waitFor(
+            "no notification of the app stands",
+            detail = {
+                notifications.activeNotifications.joinToString(prefix = ". Standing: ") {
+                    "id ${it.id} on ${it.notification.channelId} \"${it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)}\", " +
+                        "posted ${System.currentTimeMillis() - it.postTime} ms ago"
+                }
+            },
+        ) { notifications.activeNotifications.isEmpty() }
         SystemClock.sleep(REMOVAL_ENDS_MS)
     }
 
-    private fun waitFor(what: String, condition: () -> Boolean) {
+    private fun waitFor(what: String, detail: () -> String = { "" }, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
             SystemClock.sleep(POLL_MS)
         }
-        throw AssertionError("Timed out after $TIMEOUT_MS ms waiting until $what. State ${MonitorMode.state}")
+        throw AssertionError("Timed out after $TIMEOUT_MS ms waiting until $what. State ${MonitorMode.state}${detail()}")
     }
 
     private const val TIMEOUT_MS = 20_000L
