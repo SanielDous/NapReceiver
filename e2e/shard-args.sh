@@ -9,6 +9,19 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
+# Current balance (25.12.2026; the history of the lists follows below). The catch-all had grown to
+# 1449 s of tests (SoundLagE2eTest alone 506 s) and took 29 of the 30 minutes of its job (CI
+# 51815009218; CI 51809089535 was cancelled by the limit). The first run of the new lists (CI
+# 51821767677) had 938 / 1018 / 815 / 1003 / 959 / 842 s of tests and took 18 to 22 minutes on the
+# clock. Three classes then left the catch-all again, to make room for the pull requests still open.
+# Expected with all of them: 1043 / 1018 / 1000 / 1003 / 1048 / 1054 s, counting at the end of
+# shard 3 StuckPlayerE2eTest (60 s) and WedgedPlaybackE2eTest (125 s), and in shard 6
+# AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s), NotificationRateE2eTest (51 s),
+# BasicSignInE2eTest (21 s), NoticeGroupE2eTest (20 s) and UnplayablePictureE2eTest (12 s).
+# Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
+# than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
+# the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
+#
 # The lists are balanced by the run time of the classes in the JUnit XML of CI run 51316657957 of
 # #269 (December 2026, with StreamFormatsE2eTest). Its four shards had tests of 1001 / 1021 / 1064
 # / 1065 s and took 20m13 / 21m36 / 22m35 / 21m26 on the clock, about 4 to 5 minutes more than the
@@ -37,19 +50,6 @@ package=io.github.sanieldous.napreceiver
 #   shard 1 for ShortHoldE2eTest of #286 (about 110 s in run 51321118532), named at its end;
 #   shard 6, the catch-all, for ScreenMatrixTest of #296 (21 s in CI 51372116996, where #296 also
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
-# Rebalanced in December 2026: the catch-all had grown to 1449 s of tests (SoundLagE2eTest alone
-# 506 s) and took 29 of the 30 minutes of its job (CI 51815009218; CI 51809089535 was cancelled by
-# the limit). With the larger of the times in CI 51777812928, 51815009218 and 51815015375, and the
-# classes of the pull requests then open counted where they land (StuckPlayerE2eTest and
-# WedgedPlaybackE2eTest at the end of shard 3, AlarmBesideBundleE2eTest about 210 s in shard 6):
-#   999 / 1000 / 992 / 1017 / 1022 / 1015 s of tests, about 21 minutes per job on the clock.
-# SoundLagE2eTest went to shard 4 and StreamFormatsE2eTest to shard 2; VideoAfterHoursE2eTest and
-# LeaveHintE2eTest went to the catch-all; AlarmRepeatE2eTest and AlarmFromServiceE2eTest to shard
-# 1; FullScreenControlsE2eTest to shard 3; RestartNoticeTest, CameraRestartE2eTest and
-# LanguageChangeE2eTest to shard 5.
-# Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
-# than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
-# the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
 shard1=(
   OutageE2eTest
   CameraFlowUiTest
@@ -61,6 +61,7 @@ shard1=(
   ShortHoldE2eTest
   AlarmRepeatE2eTest
   AlarmFromServiceE2eTest
+  VideoAfterHoursE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
@@ -107,6 +108,8 @@ shard5=(
   RestartNoticeTest
   CameraRestartE2eTest
   LanguageChangeE2eTest
+  AlarmLeavesScreensTest
+  LeaveHintE2eTest
 )
 
 # Classes that only the big run runs (e2e/big-run on the branch ci/big-run), never a shard of a
