@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
 spec = importlib.util.spec_from_file_location("shed_notifications", Path(__file__).with_name("shed-notifications.py"))
@@ -64,10 +65,18 @@ class ShedNotificationsTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertNotIn("::", out)
 
-    def test_the_monitoring_notification_is_reported_only(self):
+    def test_a_shed_of_the_monitoring_notification_fails(self):
         code, out = self.run_on({"run/notification-service.txt": line(1)})
+        self.assertEqual(1, code)
+        self.assertIn("::error title=Notification update dropped", out)
+        self.assertIn("[1]", out)
+
+    def test_an_id_listed_as_report_warns_only(self):
+        with mock.patch.object(shed, "REPORT_ONLY", {4}):
+            code, out = self.run_on({"run/notification-service.txt": line(4)})
         self.assertEqual(0, code)
         self.assertIn("::warning", out)
+        self.assertNotIn("::error", out)
 
     def test_no_log_fails(self):
         code, out = self.run_on({"junit.xml": "<testsuite/>"})
@@ -98,8 +107,8 @@ class ShedNotificationsTest(unittest.TestCase):
         self.assertIn("1 ignored", out)
         self.assertIn("id 9001", out)
 
-    def test_the_shared_list_holds_the_bursts_and_the_monitoring_notification(self):
-        self.assertEqual(({40, 9001}, {1}), shed.load_ids())
+    def test_the_shared_list_holds_only_the_bursts_of_the_tests(self):
+        self.assertEqual(({40, 9001}, set()), shed.load_ids())
 
     def test_the_burst_of_the_channels_test_is_ignored(self):
         code, out = self.run_on({"run/notification-service.txt": line(40)})

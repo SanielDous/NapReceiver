@@ -7,5 +7,4 @@
 # Every other id of the app fails the run. Blank lines and lines starting with # are skipped.
 
 ignore 9001  # UpdateBurst in androidTest holds the app's rate at the limit on purpose
-ignore 40    # NotificationChannelsTest drives the rate up on purpose (with PR #310)
-report 1     # the monitoring notification; paced by PR #310, then this line goes
+ignore 40    # NotificationChannelsTest drives the rate up on purpose (issue #370)

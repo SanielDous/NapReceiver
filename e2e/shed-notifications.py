@@ -18,9 +18,9 @@ A log that was read twice counts each line once.
 Which ids do not fail the run is listed in shed-ids.txt next to this script, shared with the big
 run's verdict:
 - "ignore": never counted (9001: UpdateBurst in the tests holds the rate at the limit on purpose);
-- "report": reported with a warning, the run does not fail (1: the monitoring notification, until
-  PR #310 paces it).
-Any other shed of the app fails the run, with an error annotation. So does a run whose
+- "report": reported with a warning, the run does not fail (no id at present).
+Any other shed of the app fails the run, with an error annotation; that includes id 1, the
+monitoring notification, which NotificationPacer keeps below the limit. So does a run whose
 recording could have missed one: without a line of NotificationService, without the note of
 watch-sheds.sh --stop that the recorder lived to the end of the tests, or with its note that it gave up.
 (A line naming the app is no condition: 2 of 55 tests with monitoring had none, and the release
