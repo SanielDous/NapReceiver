@@ -11,7 +11,8 @@ to 17, same wording, `checkDisqualifyingFeatures`, at most once in 5 s for the w
 
 A dropped update can be a lost ring or a notification that keeps an old state for good, and the
 app cannot see it. The lines come from notification-service.txt, which watch-sheds.sh records from the
-system log of the device during the run; the logcat that Gradle keeps per test does not hold them.
+system log of the device during the run; the logcat that Gradle keeps per test is the buffer "main"
+only and does not hold them.
 A log that was read twice counts each line once.
 
 Which ids do not fail the run is listed in shed-ids.txt next to this script, shared with the big
@@ -19,8 +20,9 @@ run's verdict:
 - "ignore": never counted (9001: UpdateBurst in the tests holds the rate at the limit on purpose);
 - "report": reported with a warning, the run does not fail (1: the monitoring notification, until
   PR #310 paces it).
-Any other shed of the app fails the run, with an error annotation. So does a run without a recorded
-system log ("beginning of system" is missing): then nothing was checked.
+Any other shed of the app fails the run, with an error annotation. So does a run whose
+recording holds no line of NotificationService at all: it writes some in every run with monitoring, so
+then the check could not see anything.
 
 Android logs at most one shed in 5 s for the whole phone (MIN_PACKAGE_OVERRATE_LOG_INTERVAL), so
 any logged shed, an ignored or reported one included, hides every other shed in the 5 s after it.
@@ -37,6 +39,7 @@ PACKAGE = "io.github.sanieldous.napreceiver"
 LINE = re.compile(
     r"Package enqueue rate is [0-9.Ee+-]+\. Shedding (?P<user>-?\d+)\|(?P<package>[^|]+)\|(?P<id>-?\d+)\|"
 )
+SERVICE = re.compile(r" [VDIWEF] NotificationService *:")
 IDS = Path(__file__).with_name("shed-ids.txt")
 
 
@@ -62,8 +65,8 @@ def logs(directory):
 
 
 def recorded(directory):
-    """Whether the system log of the device was read at all."""
-    return any("beginning of system" in log.read_text(encoding="utf-8", errors="replace") for log in logs(directory))
+    """Whether the recording holds any line of NotificationService: the proof that a shed would be seen."""
+    return any(SERVICE.search(log.read_text(encoding="utf-8", errors="replace")) for log in logs(directory))
 
 
 def sheds(directory):
@@ -95,7 +98,7 @@ def main(arguments):
         return 2
     title, directory = arguments
     if not recorded(directory):
-        line = f"{title}: no recorded system log below {directory}, so nothing was checked for dropped notification updates."
+        line = f"{title}: no line of NotificationService recorded below {directory}, so dropped notification updates would not have been seen."
         print(line)
         print(f"::error title=No system log to check::{line} See e2e/watch-sheds.sh.")
         return 1

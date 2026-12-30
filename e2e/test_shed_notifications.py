@@ -14,7 +14,10 @@ spec = importlib.util.spec_from_file_location("shed_notifications", Path(__file_
 shed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shed)
 
-SYSTEM = "--------- beginning of system\n"
+SYSTEM = (
+    "--------- beginning of system\n12-25 09:59:59.000   682   714 I NotificationService: "
+    "Cannot find enqueued record for key: 0|io.github.sanieldous.napreceiver.debug|1|null|10209\n"
+)
 APP = "io.github.sanieldous.napreceiver.debug"
 
 
@@ -70,8 +73,8 @@ class ShedNotificationsTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("::error title=No system log", out)
 
-    def test_a_log_without_the_system_log_fails(self):
-        code, out = self.run_on({"run/notification-service.txt": ""}, system=False)
+    def test_a_log_without_a_line_of_the_service_fails(self):
+        code, out = self.run_on({"run/notification-service.txt": "--------- beginning of system\n"}, system=False)
         self.assertEqual(1, code)
         self.assertIn("::error title=No system log", out)
 
@@ -80,8 +83,13 @@ class ShedNotificationsTest(unittest.TestCase):
         self.assertIn("1 ignored", out)
         self.assertIn("id 9001", out)
 
-    def test_the_shared_list_holds_the_burst_and_the_monitoring_notification(self):
-        self.assertEqual(({9001}, {1}), shed.load_ids())
+    def test_the_shared_list_holds_the_bursts_and_the_monitoring_notification(self):
+        self.assertEqual(({40, 9001}, {1}), shed.load_ids())
+
+    def test_the_burst_of_the_channels_test_is_ignored(self):
+        code, out = self.run_on({"run/notification-service.txt": line(40)})
+        self.assertEqual(0, code)
+        self.assertNotIn("::", out)
 
     def test_a_wrong_line_in_the_list_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
