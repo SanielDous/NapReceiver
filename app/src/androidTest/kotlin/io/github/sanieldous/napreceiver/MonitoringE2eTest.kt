@@ -156,6 +156,8 @@ class MonitoringE2eTest {
         assertTrue("the camera sends AAC: ${DiagnosticLog.text()}", "audio/mp4a-latm" in DiagnosticLog.text())
         // F8, issue #323: the home screen is told that no picture can come (it says so in place of the picture).
         assertTrue("no picture track is told: ${DiagnosticLog.text()}", MonitorMode.noPictureTrack)
+        // Issue #356: no picture described at all, not one without a decoder.
+        assertFalse("not told as a picture without a decoder", MonitorMode.pictureUnplayable)
         val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
         meter.probeHz = TEST_TONE_HZ
         waitUntil("the 1000 Hz test tone has its expected level", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
