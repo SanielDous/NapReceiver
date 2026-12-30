@@ -20,7 +20,7 @@ L’appli ne détecte ni les pleurs ni les mouvements, n’enregistre pas, ne pe
 <b>Important :</b>
 - NapReceiver n’est pas un dispositif médical et ne remplace pas la surveillance d’un adulte.
 - L’alarme signale une connexion perdue avec la caméra. Elle ne dit rien sur ton enfant.
-- L’image et le son circulent sans chiffrement dans ton réseau domestique (RTSP). Protège ton Wi-Fi avec un bon mot de passe et donne à la caméra un mot de passe solide qui lui est propre.
+- L’image et le son circulent sans chiffrement dans ton réseau domestique (RTSP), sauf si tu saisis l’adresse de la caméra avec rtsps:// et que celle-ci le propose. Protège ton Wi-Fi avec un bon mot de passe et donne à la caméra un mot de passe solide qui lui est propre.
 - Un micro coupé ou le mode privé d’une caméra produit le même silence qu’une pièce calme.
 - Si Android ferme l’appli, ou si le téléphone redémarre ou s’éteint, il n’y a pas d’alarme.
 - Teste l’alarme une fois, après la configuration : débranche la caméra et attends que l’alarme sonne.

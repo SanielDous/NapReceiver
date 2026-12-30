@@ -20,7 +20,7 @@ Die App erkennt kein Weinen und keine Bewegung, nimmt nichts auf, hat kein Gegen
 <b>Wichtig:</b>
 - NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.
 - Der Alarm meldet eine verlorene Verbindung zur Kamera. Er sagt nichts über dein Kind.
-- Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP). Schütze dein WLAN mit einem guten Passwort und gib der Kamera ein eigenes, sicheres Passwort.
+- Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP), außer du trägst die Kamera mit rtsps:// ein und sie bietet das an. Schütze dein WLAN mit einem guten Passwort und gib der Kamera ein eigenes, sicheres Passwort.
 - Ein stummgeschaltetes Mikrofon oder der Privatmodus einer Kamera klingen wie ein stilles Zimmer.
 - Beendet Android die App, startet das Handy neu oder geht es aus, gibt es keinen Alarm.
 - Probier den Alarm nach der Einrichtung einmal aus: Zieh den Stecker der Kamera und warte, bis er ertönt.

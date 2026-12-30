@@ -20,7 +20,7 @@ La app no detecta llanto ni movimiento, no graba, no permite hablar a través de
 <b>Importante:</b>
 - NapReceiver no es un dispositivo médico y no sustituye la supervisión.
 - La alarma avisa de que se ha perdido la conexión con la cámara. No dice nada sobre tu bebé.
-- La imagen y el sonido viajan sin cifrar por tu red doméstica (RTSP). Protege tu Wi-Fi con una buena contraseña y dale a la cámara una contraseña propia y robusta.
+- La imagen y el sonido viajan sin cifrar por tu red doméstica (RTSP), salvo que añadas la cámara con rtsps:// y esta lo ofrezca. Protege tu Wi-Fi con una buena contraseña y dale a la cámara una contraseña propia y robusta.
 - Un micrófono silenciado o el modo de privacidad de una cámara suenan igual que una habitación en silencio.
 - Si Android cierra la app, o el teléfono se reinicia o se apaga, no hay alarma.
 - Prueba la alarma una vez, después de la configuración: desenchufa la cámara y espera hasta que suene.
