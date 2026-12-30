@@ -47,8 +47,8 @@ object Interruption {
     private const val STANDS_MS = 250L
 
     /**
-     * [keepQuietly] gives up after this many looks, at least 1 s. What rings is cancelled at every
-     * one of them, the last included: then no notice is left, but nothing rings on.
+     * [keepQuietly] ends after this many looks, about 1 s if Android lists the old notice all that
+     * time. The last one cancels it once more and posts the quiet one without waiting any longer.
      */
     private const val MAX_LOOKS = 20
 
@@ -120,10 +120,21 @@ object Interruption {
 
     /**
      * F41: the alarm that said monitoring ended is acknowledged. The notice stays, or comes back if
-     * it was swiped away, and never rings on; see [keepQuietly].
+     * it was swiped away, and never rings on; see [keepQuietly]. Only a test passes [looksLeft], to
+     * reach the last look at once.
      */
-    fun endedAcknowledged(context: Context, ended: Ended, afterError: Boolean, afterUpdate: Boolean, endedBeforeUpdate: Boolean) =
-        keepQuietly(context, endedNotification(context, ended, afterError, ringing = false, afterUpdate, endedBeforeUpdate))
+    fun endedAcknowledged(
+        context: Context,
+        ended: Ended,
+        afterError: Boolean,
+        afterUpdate: Boolean,
+        endedBeforeUpdate: Boolean,
+        looksLeft: Int = MAX_LOOKS,
+    ) = keepQuietly(
+        context,
+        endedNotification(context, ended, afterError, ringing = false, afterUpdate, endedBeforeUpdate),
+        looksLeft = looksLeft,
+    )
 
     private fun endedNotification(
         context: Context,
@@ -207,7 +218,12 @@ object Interruption {
             listed.channelId == CHANNEL_ENDED && listed.flags and Notification.FLAG_INSISTENT == 0 -> return
             // Not through NotificationGroups: the notice comes back in a moment, and the summary
             // of the notices stays for it.
-            else -> NotificationChannels.cancel(app, NOTIFICATION_ID)
+            else -> {
+                NotificationChannels.cancel(app, NOTIFICATION_ID)
+                // The last look: Android handles the cancel and then this post, in that order. It may
+                // count the post as an update and drop it, but nothing rings either way.
+                if (looksLeft == 0) NotificationGroups.post(app, NOTIFICATION_ID, quiet)
+            }
         }
         if (looksLeft == 0) return
         val look = Runnable { keepQuietly(app, quiet, posted = postNow, looksLeft = looksLeft - 1) }

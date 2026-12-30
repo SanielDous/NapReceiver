@@ -565,6 +565,33 @@ class ResumeAfterDeathTest {
         }
     }
 
+    /**
+     * The bound of the two tests above: should Android list the ringing notice for the whole second,
+     * the last look cancels it and posts the quiet one all the same, so that no notice is not what is
+     * left. The first look is the last one here.
+     */
+    @Test
+    fun theLastLookLeavesTheQuietNoticeStanding() {
+        Interruption.notifyEnded(context, Interruption.Ended.REPEATED, afterError = true, ringing = true)
+        assertTrue("it rings", notice().flags and Notification.FLAG_INSISTENT != 0)
+        // Past the pace of the posts: only the last look is meant here, not a dropped post.
+        SystemClock.sleep(2_500)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            Interruption.endedAcknowledged(
+                context,
+                Interruption.Ended.REPEATED,
+                afterError = true,
+                afterUpdate = false,
+                endedBeforeUpdate = false,
+                looksLeft = 0,
+            )
+        }
+        SystemClock.sleep(1_500)
+        val left = notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification
+        assertEquals("the notice stands quiet", 0, checkNotNull(left) { "no notice is left" }.flags and Notification.FLAG_INSISTENT)
+        assertNull(left.fullScreenIntent)
+    }
+
     /** The flags of the notice at this look; null while it does not stand. */
     private fun noticeFlags(): Int? =
         notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification?.flags
