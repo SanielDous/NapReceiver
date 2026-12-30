@@ -37,4 +37,5 @@ for k in $(seq 1 "$runs"); do
   [[ -n "${AFTER_EACH_RUN:-}" ]] && { bash "$AFTER_EACH_RUN" "$out/rep-$k" || echo "$AFTER_EACH_RUN failed."; }
   echo "::endgroup::"
 done
+bash "$(dirname "$0")/watch-sheds.sh" --stop "$out/shed-watch"
 exit "$status"

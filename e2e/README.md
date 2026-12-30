@@ -343,7 +343,7 @@ a lost ring or a notification that stays wrong. Which ids do not fail the run is
 and 40 (`NotificationChannelsTest`), which tests shed on purpose; reported without failing until PR #310 is merged, id 1, the monitoring
 notification. The lines come from `watch-sheds.sh`, which records them from the system log of the
 device; the logcat Gradle keeps per test is the buffer `main` only and does not hold them. A run
-whose recording has no line of NotificationService fails too. Because Android logs one shed in 5 s, any logged shed hides the others in the 5 s after it. `python3 -I e2e/test_shed_notifications.py`
+whose recording is not whole (nothing in it, or the recorder ended before the tests) fails too. Because Android logs one shed in 5 s, any logged shed hides the others in the 5 s after it. `python3 -I e2e/test_shed_notifications.py`
 checks the script.
 
 `start-camera.sh` uses Docker's host network, which works on Linux. On Docker Desktop (Windows,

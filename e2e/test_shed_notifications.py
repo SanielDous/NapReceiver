@@ -18,6 +18,7 @@ SYSTEM = (
     "--------- beginning of system\n12-25 09:59:59.000   682   714 I NotificationService: "
     "Cannot find enqueued record for key: 0|io.github.sanieldous.napreceiver.debug|1|null|10209\n"
 )
+END = "recording complete\n"
 APP = "io.github.sanieldous.napreceiver.debug"
 
 
@@ -29,12 +30,12 @@ def line(notification_id, package=APP, rate="5.95"):
 
 
 class ShedNotificationsTest(unittest.TestCase):
-    def run_on(self, logs, system=True):
+    def run_on(self, logs, system=True, end=True):
         with tempfile.TemporaryDirectory() as directory:
             for name, text in logs.items():
                 path = Path(directory, name)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text((SYSTEM if system else "") + text, encoding="utf-8")
+                path.write_text((SYSTEM if system else "") + text + (END if end else ""), encoding="utf-8")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 code = shed.main(["Shard 1", directory])
@@ -71,12 +72,26 @@ class ShedNotificationsTest(unittest.TestCase):
     def test_no_log_fails(self):
         code, out = self.run_on({"junit.xml": "<testsuite/>"})
         self.assertEqual(1, code)
-        self.assertIn("::error title=No system log", out)
+        self.assertIn("::error title=No whole system log", out)
 
     def test_a_log_without_a_line_of_the_service_fails(self):
         code, out = self.run_on({"run/notification-service.txt": "--------- beginning of system\n"}, system=False)
         self.assertEqual(1, code)
-        self.assertIn("::error title=No system log", out)
+        self.assertIn("::error title=No whole system log", out)
+
+    def test_a_recording_that_ends_early_fails(self):
+        code, out = self.run_on({"run/notification-service.txt": line(9001)}, end=False)
+        self.assertEqual(1, code)
+        self.assertIn("ends before the tests did", out)
+
+    def test_a_recorder_that_gave_up_fails(self):
+        code, out = self.run_on({"run/notification-service.txt": "recorder gave up: no device\n"})
+        self.assertEqual(1, code)
+        self.assertIn("gave up", out)
+
+    def test_one_broken_recording_of_two_fails(self):
+        code, _ = self.run_on({"a/notification-service.txt": "", "b/notification-service.txt": "recorder gave up: no device\n"})
+        self.assertEqual(1, code)
 
     def test_the_ignored_sheds_are_printed(self):
         _, out = self.run_on({"run/notification-service.txt": line(9001)})

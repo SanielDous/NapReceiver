@@ -21,8 +21,10 @@ run's verdict:
 - "report": reported with a warning, the run does not fail (1: the monitoring notification, until
   PR #310 paces it).
 Any other shed of the app fails the run, with an error annotation. So does a run whose
-recording holds no line of NotificationService at all: it writes some in every run with monitoring, so
-then the check could not see anything.
+recording could have missed one: without a line of NotificationService, without the note of
+watch-sheds.sh --stop that the recorder lived to the end of the tests, or with its note that it gave up.
+(A line naming the app is no condition: 2 of 55 tests with monitoring had none, and the release
+smoke is one test. The number of such lines is printed.)
 
 Android logs at most one shed in 5 s for the whole phone (MIN_PACKAGE_OVERRATE_LOG_INTERVAL), so
 any logged shed, an ignored or reported one included, hides every other shed in the 5 s after it.
@@ -40,6 +42,8 @@ LINE = re.compile(
     r"Package enqueue rate is [0-9.Ee+-]+\. Shedding (?P<user>-?\d+)\|(?P<package>[^|]+)\|(?P<id>-?\d+)\|"
 )
 SERVICE = re.compile(r" [VDIWEF] NotificationService *:")
+COMPLETE = "recording complete"
+GAVE_UP = "recorder gave up"
 IDS = Path(__file__).with_name("shed-ids.txt")
 
 
@@ -64,9 +68,28 @@ def logs(directory):
     return sorted(Path(directory).rglob("notification-service.txt"))
 
 
-def recorded(directory):
-    """Whether the recording holds any line of NotificationService: the proof that a shed would be seen."""
-    return any(SERVICE.search(log.read_text(encoding="utf-8", errors="replace")) for log in logs(directory))
+def unseen(directory):
+    """Why a shed could have been missed, or None if the recording is whole."""
+    found = logs(directory)
+    if not found:
+        return f"no recording below {directory}"
+    for log in found:
+        text = log.read_text(encoding="utf-8", errors="replace")
+        if not SERVICE.search(text):
+            return f"no line of NotificationService in {log.name}"
+        if GAVE_UP in text:
+            return f"{log.name}: the recorder gave up during the tests"
+        if COMPLETE not in text.splitlines():
+            return f"{log.name} ends before the tests did"
+    return None
+
+
+def app_lines(directory):
+    """How many lines of NotificationService name the app."""
+    return sum(
+        1 for log in logs(directory) for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+        if SERVICE.search(line) and PACKAGE in line
+    )
 
 
 def sheds(directory):
@@ -97,16 +120,17 @@ def main(arguments):
         print(__doc__, file=sys.stderr)
         return 2
     title, directory = arguments
-    if not recorded(directory):
-        line = f"{title}: no line of NotificationService recorded below {directory}, so dropped notification updates would not have been seen."
+    reason = unseen(directory)
+    if reason:
+        line = f"{title}: {reason}, so dropped notification updates could have been missed."
         print(line)
-        print(f"::error title=No system log to check::{line} See e2e/watch-sheds.sh.")
+        print(f"::error title=No whole system log to check::{line} See e2e/watch-sheds.sh.")
         return 1
     failing, reported, ignored = classify(sheds(directory))
     line = (
         f"{title}: {len(failing)} dropped updates of the app's notifications"
         f" ({len(reported)} more reported only, ids {sorted(REPORT_ONLY)};"
-        f" {len(ignored)} ignored, ids {sorted(IGNORED)})."
+        f" {len(ignored)} ignored, ids {sorted(IGNORED)}); {app_lines(directory)} lines name the app."
     )
     print(line)
     for text, number, name in failing + reported + ignored:

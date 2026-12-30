@@ -301,7 +301,7 @@ jobs:
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
             bash e2e/watch-sheds.sh shed-watch
-            ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS"
+            ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS" && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.
       - name: List the failed tests
@@ -441,7 +441,7 @@ jobs:
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
             bash e2e/watch-sheds.sh shed-watch
-            ./gradlew :app:connectedPlayReleaseAndroidTest --offline -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ReleaseSmokeTest -Pandroid.testInstrumentationRunnerArguments.releaseSmoke=true
+            ./gradlew :app:connectedPlayReleaseAndroidTest --offline -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ReleaseSmokeTest -Pandroid.testInstrumentationRunnerArguments.releaseSmoke=true && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
       - name: List the failed tests
         if: always()
         run: python3 -I e2e/junit-summary.py "Release build smoke" app/build/outputs/androidTest-results/
