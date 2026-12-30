@@ -181,16 +181,48 @@ class AlarmAfterRestartE2eTest {
     @Test
     fun aLostNotificationOfTheAlarmComesBack() {
         val oldPostedAt = leaveUnacknowledgedAlarm()
-        // Time for a slow emulator to take the notification away before the look.
+        // Time for a slow emulator to play the tone and take the notification away before the look.
+        MonitorService.alarmStandsForTestsMs = AUDIBLE_WAIT_MS
+        restart()
+        waitUntil("the alarm sounds and has its own notification", UI_MS) {
+            MonitorMode.alarmSounding && alarmPostedAt().let { it != null && it != oldPostedAt }
+        }
+        waitUntilTheToneIsSaidPlaying()
+        val firstPostedAt = alarmPostedAt()
+        assertTrue("not posted again yet", "posted again" !in DiagnosticLog.text())
+        notifications.cancel(ALARM_ID)
+        waitUntil("the notification of the alarm is back", AUDIBLE_WAIT_MS + UI_MS) { alarmPostedAt().let { it != null && it != firstPostedAt } }
+        assertAlarmStands()
+        assertTrue("by the look of the service", "posted again" in DiagnosticLog.text())
+        assertEquals("it alerts again", 0, checkNotNull(alarm()).flags and Notification.FLAG_ONLY_ALERT_ONCE)
+    }
+
+    /**
+     * The wait for the old notification ran out, and the first look after the post still saw the old
+     * one, which Android then takes away together with the lost post: the second look brings the
+     * notification of the alarm back.
+     */
+    @Test
+    fun afterAWaitThatRanOutTheSecondLookBringsTheNotificationBack() {
+        val oldPostedAt = leaveUnacknowledgedAlarm()
+        MonitorService.oldAlarmListedForTests = true
+        MonitorService.oldAlarmWaitForTestsMs = SHORT_WAIT_MS
         MonitorService.alarmStandsForTestsMs = LOOK_MS
         restart()
         waitUntil("the alarm sounds and has its own notification", UI_MS) {
             MonitorMode.alarmSounding && alarmPostedAt().let { it != null && it != oldPostedAt }
         }
         val firstPostedAt = alarmPostedAt()
-        assertTrue("not posted again yet", "posted again" !in DiagnosticLog.text())
+        // The second look takes this delay, with time for the steps below. On the main thread: behind
+        // the call that posted and planned the first look.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { MonitorService.alarmStandsForTestsMs = AUDIBLE_WAIT_MS }
+        SystemClock.sleep(LOOK_MS + STANDS_WATCH_MS)
+        waitUntilTheToneIsSaidPlaying()
+        assertTrue("the first look saw one and posted nothing", "posted again" !in DiagnosticLog.text())
+
+        MonitorService.oldAlarmListedForTests = false
         notifications.cancel(ALARM_ID)
-        waitUntil("the notification of the alarm is back", LOOK_MS + UI_MS) { alarmPostedAt().let { it != null && it != firstPostedAt } }
+        waitUntil("the notification of the alarm is back", AUDIBLE_WAIT_MS + UI_MS) { alarmPostedAt().let { it != null && it != firstPostedAt } }
         assertAlarmStands()
         assertTrue("by the look of the service", "posted again" in DiagnosticLog.text())
         assertEquals("it alerts again", 0, checkNotNull(alarm()).flags and Notification.FLAG_ONLY_ALERT_ONCE)
@@ -258,6 +290,19 @@ class AlarmAfterRestartE2eTest {
         waitUntil("the alarm screen opens", UI_MS) { Phone.resumed<AlarmActivity>() != null }
         assertAlarmStands()
         assertTrue("the old notification went with the start", goneAtTheStart)
+    }
+
+    /**
+     * The tone plays, and the notification says nothing else. While the tone is missing or has just
+     * come, the service writes that sentence into the notification or out of it: a post of its own,
+     * which would bring back a notification the test took away.
+     */
+    private fun waitUntilTheToneIsSaidPlaying() {
+        val missing = context.getString(R.string.alarm_tone_missing)
+        waitUntil("the tone plays and the notification does not say it is missing", UI_MS) {
+            Phone.alarmAudibleProblem().isEmpty() && !MonitorMode.alarmToneMissing &&
+                alarm()?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.contains(missing) == false
+        }
     }
 
     private fun startConnected(): TcpRelay {
@@ -359,7 +404,10 @@ class AlarmAfterRestartE2eTest {
         const val LONG_WAIT_MS = 60_000L
 
         /** The same, where the test sees its end: past the first sound on a slow emulator. */
-        const val AUDIBLE_WAIT_MS = 8_000L
+        const val AUDIBLE_WAIT_MS = 15_000L
+
+        /** The same, where nothing has to happen before it ends. */
+        const val SHORT_WAIT_MS = 1_000L
 
         /** For [MonitorService.alarmStandsForTestsMs]. */
         const val LOOK_MS = 5_000L
