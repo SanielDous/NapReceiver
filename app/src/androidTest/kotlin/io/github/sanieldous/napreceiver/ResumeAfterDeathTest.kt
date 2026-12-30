@@ -398,10 +398,13 @@ class ResumeAfterDeathTest {
         open()
         waitForTag("home_start")
         MonitorService.refuseForegroundForTests = true
+        leaveAlarmNotification()
         marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
 
         restart()
         val ended = notice()
+        // Nothing sounds that its "acknowledge" could end; the tap would resume monitoring.
+        waitUntil("the alarm notification of the dead process is gone", 5_000) { alarmNotification() == null }
         assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
         // With no service to sound the alarm, the notice rings by itself until it is seen.
         assertTrue(ended.flags and Notification.FLAG_INSISTENT != 0)
@@ -442,6 +445,7 @@ class ResumeAfterDeathTest {
         waitForTag("home_start")
         MonitorService.refuseForegroundForTests = true
         // The camera of the run has been deleted meanwhile: the alarm that says monitoring ended.
+        leaveAlarmNotification()
         marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
         val burst = UpdateBurst(context).apply { start() }
         try {
@@ -457,6 +461,7 @@ class ResumeAfterDeathTest {
         val ended = notice()
         assertTrue("the notice rings: flags ${ended.flags}", ended.flags and Notification.FLAG_INSISTENT != 0)
         assertTrue("the notice has the alarm screen", ended.fullScreenIntent != null)
+        assertNull("the alarm notification of the dead process is gone", alarmNotification())
         // Android 16 marks a notification it bundles silent, which takes its sound and alarm screen.
         assertTrue("the notice is not made silent: flags ${ended.flags}", ended.flags and FLAG_SILENT == 0)
         // Posted once, ringing: no quiet post before it that would make the ringing one an update.
@@ -1200,6 +1205,19 @@ class ResumeAfterDeathTest {
 
     private fun backNotification(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == MonitorService.NOTIFICATION_BACK }?.notification
+
+    /** The alarm notification of a process that died under an alarm. */
+    private fun leaveAlarmNotification() {
+        notifications.notify(
+            NOTIFICATION_ALARM,
+            Notification.Builder(context, NotificationChannels.ALARM)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(context.getString(R.string.alarm_title))
+                .setOngoing(true)
+                .build(),
+        )
+        waitUntil("the old alarm notification stands", 5_000) { alarmNotification() != null }
+    }
 
     private fun alarmNotification(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ALARM }?.notification
