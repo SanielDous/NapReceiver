@@ -85,6 +85,10 @@ internal fun ComposeTestRule.tapAfterTyping(tag: String, tryMs: Long = TAP_TRY_M
  * had gone, and the test waited in vain for the next page (big run 51234775766, API 37.2, five
  * tests of CameraFlowUiTest, each in one of three runs). A person sees the button go and taps
  * where it is now; this waits for the same.
+ *
+ * The first button on the page after "Continue" needs it too: the keyboard still slides away there,
+ * and a made-up check has passed by then, while a real one takes seconds (big run 51821537087, API
+ * 35: "Streams" tapped within 0.3 s of the keyboard being told to hide, and no page opened).
  */
 internal fun ComposeTestRule.tapWhenAtRest(tag: String) {
     waitUntilAtRest(tag)
