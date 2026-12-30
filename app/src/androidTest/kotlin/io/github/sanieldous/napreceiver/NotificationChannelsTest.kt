@@ -98,14 +98,21 @@ class NotificationChannelsTest {
                 .setContentTitle("Connection back")
                 .build(),
         )
-        waitUntil { notifications.activeNotifications.count { it.notification.channelId == OLD_CHANNEL } == 2 }
+        // The notification of the burst below stands from here on, so that each post of the burst is
+        // an update Android may drop: on Android 13 and 14 one that is only queued does not count.
+        notifications.createNotificationChannel(NotificationChannel(BURST_CHANNEL, "Burst", NotificationManager.IMPORTANCE_LOW))
+        notifications.notify(BURST_ID, burstNotification(0))
+        waitUntil {
+            val active = notifications.activeNotifications
+            active.count { it.notification.channelId == OLD_CHANNEL } == 2 && active.any { it.id == BURST_ID }
+        }
         // Moving posts both notifications again with their ids, which Android counts as updates, and
         // Android drops updates while an app posts more than five a second (mMaxPackageEnqueueRate,
         // an average that decays with the time since the last post). The test before this one in
         // its shard leaves the rate above that: CI 51351116915, "Package enqueue rate is 6.85.
         // Shedding ...|1|" at 14:27:45, and both moved notifications dropped a second later
         // ("Cannot find enqueued record ...|2|", "...|3|"). On a phone the notifications of before
-        // stood for hours before the update. After 3 s without a post, the test's own two posts
+        // stood for hours before the update. After 3 s without a post, the test's own posts
         // stay below the limit; the burst below then drives it above on purpose, for the moves only.
         SystemClock.sleep(RATE_DECAYS_MS)
         // The wait above also counts a notification Android has only queued: activeNotifications
@@ -119,13 +126,14 @@ class NotificationChannelsTest {
         if (!before.containsAll(setOf(ALARM_ID, NOTICE_ID))) {
             throw AssertionError("Android dropped the test's own post before the app ran: on the old channel ${before.sorted()}\n${diagnosis()}")
         }
+        assertTrue("the notification of the burst stands", notifications.activeNotifications.any { it.id == BURST_ID })
 
-        notifications.createNotificationChannel(NotificationChannel(BURST_CHANNEL, "Burst", NotificationManager.IMPORTANCE_LOW))
+        // Android 13 and 14 count a post only when it is shown, up to 200 ms after the call. With a
+        // pause between them the first posts count while the burst still runs, so that the update
+        // Android drops first, the only one it logs within 5 s, is one of the burst and not a move.
         repeat(BURST) { n ->
-            notifications.notify(
-                BURST_ID,
-                Notification.Builder(context, BURST_CHANNEL).setSmallIcon(R.drawable.ic_stat_monitor).setContentTitle("Update $n").build(),
-            )
+            notifications.notify(BURST_ID, burstNotification(n + 1))
+            SystemClock.sleep(BURST_PAUSE_MS)
         }
         NotificationChannels.ensure(context)
 
@@ -145,6 +153,9 @@ class NotificationChannelsTest {
         assertEquals("Connection back", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertNull(notifications.getNotificationChannel(OLD_CHANNEL))
     }
+
+    private fun burstNotification(n: Int): Notification =
+        Notification.Builder(context, BURST_CHANNEL).setSmallIcon(R.drawable.ic_stat_monitor).setContentTitle("Update $n").build()
 
     /** Whether a monitoring service of an earlier test still runs: it cancels the app's ids 2 and 3. */
     @Suppress("DEPRECATION") // getRunningServices still lists the app's own services.
@@ -201,8 +212,13 @@ class NotificationChannelsTest {
         const val BURST_CHANNEL = "test_burst"
         const val BURST_ID = 40
 
-        /** Enough accepted updates to bring Android's estimate below its limit from any start. */
-        const val BURST = 40
+        /**
+         * Enough updates to bring Android above its limit from any start: its average gap begins at
+         * 1000 s and keeps 0.8 of itself per post on Android 13 and 14, so 0.2 s takes about 38
+         * posts, after the 200 ms (20 posts) in which none counts yet.
+         */
+        const val BURST = 80
+        const val BURST_PAUSE_MS = 10L
         const val WAIT_MS = 10_000L
         const val POLL_MS = 100L
         const val RATE_DECAYS_MS = 3_000L

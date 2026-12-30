@@ -182,7 +182,8 @@ class NotificationRateE2eTest {
             val writes = ongoingWrites(fromWallMs)
             val shown = writes.map { it - fromWallMs }
             Log.i(TAG, "writes of the ongoing notification at $shown ms")
-            val busiest = writes.maxOfOrNull { start -> writes.count { it in start until start + WINDOW_MS } } ?: 0
+            assertTrue("the log shows the writes of the burst", writes.isNotEmpty())
+            val busiest = writes.maxOf { start -> writes.count { it in start until start + WINDOW_MS } }
             assertTrue("at most $MAX_PACED_PER_SECOND writes in any second: $shown ms", busiest <= MAX_PACED_PER_SECOND)
         }
     }
@@ -341,7 +342,7 @@ class NotificationRateE2eTest {
         const val ROUNDS = 20
         const val TAP_PAUSE_MS = 30L
 
-        /** 31 taps: three per round, each round a mute and an unmute. */
+        /** Three taps per round (ask, mute, unmute), and two more that leave it muted: 32 taps. */
         const val MUTE_ROUNDS = 10
 
         /** The pace is 500 ms; the times in the log are Android's, taken a little after the post. */
