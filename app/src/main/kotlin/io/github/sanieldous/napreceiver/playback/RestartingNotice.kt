@@ -25,6 +25,9 @@ import io.github.sanieldous.napreceiver.R
  * update of the app ([io.github.sanieldous.napreceiver.UpdateReceiver]) takes it away, since the
  * new version either resumes or says that monitoring ended.
  *
+ * Posted once and never updated: whoever could post it again took it away first. Android sheds only
+ * updates of a notification that stands (issue #275), so this one is never lost to the rate.
+ *
  * After PR #366 (one summary for every notice): post with `NotificationGroups.post(context,
  * NOTIFICATION_ID, notification)` and take away with `NotificationGroups.cancel(context,
  * NOTIFICATION_ID)`.
@@ -69,6 +72,6 @@ object RestartingNotice {
 
     /** Monitoring runs again, ended in a way that says so, or was started or stopped by the user. */
     fun cancel(context: Context) {
-        runCatching { context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+        runCatching { NotificationChannels.cancel(context, NOTIFICATION_ID) }
     }
 }
