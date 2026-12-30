@@ -346,9 +346,17 @@ case_kill-under-alarm() {
   to_background
   camera_away || { fail "the test camera did not stop"; return 1; }
   step expectAlarm || return 1
-  # The alarm switched the screen on. Off again, so that only a new alarm can open the screen.
-  sh input keyevent KEYCODE_SLEEP > /dev/null
-  sleep 7
+  # The alarm switched the screen on. Off again, so that only a new alarm can open the screen. Not at
+  # once: a sleep key while the screen still comes on is lost (run 52805801021, 0.2 s after the wake).
+  local tries=0
+  while ((tries < 3)); do
+    tries=$((tries + 1))
+    sleep 3
+    sh input keyevent KEYCODE_SLEEP > /dev/null
+    sleep 7
+    screen_on || break
+  done
+  note "switched the screen off, tries: $tries"
   local pid new deadline
   pid=$(app_pid)
   evidence "before"
