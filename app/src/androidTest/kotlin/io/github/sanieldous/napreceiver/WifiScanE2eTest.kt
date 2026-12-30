@@ -20,9 +20,9 @@ import org.junit.runner.RunWith
  * a session that plays. On the images of API 33 to 36 such a scan takes about 3.8 s, in which nothing
  * of the camera arrives; "no outage" cannot be asked there: at the shortest detection time (3 s)
  * "Unterbrochen" is what F19 demands, and it came 3 s after the last data (big run 52663675394). On
- * API 37.2 a scan took 8.6 s and the connection held for the 5 s watched. That whole seconds are lost
- * is the emulator's virtual Wi-Fi; how a real one behaves during a scan is a device test (spec
- * 13.5), and whether a short gap may be heard is the owner's question of issue #381. So the length of
+ * API 37.2 a scan takes about 8.6 s, and some of them were an outage as well (big run 52672697472).
+ * That whole seconds are lost is the emulator's virtual Wi-Fi; how a real one behaves during a scan is a device test (spec
+ * 13.5). A short gap may be heard once (N8, the owner's decision in issue #381). So the length of
  * the stall and whether it became an outage are logged, not asserted.
  *
  * Only the big run runs this class (bigRunOnly in e2e/shard-args.sh).
