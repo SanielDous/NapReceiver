@@ -345,7 +345,7 @@
     <string name="notice_resumed_minutes">O monitoramento ficou interrompido por cerca de %1$d min e está ativo de novo.</string>
     <string name="notice_after_error">O app tinha parado depois de um erro.</string>
     <string name="notice_restarting_title">Reiniciando o monitoramento</string>
-    <string name="notice_restarting_text">A reprodução travou, por isso o app está reiniciando. Se este aviso ainda estiver aqui daqui a um minuto, nada está sendo monitorado: abra o app e inicie o monitoramento.</string>
+    <string name="notice_restarting_text">A reprodução travou, por isso o app está reiniciando. Se este aviso ainda estiver visível daqui a um minuto, nada está sendo monitorado: abra o app e inicie o monitoramento.</string>
     <string name="notice_ended_title">Monitoramento encerrado inesperadamente</string>
     <string name="notice_ended_text">Nada está sendo monitorado agora. Toque para iniciar o monitoramento de novo.</string>
     <string name="notice_ended_repeated">O app parou várias vezes seguidas, então não inicia mais o monitoramento sozinho. Nada está sendo monitorado agora. Toque para iniciar o monitoramento de novo.</string>
