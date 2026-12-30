@@ -163,6 +163,34 @@ class ResumeAfterDeathTest {
 
         val restartedAt = SystemClock.elapsedRealtime()
         restart()
+        // F11: no "stop" beside the alarm, though the service went in front a moment before with a
+        // notification that had one. The service takes the button away at once, before it posts the
+        // alarm notification (issue #275: the removal never waits for the pace). But Android does
+        // not promise to show them in that order: a notification posted with startForeground goes
+        // through the activity manager's own handler, so the older one with "stop" can land after
+        // the one without. The service writes the latter once more after half a second, which puts
+        // it right. So the button may show for up to a second beside the alarm, and never after.
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (true) {
+            val active = notifications.activeNotifications
+            if (active.any { it.id == NOTIFICATION_ALARM }) {
+                assertTrue("the ongoing notification stands beside the alarm", active.any { it.id == NOTIFICATION_ONGOING })
+                break
+            }
+            assertTrue("the alarm notification comes", SystemClock.elapsedRealtime() < deadline)
+            SystemClock.sleep(ALARM_POLL_MS)
+        }
+        SystemClock.sleep(BUTTON_GONE_MS)
+        val watchUntil = SystemClock.elapsedRealtime() + NO_BUTTON_WATCH_MS
+        while (SystemClock.elapsedRealtime() < watchUntil) {
+            val ongoing = notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
+            assertTrue("the ongoing notification stands beside the alarm", ongoing != null)
+            assertTrue(
+                "no button beside the alarm: ${ongoing?.actions?.map { it.title }}",
+                ongoing?.actions.isNullOrEmpty(),
+            )
+            SystemClock.sleep(ALARM_POLL_MS)
+        }
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         // The tone itself, on the alarm stream, not only the flag of the app.
         waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
@@ -1152,6 +1180,14 @@ class ResumeAfterDeathTest {
 
         /** The id of the alarm notification of the service. */
         const val NOTIFICATION_ALARM = 2
+
+        /** The id of the ongoing notification of the service. */
+        const val NOTIFICATION_ONGOING = 1
+        const val ALARM_POLL_MS = 10L
+
+        /** The service's second write comes 500 ms after the first; not a longer wait than this. */
+        const val BUTTON_GONE_MS = 1_000L
+        const val NO_BUTTON_WATCH_MS = 1_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

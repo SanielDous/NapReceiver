@@ -438,7 +438,7 @@ class CameraPicturesTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
         next()
         waitFor("camera_check_passed")
-        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_streams")
         waitFor("camera_streams_apply")
         compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
         compose.onNodeWithTag("camera_streams_apply").performClick()

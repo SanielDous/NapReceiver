@@ -373,13 +373,14 @@ class SettingsUiTest {
     @Test
     fun aLowBatteryIsReportedWhileMonitoring() {
         try {
+            SettingsStore(context).save(AppSettings(lowBatteryPercent = BATTERY_WARNING_PERCENT))
             shell("dumpsys battery unplug")
-            shell("dumpsys battery set level 12")
+            shell("dumpsys battery set level $LOW_BATTERY")
             DiagnosticLog.clear()
 
             ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
-            compose.waitUntil(30_000) { "12 %" in MonitorMode.batteryText }
-            assertTrue(DiagnosticLog.text(), "battery warning LOW at 12 %" in DiagnosticLog.text())
+            compose.waitUntil(30_000) { "$LOW_BATTERY %" in MonitorMode.batteryText }
+            assertTrue(DiagnosticLog.text(), "battery warning LOW at $LOW_BATTERY %" in DiagnosticLog.text())
             waitForTag("home_battery_warning")
             // A battery warning is no outage.
             compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -422,6 +423,14 @@ class SettingsUiTest {
     }
 
     private companion object {
+        /**
+         * The battery the test sets, below the app's own threshold and above the 20 % at which
+         * Android itself warns: SystemUI of the images of Android 15 and 16 crashes on its own
+         * warning ("Unknown authority com.google.android.flipendo.api").
+         */
+        const val LOW_BATTERY = 25
+        const val BATTERY_WARNING_PERCENT = 30
+
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val SETTINGS_PREFERENCES = "settings"
 

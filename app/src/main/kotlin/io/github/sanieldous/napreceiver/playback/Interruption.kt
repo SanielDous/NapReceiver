@@ -211,7 +211,7 @@ object Interruption {
     }
 
     fun cancel(context: Context) {
-        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        NotificationChannels.cancel(context, NOTIFICATION_ID)
     }
 
     private fun builder(context: Context, channel: String, title: String, text: String): Notification.Builder {
