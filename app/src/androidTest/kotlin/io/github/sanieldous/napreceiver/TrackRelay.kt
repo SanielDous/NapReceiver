@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver
 
+import android.os.SystemClock
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -49,9 +50,20 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
     @Volatile
     var audio: Boolean = true
 
-    /** RTP packets of the sound passed on to the app, and those dropped without [audio]. */
+    /** RTP packets of the sound passed on to the app, and those dropped without [audio] or by [audioEveryMs]. */
     val audioPackets = AtomicInteger()
     val droppedAudioPackets = AtomicInteger()
+
+    /**
+     * With more than 0, at most one RTP packet of the sound passes per this many ms and the rest
+     * are dropped: the sparse packets of a camera that suppresses its pauses but still sends a
+     * frame now and then (Opus DTX: one every 400 ms; AMR: a silence descriptor every 160 ms).
+     */
+    @Volatile
+    var audioEveryMs: Long = 0
+
+    @Volatile
+    private var lastAudioPassedAtMs = 0L
 
     /** Whether the picture of the camera reaches the app. */
     @Volatile
@@ -289,6 +301,15 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
                 if (!audio) {
                     droppedAudioPackets.incrementAndGet()
                     return false
+                }
+                val every = audioEveryMs
+                if (every > 0) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAudioPassedAtMs < every) {
+                        droppedAudioPackets.incrementAndGet()
+                        return false
+                    }
+                    lastAudioPassedAtMs = now
                 }
                 audioPackets.incrementAndGet()
             }

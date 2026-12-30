@@ -71,16 +71,18 @@ public class TimedSocketFactory internal constructor(
         onRtpInfoSummary: (entries: Int, matched: Int, laterTicks: Map<Int, Long>) -> Unit = { _, _, _ -> },
         /** Issue #301: each packet of the sound as it is read, for [SoundLag]; only with [guardRtp]. */
         onAudioPacket: (timestamp: Long, clockHz: Int) -> Unit = { _, _ -> },
+        /** Issue #312: the picture and the sound share this payload type, so [onAudioPacket] stays silent for it. */
+        onSharedPayloadType: (payloadType: Int) -> Unit = {},
         tls: CameraTls? = null,
         network: (host: String?) -> CameraNetwork?,
     ) : this(
         connectTimeoutMs,
         { traffic ->
-            CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onAudioPacket, onRenumbered) else null)
+            CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onAudioPacket, onSharedPayloadType, onRenumbered) else null)
         },
         network,
         tls,
-        newGuard = { if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onAudioPacket, onRenumbered) else null },
+        newGuard = { if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onAudioPacket, onSharedPayloadType, onRenumbered) else null },
     )
 
     /**

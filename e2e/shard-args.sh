@@ -17,7 +17,7 @@ package=io.github.sanieldous.napreceiver
 # Expected with all of them, from the larger of the times in CI 51821767677 and 52652210027:
 # about 1060 / 1045 / 1040 / 1075 / 1070 / 1060 s, counting
 #   in shard 1 SilentNetworkE2eTest (about 90 s),
-#   in shard 3 StuckPlayerE2eTest (60 s) and WedgedPlaybackE2eTest (125 s),
+#   in shard 3 StuckPlayerE2eTest (60 s; about 100 s since its quiet camera outlasts Media3's detector) and WedgedPlaybackE2eTest (125 s),
 #   in shard 6 AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s),
 #   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (45 s).
 # 30.12.2026: AlarmPlayerTest (63 s) and MediaCardTest (33 s) went from the catch-all to shard 5, which
@@ -57,6 +57,8 @@ package=io.github.sanieldous.napreceiver
 #   shard 1 for ShortHoldE2eTest of #286 (about 110 s in run 51321118532), named at its end;
 #   shard 6, the catch-all, for ScreenMatrixTest of #296 (21 s in CI 51372116996, where #296 also
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
+# StuckPlayerE2eTest (#312, about 60 s) is named in shard 3, the shortest in CI run 51800453189 of
+# #364 (15.5 min on the clock), where the catch-all shard 6 took 28.5 min of its 30.
 shard1=(
   OutageE2eTest
   AlarmRepeatE2eTest
@@ -92,6 +94,7 @@ shard3=(
   NavigationUiTest
   PictureInPictureLifecycleE2eTest
   ServiceNoticesE2eTest
+  StuckPlayerE2eTest
   LeaveHintE2eTest
 )
 shard4=(
