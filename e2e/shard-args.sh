@@ -19,7 +19,7 @@ package=io.github.sanieldous.napreceiver
 #   in shard 1 SilentNetworkE2eTest (about 90 s),
 #   in shard 3 StuckPlayerE2eTest (60 s; about 100 s since its quiet camera outlasts Media3's detector) and WedgedPlaybackE2eTest (125 s),
 #   in shard 6 AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s),
-#   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (20 s).
+#   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (45 s).
 # Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
 # than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
 # the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
