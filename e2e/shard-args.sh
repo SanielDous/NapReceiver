@@ -14,10 +14,12 @@ package=io.github.sanieldous.napreceiver
 # 51815009218; CI 51809089535 was cancelled by the limit). The first run of the new lists (CI
 # 51821767677) had 938 / 1018 / 815 / 1003 / 959 / 842 s of tests and took 18 to 22 minutes on the
 # clock. Three classes then left the catch-all again, to make room for the pull requests still open.
-# Expected with all of them: 1043 / 1018 / 1000 / 1003 / 1048 / 1054 s, counting at the end of
-# shard 3 StuckPlayerE2eTest (60 s) and WedgedPlaybackE2eTest (125 s), and in shard 6
-# AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s), NotificationRateE2eTest (51 s),
-# BasicSignInE2eTest (21 s), NoticeGroupE2eTest (20 s) and UnplayablePictureE2eTest (12 s).
+# Expected with all of them, from the larger of the times in CI 51821767677 and 52652210027:
+# about 1060 / 1045 / 1040 / 1075 / 1070 / 1060 s, counting
+#   in shard 1 SilentNetworkE2eTest (about 90 s),
+#   in shard 3 StuckPlayerE2eTest (60 s) and WedgedPlaybackE2eTest (125 s),
+#   in shard 6 AlarmBesideBundleE2eTest (207 s), AlarmScreenCloseE2eTest (95 s),
+#   NotificationRateE2eTest (51 s), BasicSignInE2eTest (21 s) and NoticeGroupE2eTest (20 s).
 # Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
 # than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
 # the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
@@ -52,6 +54,8 @@ package=io.github.sanieldous.napreceiver
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
 shard1=(
   OutageE2eTest
+  AlarmRepeatE2eTest
+  AlarmFromServiceE2eTest
   CameraFlowUiTest
   ReturnSoonerE2eTest
   HearingAndChecksUiTest
@@ -59,9 +63,6 @@ shard1=(
   RtspsE2eTest
   IdlePhoneE2eTest
   ShortHoldE2eTest
-  AlarmRepeatE2eTest
-  AlarmFromServiceE2eTest
-  VideoAfterHoursE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
@@ -75,10 +76,11 @@ shard2=(
   HomeLayoutUiTest
   VideoRepairE2eTest
   StreamFormatsE2eTest
+  LeaveHintE2eTest
   ResumeAfterDeathTest
 )
 shard3=(
-  FullScreenControlsE2eTest
+  VideoAfterHoursE2eTest
   MonitoringE2eTest
   BackgroundFallbackE2eTest
   DecoderErrorE2eTest
@@ -90,6 +92,7 @@ shard3=(
 shard4=(
   NotificationPictureE2eTest
   CameraSoundE2eTest
+  FullScreenControlsE2eTest
   AlarmToneE2eTest
   SoundLagE2eTest
 )
@@ -109,7 +112,6 @@ shard5=(
   CameraRestartE2eTest
   LanguageChangeE2eTest
   AlarmLeavesScreensTest
-  LeaveHintE2eTest
 )
 
 # Classes that only the big run runs (e2e/big-run on the branch ci/big-run), never a shard of a
