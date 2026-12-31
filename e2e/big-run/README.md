@@ -74,11 +74,13 @@ calls it, and a step in "Report" that judges its results with `verdict.py job`.
 ### Runners
 
 GitHub runs 20 jobs of a public repository at once, for all workflows together, and the pull
-requests need theirs: a pull request's CI holds 8 at its widest (seven shards and the release smoke
-test). So the matrix runs at most 11 jobs at once by default (input `parallel`, 1 to 16; it sets
-`max-parallel`), and block 7 one more: 12, which leaves 8 for one pull request. With 7 at once the
-full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 and fewer
-shards about 5 to 6. Start one run of the big run at a time, and cancel a run you no longer need; while
+requests need theirs: a pull request's CI holds 9 at its widest (eight shards and the release smoke
+test). So the matrix runs at most 10 jobs at once by default (input `parallel`, 1 to 16; it sets
+`max-parallel`), and block 7 one more: 11, which leaves 9 for one pull request. With 7 at once the
+full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 and
+seven shards five and a half (run 52875686195: 147 jobs); expect about 6 with 11 and eight shards. Each
+shard more is one job per Android version, one for the release build and one per fault of the
+counter-proof that runs the suite, each with about 5 minutes of its own beside the tests. Start one run of the big run at a time, and cancel a run you no longer need; while
 it runs, start the CI of one pull request at a time.
 
 Block 8 runs only the classes that need no switch of debug builds: the release build is not
