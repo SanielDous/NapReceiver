@@ -171,7 +171,8 @@ Every case begins clean (`am force-stop`, `pm clear`, permissions granted again,
 installed) and puts the device back in a trap (Doze, battery, standby bucket, battery saver, Wi-Fi,
 screen). A failed case does not stop the next. The evidence of each case is in
 `<out>/rep-<k>/evidence/<case>/`: the output of every step, the services and notifications of the app
-before and after, the window and a screenshot when a step failed, the logcat, and the app's log as
+before and after, the window and a screenshot when a step failed, the logcat, the event log (`events.txt`; its
+`input_interaction` lines say which window got a tap), and the app's log as
 each step saw it (`app-log/`).
 
 The workflow builds the current build with `-PappVersion=99.0.0` (it must have the higher

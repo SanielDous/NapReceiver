@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by lifecycle.sh when it runs against the APK exactly as it ships (LIFECYCLE_BUILD=shipped,
-# block 8, issue #417). R8 has shrunk and renamed that app, so no test can attach to it: the cases stay
+# block 9, issue #417). R8 has shrunk and renamed that app, so no test can attach to it: the cases stay
 # those of lifecycle.sh, but every step of LifecycleSteps is replaced by a function below that looks from
 # outside: at the connections to the test camera, at what Android plays, at the notifications, the
 # screen in front and the process.
@@ -64,6 +64,11 @@ settings_kept() {
   [[ -s "$dir/settings-before.txt" ]] || { fail "the stored settings were not read before; the case would prove nothing"; return 1; }
   cmp -s "$dir/settings-before.txt" "$dir/settings-now.txt" || fail "the stored settings changed (settings-before.txt, settings-now.txt)"
 }
+
+# A new notification can stand over the screen for about 6 seconds. While it closes, Android's window
+# can take a tap anywhere on the screen, and the app never sees it (big run 53038624064, trial
+# 53044789396). So a tap that is made only once waits until it is gone.
+heads_up_gone() { sleep 10; }
 
 # Taps the button if the window in front shows it now.
 tap_now() { # tap_now <text>
@@ -172,6 +177,7 @@ outside_expectAlarmAgain() {
 
 # "Acknowledge" on the alarm screen, by a tap: the sound and the notification go and stay away.
 acknowledged_by_hand() { # acknowledged_by_hand <id>
+  heads_up_gone
   tap "$(words action_acknowledge)" || return 1
   wait_for 10 "the alarm is silent once acknowledged" alarm_is_silent || return 1
   local until=$((SECONDS + 6)) looks=0
@@ -368,9 +374,7 @@ soak_hang() { # shorter than detection time and grace period (3 + 10 s): no alar
 
 soak_stop() {
   open_app || return 1
-  # The end of an alarm brings a notification that stands over the app for about 6 seconds. While
-  # it closes, a tap anywhere on the screen can be lost to it.
-  sleep 10
+  heads_up_gone
   tap "$(words action_stop)" || return 1
   # The question's button has the name of the one that asked, so the question itself is looked for.
   shows "question" "$(words stop_question_title)" || { fail "one tap on stop did not bring the question"; return 1; }

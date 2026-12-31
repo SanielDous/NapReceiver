@@ -80,7 +80,7 @@ out=$2
 here=$(cd "$(dirname "$0")" && pwd)
 # The build the cases run on:
 #   debug      the debug build (block 3)
-#   shipped    the release build with R8, byte for byte as release-tests.sh leaves it (block 8, issue
+#   shipped    the release build with R8, byte for byte as release-tests.sh leaves it (block 9, issue
 #              #417): no test attaches to it, every step is judged from outside (shipped.sh)
 #   r8-tests   the release build with R8 and rules for what the tests use, debuggable by its manifest
 #              alone: the switches for tests work in it, so it runs what `shipped` cannot (the wedge)
@@ -1076,6 +1076,16 @@ run_case() { # in a subshell
   timeout 60 adb logcat -b all -c > /dev/null 2>&1
   "case_$case"
   local result=$?
+  # The event log also says which window got a tap (input_interaction).
+  timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+  # Block 9 has no log of the app that would name a crash. These cases crash it on purpose, and
+  # update-to-minified looks for itself.
+  if [[ "$build" == shipped || "$build" == r8-tests ]]; then
+    case "$case" in
+      crash | give-up-under-alarm) ;;
+      *) no_crash ;;
+    esac
+  fi
   # A check that failed and went on (fail without return) fails the case as well.
   [[ -s "$dir/failure.txt" ]] && result=1
   # What the app's steps kept, before the next case clears it.
