@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.playback.OffThreadCodecFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +37,8 @@ import java.nio.ByteBuffer
  * Measured on API 36 on 31.12.2026, crashes per decoder failure, before and with the app's own
  * memory for the input ([io.github.sanieldous.napreceiver.core.video.StagedInput]):
  * a held buffer 24 of 36, then 0 of 40000; queueing 21 of about 3070, then 18 of about 19100.
+ * The 0 holds by construction: that test never queues, so it no longer touches the decoder's
+ * memory. It guards against going back; only the queueing test measures what remains.
  */
 @RunWith(AndroidJUnit4::class)
 @OptIn(UnstableApi::class)
@@ -95,9 +98,11 @@ class FailedDecoderCrashE2eTest {
                     adapter.release()
                 }
                 // Only a decoder that fails by itself can show anything. The image of API 37.2 decodes
-                // H.265; on the older ones a decoder that does not fail is a finding, no skip.
-                if (round == 1 && Build.VERSION.SDK_INT >= ANDROID_17) {
-                    assumeTrue("the H.265 decoder of this image decodes: ${decoder.name}", outcome != null)
+                // H.265; on the older ones a decoder that does not fail is a finding, no skip, and
+                // it is told at once, not after every round has waited for a failure.
+                if (round == 1) {
+                    val decodes = "the H.265 decoder of this image does not fail: ${decoder.name}"
+                    if (Build.VERSION.SDK_INT >= ANDROID_17) assumeTrue(decodes, outcome != null) else assertNotNull(decodes, outcome)
                 }
                 errors.merge(outcome ?: "no failure", 1, Int::plus)
                 if (round % LOG_EVERY == 0 || round <= FIRST_ROUNDS) {

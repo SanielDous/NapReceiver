@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -108,5 +109,20 @@ class StagedInputTest {
             input.fill(0, 0, capacity) { codecs }
             assertContentEquals(sample, codecs.all())
         }
+    }
+
+    @Test
+    fun `no memory is an exception, as any failure of the decoder, and the next try may work`() {
+        var full = true
+        val input = StagedInput { capacity -> if (full) throw OutOfMemoryError("full") else ByteBuffer.allocateDirect(capacity) }
+        val codecs = codecs()
+        // An Exception, not an Error: GatedVideoRenderer keeps only those from the player.
+        val failure = assertFailsWith<IllegalStateException> { input.handOut(0, codecs) }
+        assertIs<OutOfMemoryError>(failure.cause)
+        assertFailsWith<IllegalStateException> { input.fill(0, 0, 1) { error("not asked for") } }
+        full = false
+        assertNotNull(input.handOut(0, codecs)).put(7).flip()
+        input.fill(0, 0, 1) { codecs }
+        assertEquals(7, codecs.get(0))
     }
 }

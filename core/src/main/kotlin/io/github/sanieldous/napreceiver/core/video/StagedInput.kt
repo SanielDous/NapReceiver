@@ -17,7 +17,7 @@ import java.nio.ByteBuffer
  * Media3 holds one input buffer at a time, so one is enough here. The memory is kept from sample
  * to sample. Used from the playback thread only.
  */
-public class StagedInput {
+public class StagedInput(private val allocate: (Int) -> ByteBuffer = ByteBuffer::allocateDirect) {
     private var memory: ByteBuffer? = null
 
     /** [memory], cut to the capacity of the decoder's buffer. */
@@ -30,7 +30,9 @@ public class StagedInput {
     /**
      * What to write the next sample into, in place of [codecs], the decoder's input buffer [index]:
      * empty and exactly as large, so that a sample too large for the decoder is still found out.
-     * Null if the decoder gave none.
+     * Null if the decoder gave none. Throws an [IllegalStateException] if the phone has no memory
+     * for it: an [OutOfMemoryError] would pass the renderer, which stops exceptions only, and end
+     * the app; this way only the picture fails, and the sound plays on.
      */
     public fun handOut(index: Int, codecs: ByteBuffer?): ByteBuffer? {
         stagedIndex = NONE
@@ -64,13 +66,19 @@ public class StagedInput {
 
     /** New memory only when a decoder's buffer is larger than every one before. */
     private fun cut(capacity: Int): ByteBuffer {
-        val whole = memory?.takeIf { it.capacity() >= capacity } ?: ByteBuffer.allocateDirect(capacity).also { memory = it }
+        val whole = memory?.takeIf { it.capacity() >= capacity } ?: allocated(capacity).also { memory = it }
         whole.clear()
         whole.limit(capacity)
         return whole.slice().also {
             staged = it
             reader = it.duplicate()
         }
+    }
+
+    private fun allocated(capacity: Int): ByteBuffer = try {
+        allocate(capacity)
+    } catch (e: OutOfMemoryError) {
+        throw IllegalStateException("no memory for the input of the video decoder ($capacity bytes)", e)
     }
 
     private companion object {

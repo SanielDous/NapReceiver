@@ -310,7 +310,12 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 
 `FailedDecoderCrashE2eTest` (issue #336) runs one of its two tests in the shards. The other,
 `queueingWhileTheDecoderFails`, measures how often a failing video decoder still ends the app; it
-crashes now and then by design and runs only by hand, with `-Pandroid.testInstrumentationRunnerArguments.decoderFailures=2000`.
+crashes now and then by design and runs only by hand, with these two arguments of Gradle:
+
+```
+-Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.FailedDecoderCrashE2eTest#queueingWhileTheDecoderFails
+-Pandroid.testInstrumentationRunnerArguments.decoderFailures=2000
+```
 
 ## Camera variety (block 5 of the big run)
 
