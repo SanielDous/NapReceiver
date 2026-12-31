@@ -29,7 +29,7 @@ apks=app/build/outputs/apk
 gradle() {
   local attempt
   for attempt in 1 2 3; do
-    if ./gradlew "$@" --init-script e2e/release-smoke.gradle --console=plain 2>&1 | tee "$out/gradle.log"; then return 0; fi
+    if ./gradlew "$@" --init-script e2e/release-smoke.gradle 2>&1 | tee "$out/gradle.log"; then return 0; fi
     if ! grep -q 'status code 429' "$out/gradle.log" || [[ $attempt == 3 ]]; then return 1; fi
     echo "::warning::Maven Central answered 429 Too Many Requests; trying again in $((attempt * 60)) s."
     sleep $((attempt * 60))

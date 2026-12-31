@@ -21,7 +21,7 @@ if (( ${#apks[@]} != 1 )); then
 fi
 apk="${apks[0]}"
 
-build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+build_tools="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -n 1)"
 
 expected_code=$(bash "$(dirname "$0")/version-code.sh" "$version") || {
   echo "::error::Version $version has no versionCode (spec R3)"
