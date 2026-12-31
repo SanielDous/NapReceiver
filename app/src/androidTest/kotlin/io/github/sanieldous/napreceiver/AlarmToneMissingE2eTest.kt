@@ -115,6 +115,7 @@ class AlarmToneMissingE2eTest {
             try {
                 AlarmPlayer.failingTonesForTests = 0
                 MonitorService.refuseForegroundForTests = false
+                MonitorService.loseAlarmRewritesForTests = 0
                 if (MonitorMode.testAlarmSounding) context.startService(MonitorService.acknowledgeTestIntent(context))
                 // The alarm that says monitoring ended has no monitoring to stop.
                 if (MonitorMode.alarmSounding && MonitorMode.state == WatchdogState.OFF) {
@@ -167,9 +168,7 @@ class AlarmToneMissingE2eTest {
         // The screen reads the state in effects whose delays run on the clock of the compose test;
         // only a wait of the compose rule lets that clock go on.
         compose.waitUntil(UI_MS) { homeLine() == sentence }
-        Phone.waitFor("the alarm notification says the tone is missing: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
-        }
+        waitForTexts("the alarm notification says the tone is missing") { texts -> texts.all { sentence in it } }
 
         // Night again: no alarm screen, the screen dark and locked. While the phone was in use, the
         // alarm came as a heads-up; Android opens the alarm screen of such a notification by itself
@@ -210,9 +209,7 @@ class AlarmToneMissingE2eTest {
         AlarmPlayer.failingTonesForTests = 0
         Phone.waitFor("the tone plays again", AlarmToneCheck.SLOW_ATTEMPT_MS + RESTART_MARGIN_MS) { !MonitorMode.alarmToneMissing }
         assertTrue("the alarm still sounds", MonitorMode.alarmSounding)
-        Phone.waitFor("the line leaves the alarm notification: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
-        }
+        waitForTexts("the line leaves the alarm notification") { texts -> texts.none { sentence in it } }
         assertTrue("the rewritten notification may alert only once", onlyAlertsOnce())
         // A rewrite that alerted again would turn the screen on and open the alarm screen at once.
         val quietUntil = SystemClock.elapsedRealtime() + QUIET_MS
@@ -250,9 +247,7 @@ class AlarmToneMissingE2eTest {
         val sentence = context.getString(R.string.alarm_tone_missing)
 
         compose.waitUntil(UI_MS) { homeLine() == sentence }
-        Phone.waitFor("the notification of the test says the tone is missing: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
-        }
+        waitForTexts("the notification of the test says the tone is missing") { texts -> texts.all { sentence in it } }
         assertTrue(
             "the notification is the test's own: ${alarmTexts()}",
             alarmTexts().all { context.getString(R.string.test_alarm_text) in it },
@@ -290,9 +285,7 @@ class AlarmToneMissingE2eTest {
         Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
         assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
         compose.waitUntil(UI_MS) { homeLine() == null }
-        Phone.waitFor("the line leaves the notification: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
-        }
+        waitForTexts("the line leaves the notification") { texts -> texts.none { sentence in it } }
         assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
 
         context.startService(MonitorService.acknowledgeTestIntent(context))
@@ -313,15 +306,11 @@ class AlarmToneMissingE2eTest {
         context.startService(MonitorService.testAlarmIntent(context))
         Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
         val sentence = context.getString(R.string.alarm_tone_missing)
-        Phone.waitFor("the notification of the test says the tone is missing: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
-        }
+        waitForTexts("the notification of the test says the tone is missing") { texts -> texts.all { sentence in it } }
         MonitorService.refuseForegroundForTests = true
 
         Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
-        Phone.waitFor("the line leaves the notification: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
-        }
+        waitForTexts("the line leaves the notification") { texts -> texts.none { sentence in it } }
         assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
         // A few looks of the tick more: the refusal is not tried and logged again.
         SystemClock.sleep(STAYS_GONE_MS)
@@ -330,6 +319,40 @@ class AlarmToneMissingE2eTest {
         assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
 
         MonitorService.refuseForegroundForTests = false
+        context.startService(MonitorService.acknowledgeTestIntent(context))
+        Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
+        assertAlarmNotificationStaysGone()
+    }
+
+    /**
+     * Issue #414: Android can lose a rewrite of the alarm notification without telling the app (two
+     * calls of startForeground within milliseconds, or more than about five posts a second). The
+     * service looks at what Android lists and writes it again: the line comes although its first
+     * rewrite was lost, and leaves although that rewrite was lost too, each time without alerting
+     * again. The log says so once for each, so nothing is written again while all is well.
+     *
+     * Fails before the fix: the line never comes; the app takes it for shown.
+     */
+    @Test
+    fun aLostRewriteOfTheAlarmNotificationIsWrittenAgain() {
+        AlarmPlayer.failingTonesForTests = AlarmToneCheck.QUICK_ATTEMPTS
+        MonitorService.loseAlarmRewritesForTests = 1
+        context.startService(MonitorService.testAlarmIntent(context))
+        Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
+        val sentence = context.getString(R.string.alarm_tone_missing)
+        waitForTexts("the notification of the test says the tone is missing") { texts -> texts.all { sentence in it } }
+        assertEquals("the first rewrite was lost", 0, MonitorService.loseAlarmRewritesForTests)
+        assertTrue("the line was written in without alerting again", onlyAlertsOnce())
+
+        MonitorService.loseAlarmRewritesForTests = 1
+        Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
+        waitForTexts("the line leaves the notification") { texts -> texts.none { sentence in it } }
+        assertEquals("the second rewrite was lost", 0, MonitorService.loseAlarmRewritesForTests)
+        assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
+        SystemClock.sleep(STAYS_GONE_MS)
+        val again = DiagnosticLog.text().split("stands with older words").size - 1
+        assertEquals("written again once for each lost rewrite:\n${DiagnosticLog.text()}", 2, again)
+
         context.startService(MonitorService.acknowledgeTestIntent(context))
         Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
         assertAlarmNotificationStaysGone()
@@ -350,9 +373,7 @@ class AlarmToneMissingE2eTest {
         val sentence = context.getString(R.string.alarm_tone_missing_dnd)
 
         compose.waitUntil(UI_MS) { homeLine() == sentence }
-        Phone.waitFor("the notification of the test names the mode: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
-        }
+        waitForTexts("the notification of the test names the mode") { texts -> texts.all { sentence in it } }
         val volumeZero = context.getString(R.string.alarm_tone_missing_volume_zero)
         assertTrue("no word of the alarm volume: ${alarmTexts()}", alarmTexts().none { volumeZero in it })
 
@@ -402,15 +423,11 @@ class AlarmToneMissingE2eTest {
         Phone.waitFor("the test alarm sounds", UI_MS) { MonitorMode.testAlarmSounding }
         val sentence = context.getString(R.string.alarm_tone_missing_dnd)
         compose.waitUntil(UI_MS) { homeLine() == sentence }
-        Phone.waitFor("the notification of the test names the mode: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
-        }
+        waitForTexts("the notification of the test names the mode") { texts -> texts.all { sentence in it } }
 
         setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
         compose.waitUntil(UI_MS) { homeLine() != sentence }
-        Phone.waitFor("the mode leaves the notification: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
-        }
+        waitForTexts("the mode leaves the notification") { texts -> texts.none { sentence in it } }
         assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
         assertTrue("the mode was taken out without alerting again", onlyAlertsOnce())
 
@@ -445,16 +462,12 @@ class AlarmToneMissingE2eTest {
         assertEquals(context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         val sentence = context.getString(R.string.alarm_tone_missing)
-        Phone.waitFor("the notification says the tone is missing: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.all { sentence in it } }
-        }
+        waitForTexts("the notification says the tone is missing") { texts -> texts.all { sentence in it } }
         MonitorService.refuseForegroundForTests = refuseRewrite
 
         Phone.waitFor("the tone plays after all", QUICK_PLAY_MS) { !MonitorMode.alarmToneMissing && AlarmPlayer.failingTonesForTests == 0 }
         assertTrue("the alarm still sounds", MonitorMode.alarmSounding)
-        Phone.waitFor("the line leaves the notification: ${alarmTexts()}", UI_MS) {
-            alarmTexts().let { texts -> texts.isNotEmpty() && texts.none { sentence in it } }
-        }
+        waitForTexts("the line leaves the notification") { texts -> texts.none { sentence in it } }
         assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
         // Rewritten in its place, not beside it under the id of an alarm of monitoring (issue #395).
         val alarm = notifications.activeNotifications.filter { AppGroups.isTheAlarm(it) }.singleOrNull()
@@ -502,6 +515,28 @@ class AlarmToneMissingE2eTest {
     private fun alarmTexts(): List<String> {
         val extras = alarmNotification()?.extras ?: return emptyList()
         return listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT).map { extras.getCharSequence(it)?.toString().orEmpty() }
+    }
+
+    /**
+     * Waits until the alarm notification stands and its texts meet [condition]. A failure shows
+     * how they are at the end of the wait, every notification of the app and the log of the app
+     * (issue #414: the message used to show the texts from before the wait).
+     */
+    private fun waitForTexts(what: String, condition: (List<String>) -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + UI_MS
+        var texts = alarmTexts()
+        while (texts.isEmpty() || !condition(texts)) {
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                throw AssertionError(
+                    "Timed out after $UI_MS ms waiting until $what. The texts of the alarm notification now: $texts\n" +
+                        "tone missing: ${MonitorMode.alarmToneMissing}, alarm volume: ${audio.getStreamVolume(AudioManager.STREAM_ALARM)}, " +
+                        "filter: ${notifications.currentInterruptionFilter}\n" +
+                        "Listed:\n${AppGroups.shown(notifications)}\nLog of the app:\n${DiagnosticLog.text()}",
+                )
+            }
+            SystemClock.sleep(POLL_MS)
+            texts = alarmTexts()
+        }
     }
 
     /** Whether the screen stays off and the alarm screen closed for [ms]; false at the first sign of either. */
