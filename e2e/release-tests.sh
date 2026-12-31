@@ -18,6 +18,9 @@
 # <out>/test-keep-rules.pro, and build 3 in app/build. The Gradle arguments a later
 # connectedPlayReleaseAndroidTest needs are the same ones plus those in <out>/gradle-args.
 # With RELEASE_TESTS_INSTRUMENTED=false it stops after build 2.
+# With RELEASE_TESTS_DEBUGGABLE=true build 3 is debuggable by its manifest alone, so that the app's
+# switches for tests work in it (the wedge, block 8 of the big run).
+# With RELEASE_FAULT=<file> build 2 gets rules that break it on purpose (counter-proof of the big run).
 set -euo pipefail
 
 out=$1
@@ -49,12 +52,15 @@ the_apk "$apks/androidTest/play/release" "$out/plain-test.apk"
 echo "::endgroup::"
 
 echo "::group::2. As it ships"
-gradle :app:assemblePlayRelease "$@"
+fault=()
+if [[ -n "${RELEASE_FAULT:-}" ]]; then fault=("-PreleaseFault=$RELEASE_FAULT"); fi
+gradle :app:assemblePlayRelease "${fault[@]}" "$@"
 the_apk "$apks/play/release" "$out/shipped.apk"
 cp app/build/outputs/mapping/playRelease/mapping.txt "$out/shipped-mapping.txt"
 echo "::endgroup::"
 python3 -I .github/release/check_mapping.py "$out/shipped.apk" "$out/shipped-mapping.txt"
 python3 -I .github/release/check_access.py "$out/shipped.apk"
+python3 -I .github/release/check_resources.py "$out/shipped.apk" --dump "$out/shipped-resources.txt"
 bash .github/ci/package-size.sh "play APK without R8=$out/plain.apk" "play APK as it ships=$out/shipped.apk" |
   tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 [[ "${RELEASE_TESTS_INSTRUMENTED:-true}" == true ]] || exit 0
@@ -67,8 +73,10 @@ gradle :app:traceTestReferences -PreleaseWithoutR8=true "-PtraceTest=$out/plain-
 # crashed at its start, run 53002686932).
 sed -i 's/^-keep /-keep,allowaccessmodification /' "$out/test-keep-rules.pro"
 echo "-PreleaseTestKeepRules=$out/test-keep-rules.pro" > "$out/gradle-args"
+debuggable=()
+if [[ "${RELEASE_TESTS_DEBUGGABLE:-}" == true ]]; then debuggable=(-PreleaseTestDebuggable=true); fi
 gradle :app:assemblePlayRelease :app:assemblePlayReleaseAndroidTest :app:resolveTestPlatform \
-  "$(cat "$out/gradle-args")" "$@"
+  "$(cat "$out/gradle-args")" "${debuggable[@]}" "$@"
 echo "::endgroup::"
 python3 -I .github/release/check_access.py "$apks/play/release/"*.apk
 echo "Rules for the tests: $(grep -c '^-keep' "$out/test-keep-rules.pro")"

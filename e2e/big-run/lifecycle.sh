@@ -78,7 +78,19 @@ fi
 runs=$1
 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
-pkg=io.github.sanieldous.napreceiver.debug
+# The build the cases run on:
+#   debug      the debug build (block 3)
+#   shipped    the release build with R8, byte for byte as release-tests.sh leaves it (block 8, issue
+#              #417): no test attaches to it, every step is judged from outside (shipped.sh)
+#   r8-tests   the release build with R8 and rules for what the tests use, debuggable by its manifest
+#              alone: the switches for tests work in it, so it runs what `shipped` cannot (the wedge)
+#   update     only the case update-to-minified, which brings its own builds
+build=${LIFECYCLE_BUILD:-debug}
+case "$build" in
+  debug) pkg=io.github.sanieldous.napreceiver.debug ;;
+  shipped | r8-tests | update) pkg=io.github.sanieldous.napreceiver ;;
+  *) echo "::error::LIFECYCLE_BUILD must be debug, shipped, r8-tests or update, not '$build'."; exit 2 ;;
+esac
 runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
 steps=io.github.sanieldous.napreceiver.LifecycleSteps
 activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
@@ -86,6 +98,13 @@ app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
 read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm give-up-under-alarm wedge wedge-open wedge-off force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+if [[ "$build" == shipped ]]; then app_apk=${BUILDS:?}/shipped.apk; fi
+# The name the results carry, so that the report tells the builds apart.
+case "$build" in
+  shipped) class=LifecycleShipped ;;
+  r8-tests) class=LifecycleR8 ;;
+  *) class=Lifecycle ;;
+esac
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -203,7 +222,9 @@ EOF2
 
 # The window in front, as uiautomator reads it, and a picture of it.
 screen() { # screen <label>
-  sh uiautomator dump /sdcard/bigrun-window.xml > /dev/null 2>&1
+  # Without the last one first: a dump that fails would leave it to be read as the window of now.
+  rm -f "$dir/window-$1.xml"
+  sh "rm -f /sdcard/bigrun-window.xml; uiautomator dump /sdcard/bigrun-window.xml" > /dev/null 2>&1
   a pull /sdcard/bigrun-window.xml "$dir/window-$1.xml" > /dev/null 2>&1
   a exec-out screencap -p > "$dir/screen-$1.png" 2> /dev/null
 }
@@ -778,7 +799,7 @@ readers_since() { docker logs --since "$1" "$camera" 2>&1 | grep -c "is reading 
 host_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 # A player with the usage of an alarm that has started, of the app or, as Ringtone may do it, of SystemUI.
-alarm_plays() { local dump; dump=$(sh dumpsys audio); grep -E 'AudioPlaybackConfiguration .*usage=USAGE_ALARM' <<< "$dump" | grep -q 'state:started'; }
+alarm_plays() { local dump; dump=$(sh dumpsys audio | grep -E 'AudioPlaybackConfiguration .*usage=USAGE_ALARM'); grep -q 'state:started' <<< "$dump"; }
 
 wait_for() { # wait_for <seconds> <what> <command ...>
   local limit=$1 what=$2 started=$SECONDS
@@ -790,12 +811,9 @@ wait_for() { # wait_for <seconds> <what> <command ...>
   note "$what: after $((SECONDS - started)) s"
 }
 
-# Taps the middle of what has this text or description, scrolling down for it. 1 if it is not there.
-tap() { # tap <text>
-  local try at
-  for try in 1 2 3 4 5 6; do
-    screen "tap"
-    at=$(python3 -I - "$dir/window-tap.xml" "$1" <<'EOF3'
+# The middle of what has this text or description in the window last looked at (window-tap.xml).
+middle_of() { # middle_of <text>
+  python3 -I - "$dir/window-tap.xml" "$1" <<'EOF3'
 import re, sys
 import xml.etree.ElementTree as ET
 try:
@@ -809,7 +827,14 @@ for node in nodes:
             print((left + right) // 2, (top + bottom) // 2)
             break
 EOF3
-)
+}
+
+# Taps what has this text or description, scrolling down for it. 1 if it is not there.
+tap() { # tap <text>
+  local try at
+  for try in 1 2 3 4 5 6; do
+    screen "tap"
+    at=$(middle_of "$1")
     if [[ -n "$at" ]]; then
       sh input tap "$at" > /dev/null
       note "tapped \"$1\" at $at"
@@ -839,10 +864,6 @@ no_crash() {
 }
 
 case_update-to-minified() {
-  # The release build is another app than the debug build of the other cases.
-  pkg=io.github.sanieldous.napreceiver
-  runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
-  activity=$pkg/.MainActivity
   update_to_minified
   local result=$?
   no_crash
@@ -948,6 +969,22 @@ sees() { # sees <text>
   grep -qF -- "$1" "$dir/window-settings.xml" "$dir/window-settings-2.xml"
 }
 
+# The instrumented tests of the wedge (scenarios of WedgedPlaybackE2eTest and StuckPlayerE2eTest) in one
+# run of the runner; only for the build r8-tests, the debug build runs them in its shards.
+case_wedge-tests() {
+  local output
+  output=$(timeout 1500 adb shell am instrument -w -r \
+    -e class "io.github.sanieldous.napreceiver.WedgedPlaybackE2eTest,io.github.sanieldous.napreceiver.StuckPlayerE2eTest" "$runner" 2>&1)
+  output=${output//$'\r'/}
+  echo "$output" > "$dir/wedge-tests.txt"
+  note "$(tail -n 4 <<< "$output")"
+  if grep -qE 'INSTRUMENTATION_STATUS_CODE: -[34]' <<< "$output"; then fail "a test of the wedge was skipped (wedge-tests.txt)"; return 1; fi
+  grep -qE '^OK \([1-9][0-9]* tests?\)' <<< "$output" || fail "the tests of the wedge failed (wedge-tests.txt): $(grep -m 5 -E '^(INSTRUMENTATION_STATUS: stack=|There was|[0-9]+\) )' <<< "$output")"
+}
+
+# shellcheck source=e2e/big-run/shipped.sh
+if [[ "$build" == shipped ]]; then source "$here/shipped.sh"; fi
+
 # hold_in <what> <command to enter> <command to check>: screen off, unplugged, the state for $hold s.
 hold_in() {
   local what=$1 enter=$2 check=$3 waited=0
@@ -1025,14 +1062,15 @@ run_case() { # in a subshell
 
 # --- the runs ------------------------------------------------------------------------------------
 
-write_results() { # write_results <run dir> <case> ...
+write_results() { # write_results <run dir> <class> <case> ...
   python3 -I - "$@" <<'EOF'
 import sys
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 run = Path(sys.argv[1])
-cases = sys.argv[2:]
+group = "io.github.sanieldous.napreceiver." + sys.argv[2]
+cases = sys.argv[3:]
 parts, failures, total = [], 0, 0.0
 for case in cases:
     folder = run / "evidence" / case
@@ -1048,12 +1086,12 @@ for case in cases:
         failures += 1
         body += f"<failure message={quoteattr(failure.splitlines()[0][:300])}>{escape(failure)}</failure>"
     body += f"<system-out>{escape(out)}</system-out>"
-    parts.append(f'<testcase classname="io.github.sanieldous.napreceiver.Lifecycle" name={quoteattr(case)} time="{seconds:.1f}">{body}</testcase>')
+    parts.append(f'<testcase classname="{group}" name={quoteattr(case)} time="{seconds:.1f}">{body}</testcase>')
 results = run / "results"
 results.mkdir(parents=True, exist_ok=True)
 (results / "TEST-lifecycle.xml").write_text(
     '<?xml version="1.0" encoding="UTF-8"?>\n'
-    f'<testsuite name="io.github.sanieldous.napreceiver.Lifecycle" tests="{len(cases)}" failures="{failures}" errors="0" skipped="0" time="{total:.1f}">\n'
+    f'<testsuite name="{group}" tests="{len(cases)}" failures="{failures}" errors="0" skipped="0" time="{total:.1f}">\n'
     + "\n".join(parts) + "\n</testsuite>\n",
     encoding="utf-8",
 )
@@ -1061,9 +1099,12 @@ print(f"{len(cases)} cases, {failures} failed")
 EOF
 }
 
-if [[ "${cases[*]}" == update-to-minified ]]; then
-  # Block 8 has no debug build; the case installs its own, and nothing of $app_apk is there to clean.
+if [[ "$build" == update ]]; then
+  # The case installs its own builds, and nothing of $app_apk is there to clean.
   clean_app() { :; }
+elif [[ "$build" == shipped ]]; then
+  # The steps bring the test APK only to store the camera (outside_prepare).
+  a install -r "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
 else
   a install -r -t "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
   a install -r -t "$test_apk" || { echo "::error::Could not install the tests."; exit 1; }
@@ -1087,7 +1128,7 @@ for k in $(seq 1 "$runs"); do
     echo "$((SECONDS - started))" > "$run/evidence/$c/seconds"
     echo "--- $c: $( [[ "$(cat "$run/evidence/$c/result")" == 0 ]] && echo passed || echo FAILED) in $((SECONDS - started)) s"
   done
-  write_results "$run" "${cases[@]}"
+  write_results "$run" "$class" "${cases[@]}"
   if grep -q '<failure' "$run/results/TEST-lifecycle.xml"; then
     echo 1 > "$run/status"
     status=1

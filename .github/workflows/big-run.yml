@@ -24,7 +24,7 @@ on:
     inputs:
       blocks:
         description: >-
-          Blocks, by name or number: versions (1), soak (2), lifecycle (3), network (4), cameras (5), screens (6), audible (7), release (8),
+          Blocks, by name or number: versions (1), soak (2), lifecycle (3), network (4), cameras (5), screens (6), audible (7), release (8), shipped (9),
           counter-proof; or all
         type: string
         default: all
@@ -120,6 +120,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       count: ${{ steps.plan.outputs.count }}
       audible: ${{ steps.plan.outputs.audible }}
+      audible_release: ${{ steps.plan.outputs.audible_release }}
       repeats: ${{ steps.plan.outputs.repeats }}
       parallel: ${{ steps.plan.outputs.parallel }}
       fault: ${{ steps.plan.outputs.fault }}
@@ -244,7 +245,7 @@ jobs:
       - name: Choose the build
         run: |
           args="-PbigRun=true --init-script .github/actions/e2e-prepare/resolve-test-platform.gradle"
-          if [[ -n "$FAULT" ]]; then args="$args -PcounterProof=$FAULT"; fi
+          if [[ -n "$FAULT" && "${{ matrix.build }}" != release ]]; then args="$args -PcounterProof=$FAULT"; fi
           if [[ "${{ matrix.build }}" == release ]]; then
             # As the job "Release build smoke" of ci.yml: the release build of the play variant,
             # signed with the public debug key, its test APK built against it. No secret.
@@ -271,9 +272,18 @@ jobs:
         # GRADLE_ARGS is unquoted on purpose: it holds several arguments. The job of the case
         # update-to-minified takes the APK as it ships and needs no build for instrumented tests.
         env:
-          RELEASE_TESTS_INSTRUMENTED: ${{ matrix.kind == 'suite' }}
+          RELEASE_TESTS_INSTRUMENTED: ${{ matrix.kind == 'suite' || matrix.lifecycle_build == 'r8-tests' }}
+          RELEASE_TESTS_DEBUGGABLE: ${{ matrix.lifecycle_build == 'r8-tests' }}
+          # A fault of the shipped APK is a file of rules for R8, not a switch of the debug build.
+          RELEASE_FAULT: ${{ matrix.fault && format('e2e/big-run/shipped-faults/{0}.pro', matrix.fault) || '' }}
         run: |
           bash e2e/release-tests.sh "$BUILDS" $GRADLE_ARGS
+          bash e2e/big-run/check-shipped-fault.sh "${FAULT:-none}" "$BUILDS/shipped.apk"
+          # What a reader of the evidence needs of the build: which it was, its resources, its names.
+          # The app itself stays on the runner (spec 12.3 and R4).
+          mkdir -p "$BIG_RUN_OUT/build"
+          (cd "$BUILDS" && sha256sum shipped.apk) > "$BIG_RUN_OUT/build/shipped.sha256"
+          cp "$BUILDS/shipped-resources.txt" "$BUILDS/shipped-mapping.txt" "$BIG_RUN_OUT/build/"
           if [[ -f "$BUILDS/gradle-args" ]]; then
             echo "GRADLE_ARGS=$GRADLE_ARGS --init-script e2e/release-smoke.gradle $(cat "$BUILDS/gradle-args")" >> "$GITHUB_ENV"
           fi
@@ -312,7 +322,7 @@ jobs:
           ./gradlew --stop || true
           { echo "LAST_RELEASE_APK=$RUNNER_TEMP/last-release.apk"; echo "LAST_RELEASE_TAG=$tag"; } >> "$GITHUB_ENV"
       - name: Build a release without R8 for the update to it
-        if: matrix.kind == 'lifecycle' && matrix.build == 'release'
+        if: matrix.lifecycle_build == 'update'
         # Block 8, case update-to-minified (issue #417): the release build of the play variant of the
         # version before R8, signed with the public debug key like the build that replaces it.
         run: |
@@ -327,7 +337,7 @@ jobs:
         if: matrix.build == 'release'
         run: bash e2e/big-run/check-no-faults.sh release "$BUILDS/shipped.apk" app/build/outputs/apk/play/release/*.apk
       - name: Check that the build carries its fault
-        if: matrix.fault != ''
+        if: matrix.fault != '' && matrix.build != 'release'
         run: bash e2e/big-run/check-no-faults.sh fault "$FAULT"
       - name: Start the test camera
         env:
@@ -395,7 +405,15 @@ jobs:
         env:
           # Empty: every case.
           LIFECYCLE_CASES: ${{ matrix.cases }}
-        run: bash e2e/big-run/lifecycle.sh "$RUNS" "$BIG_RUN_OUT"
+          LIFECYCLE_BUILD: ${{ matrix.lifecycle_build }}
+          SOAK_MINUTES: ${{ matrix.soak_minutes }}
+        run: |
+          if [[ "$LIFECYCLE_BUILD" == r8-tests ]]; then
+            APP_APK=$(ls app/build/outputs/apk/play/release/*.apk)
+            TEST_APK=$(ls app/build/outputs/apk/androidTest/play/release/*.apk)
+            export APP_APK TEST_APK
+          fi
+          bash e2e/big-run/lifecycle.sh "$RUNS" "$BIG_RUN_OUT"
       - name: Stop the capture
         if: always()
         run: |
@@ -455,9 +473,20 @@ jobs:
       # The image without the driver errors of 35 and 36 (e2e/README.md, "Audible sound").
       api: "37.2"
 
+  # The same tests on the release build with R8 (block 9, issue #417). Its own verdict counts.
+  audible-release:
+    name: 9 Audible sound on the release build, API 37.2
+    needs: [plan, compile]
+    if: needs.plan.outputs.audible_release == 'true'
+    uses: ./.github/workflows/audible-sound.yml
+    with:
+      runs: ${{ needs.plan.outputs.repeats }}
+      api: "37.2"
+      build: release
+
   report:
     name: Report
-    needs: [plan, compile, run, audible]
+    needs: [plan, compile, run, audible, audible-release]
     # Also when a job hit its time limit (GitHub marks it cancelled) or the plan failed: only a run
     # cancelled as a whole has no report (review of #275, S2, S3).
     if: ${{ !cancelled() }}
@@ -518,6 +547,7 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           COMPILE: ${{ needs.compile.result }}
           AUDIBLE_RESULT: ${{ needs.audible.result }}
+          AUDIBLE_RELEASE_RESULT: ${{ needs.audible-release.result }}
           SHARDS: ${{ inputs.shards }}
           TESTS: ${{ inputs.tests }}
         run: |
@@ -540,6 +570,7 @@ jobs:
             expected=$((COUNT + 1))
             options+=(--audible-result "$AUDIBLE_RESULT")
           fi
+          options+=(--audible-release-result "$AUDIBLE_RELEASE_RESULT")
           # A run of some shards or tests may leave out a test the counter-proof expects.
           if [[ -n "$SHARDS$TESTS" ]]; then options+=(--narrowed); fi
           if python3 -I e2e/big-run/verdict.py report verdicts --out report.md --run-url "$RUN_URL" --expected-jobs "$expected" "${options[@]}"; then

@@ -136,6 +136,7 @@ jobs:
       - name: Check the check of the mapping file
         run: |
           shellcheck .github/release/verify-apk.sh .github/release/pack-mapping.sh e2e/release-tests.sh
+          python3 -I .github/release/test_check_resources.py
           python3 -I .github/release/test_check_mapping.py
           python3 -I .github/release/test_check_access.py
 
@@ -460,6 +461,7 @@ jobs:
             bash e2e/quiet-emulator.sh
             bash e2e/watch-sheds.sh shed-watch
             ./gradlew :app:connectedPlayReleaseAndroidTest --offline -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS --init-script e2e/release-smoke.gradle "$(cat "$BUILDS/gradle-args")" -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ReleaseSmokeTest -Pandroid.testInstrumentationRunnerArguments.releaseSmoke=true && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
+            LIFECYCLE_BUILD=shipped LIFECYCLE_CASES=open bash e2e/big-run/lifecycle.sh 1 shipped-open
       - name: List the failed tests
         if: always()
         run: python3 -I e2e/junit-summary.py "Release build smoke" app/build/outputs/androidTest-results/
@@ -483,6 +485,7 @@ jobs:
             app/build/outputs/androidTest-results/
             camera.log
             shed-watch/
+            shipped-open/
           if-no-files-found: warn
 
   # The required check. It passes when every shard passed, or when the shards were skipped because

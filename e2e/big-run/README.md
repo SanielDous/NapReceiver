@@ -65,6 +65,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 6 | `screens` | `ScreenMatrixTest` with `screens=all`: every screen in the eight languages, at font scales 1.0, 1.3 and 2.0, in seven windows (168 configurations; see "Screens: sizes, fonts, languages" in `e2e/README.md`; the pull requests run a sample) | 36 | one per language |
 | 7 | `audible` | `AudibleSoundE2eTest` in its own workflow `audible-sound.yml` (a windowed emulator, PulseAudio on the runner; see "Audible sound" in `e2e/README.md`), called by `big-run.yml` and judged like the others | 37.2 | one |
 | 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from a release without R8 to the APK as it ships | 36 | one per shard, and one |
+| 9 | `shipped` | the APK of the `play` variant exactly as it ships, judged from outside: the cases of `lifecycle.sh` and a soak of one hour; and on builds with R8 and rules for the tests the wedge and the audible sound (see "Block 9, the shipped APK") | 36; the deaths under an alarm also 33 and 35; the audible sound 37.2 | four on 36, one each |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
 A block that needs a runner set up differently can be a workflow of its own with
@@ -76,7 +77,7 @@ calls it, and a step in "Report" that judges its results with `verdict.py job`.
 GitHub runs 20 jobs of a public repository at once, for all workflows together, and the pull
 requests need theirs: a pull request's CI holds 9 at its widest (eight shards and the release smoke
 test). So the matrix runs at most 10 jobs at once by default (input `parallel`, 1 to 16; it sets
-`max-parallel`), and block 7 one more: 11, which leaves 9 for one pull request. With 7 at once the
+`max-parallel`), and block 7 one more: 11, which leaves 9 for one pull request (block 9's audible sound takes a twelfth for about an hour). With 7 at once the
 full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 and
 seven shards five and a half (run 52875686195: 147 jobs); expect about 6 with 11 and eight shards. Each
 shard more is one job per Android version, one for the release build and one per fault of the
@@ -98,6 +99,9 @@ Then: the camera is read again (it asks for user name and password), the stored 
 notice names the update, the alarm rings after the stored detection time and grace period and can be
 acknowledged, the camera comes back, the settings screen shows the stored values, and a setting changed there
 leaves all others as they were.
+
+Only blocks 8 and 9 test what R8 made. Every other block, and every shard of a pull request, runs the
+debug build; green there says nothing about R8.
 
 ### The job "Compile"
 
@@ -173,6 +177,38 @@ each step saw it (`app-log/`).
 The workflow builds the current build with `-PappVersion=99.0.0` (it must have the higher
 versionCode to be installed over the release) and the debug build of the newest tag in a worktree.
 `LIFECYCLE_CASES` picks cases and `HOLD_S` sets the 90 s, for a run of the script by hand.
+
+## Block 9, the shipped APK
+
+No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` runs its cases with
+`LIFECYCLE_BUILD=shipped`: the cases stay the same, and `shipped.sh` replaces every step of
+`LifecycleSteps` by a look from outside. The results are named `LifecycleShipped.<case>`.
+
+- **Setup:** the same commit built without R8 stores the camera and the settings (`storeOnly`). Then
+  `shipped.apk` is installed over it, compared by its SHA-256, the test APK is uninstalled, and
+  monitoring starts by a tap on "Start monitoring".
+- **Judged by:** the emulator's connections to the test camera (`ss` on the runner), the players that
+  Android lists as started, with their usage and process (`dumpsys audio`), the notifications by id and text,
+  the screen in front and the process. "Acknowledge" is a tap.
+- **Lost against block 3:** the app's own log and its inner state.
+- **Not on the shipped APK:** `wedge`, `wedge-open` and `wedge-off`. Only a switch for tests makes the
+  playback thread stand still, and an app that is not debuggable ignores it. They run with
+  `WedgedPlaybackE2eTest` and `StuckPlayerE2eTest` on a build with R8 and rules for what the tests use
+  that is debuggable by its finished manifest alone (`LIFECYCLE_BUILD=r8-tests`, results `LifecycleR8.<case>`);
+  `isDebuggable` in the build type would switch R8's optimisation off.
+- **`soak`:** one hour with the screen off, an alarm or a hang of 6 s every five minutes. The root shell
+  of the test image reads PSS, threads, players (by the name of their thread), open files and wake locks into
+  `soak-samples.csv`. The Java heap is read after a collection asked for with SIGUSR1, and stands as "not
+  measured" where ART does not log that it ran. Players and wake locks have bounds; the others
+  are recorded until bounds follow from measured runs.
+- **Audible sound:** `audible-sound.yml` with `build: release`, the build with rules for the tests.
+- **Counter-proof:** `shipped-alarm-stripped` builds the shipped APK with one more rule that lets R8 take
+  the calls of `Ringtone.play()` out (`shipped-faults/`); `check-shipped-fault.sh` reads in the finished code that
+  they are gone, and in every other build that they are there.
+- `play` only: the variants have no sources of their own, and their code differs in one constant.
+
+The evidence holds the checksum, the resources and the mapping file of the build, not the APK
+(spec 12.3, R4).
 
 ## The verdict
 

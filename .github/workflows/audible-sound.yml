@@ -20,6 +20,11 @@ on:
       api:
         description: Android version (API level) of the emulator
         default: "37.2"
+      build:
+        description: >-
+          debug, or release: the release build with R8 and rules for what the tests use
+          (e2e/release-tests.sh, issue #417)
+        default: debug
   workflow_call:
     inputs:
       runs:
@@ -28,6 +33,9 @@ on:
       api:
         type: string
         default: "37.2"
+      build:
+        type: string
+        default: debug
   pull_request:
     paths:
       - .github/workflows/audible-sound.yml
@@ -47,28 +55,45 @@ on:
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AlarmGaps.kt
 
 concurrency:
-  group: audible-sound-${{ github.ref }}
+  # Both builds side by side in the big run.
+  group: audible-sound-${{ github.ref }}-${{ inputs.build || 'debug' }}
   cancel-in-progress: true
 
 permissions: {}
 
 jobs:
   audible:
-    name: Audible sound, API ${{ inputs.api || '37.2' }}
+    name: Audible sound, API ${{ inputs.api || '37.2' }}${{ inputs.build == 'release' && ', release build with R8' || '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: ${{ inputs.build == 'release' && 105 || 75 }}
     permissions:
       contents: read
     env:
       RUNS: ${{ inputs.runs || '3' }}
       API: ${{ inputs.api || '37.2' }}
       EAR: ${{ github.workspace }}/audible-results/ear
+      # Only for the release build, signed with the public debug key of the repository; no secret.
+      NAPRECEIVER_KEYSTORE_FILE: ${{ github.workspace }}/app/debug.keystore
+      NAPRECEIVER_KEYSTORE_PASSWORD: android
+      NAPRECEIVER_KEY_ALIAS: androiddebugkey
+      NAPRECEIVER_KEY_PASSWORD: android
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
+      # Issue #417: the decoders and the alarm tone after R8. Not the APK as it ships: what the tests
+      # use of the app keeps its name (e2e/release-tests.sh). No test of this class needs a switch.
+      - name: Build the release build with R8
+        if: inputs.build == 'release'
+        run: |
+          args="--init-script .github/actions/e2e-prepare/resolve-test-platform.gradle --console=plain"
+          bash e2e/release-tests.sh "$RUNNER_TEMP/release-tests" $args
+          {
+            echo "TEST_TASK=:app:connectedPlayReleaseAndroidTest"
+            echo "BUILD_ARGS=$args --init-script e2e/release-smoke.gradle $(cat "$RUNNER_TEMP/release-tests/gradle-args")"
+          } >> "$GITHUB_ENV"
       # The audio path's packages come from a cache keyed on the runner image, so that a crawling
       # apt mirror costs at most the first job of a new image (e2e/emulator-audio.sh).
       - name: Name the runner image for the audio path's packages
@@ -128,7 +153,7 @@ jobs:
             HOST_EAR_THREADS="$EAR/qemu-threads.txt" bash e2e/host-ear-priority.sh
             bash e2e/host-ear-watch.sh "$EAR"
             pactl list short sink-inputs
-            AFTER_EACH_RUN=e2e/audio-objects.sh bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
+            AFTER_EACH_RUN=e2e/audio-objects.sh bash e2e/repeat-tests.sh "$RUNS" audible-results --offline $BUILD_ARGS -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests
         if: always()
         run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API $API" audible-results || true
@@ -153,7 +178,7 @@ jobs:
           script: |
             HOST_EAR_THREADS="$EAR/qemu-threads-retry.txt" bash e2e/host-ear-priority.sh
             bash e2e/host-ear-watch.sh "$EAR/retry"
-            AFTER_EACH_RUN=e2e/audio-objects.sh bash e2e/repeat-tests.sh 1 audible-retry --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
+            AFTER_EACH_RUN=e2e/audio-objects.sh bash e2e/repeat-tests.sh 1 audible-retry --offline $BUILD_ARGS -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: Judge the repeat
         if: always() && env.FIRST == 'environment'
         run: |
@@ -194,7 +219,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: audible-results
+          name: audible-results${{ inputs.build == 'release' && '-release' || '' }}
           path: |
             audible-results/
             audible-retry/

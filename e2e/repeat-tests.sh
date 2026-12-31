@@ -4,6 +4,7 @@
 # tells it apart from a test that always fails.
 #
 # Usage: repeat-tests.sh <runs> <output directory> [Gradle argument ...]
+# TEST_TASK picks another build than the debug build (audible-sound.yml, build "release").
 # With AFTER_EACH_RUN set to a script, that script runs after each run with <output>/rep-k.
 #
 # The results of run k land in <output directory>/rep-k: the JUnit XML with a logcat per test
@@ -27,7 +28,7 @@ for k in $(seq 1 "$runs"); do
   # WifiLossE2eTest switches the Wi-Fi off; if a run was killed meanwhile, it would stay off.
   adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
   # --rerun: the task would otherwise count as up to date after the first run.
-  ./gradlew :app:connectedFossDebugAndroidTest --rerun --console=plain "$@"
+  ./gradlew "${TEST_TASK:-:app:connectedFossDebugAndroidTest}" --rerun --console=plain "$@"
   code=$?
   if [[ "$code" != 0 ]]; then
     echo "Run $k of $runs failed."

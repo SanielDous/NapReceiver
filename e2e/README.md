@@ -41,7 +41,8 @@ public debug key of the repository through the `NAPRECEIVER_KEY*` variables, so 
 involved. R8 shrinks and renames the release build, so a test APK would not find the app's classes:
 `release-tests.sh` lets R8 list what the test APK uses and keeps just that, on top of the app's own
 rules, in the build the test runs in. It also builds the APK exactly as it ships; the job checks that
-one but does not start it. What starts it is the case `update-to-minified` of the big run (block 8).
+one, installs it and looks from outside whether its first screen comes (`lifecycle.sh`, case `open`). Its
+alarm, its restarts and an update to it are tested by blocks 8 and 9 of the big run.
 In every other run the class is skipped. It is needed whenever the shards are, and
 "CI result" fails with it.
 
