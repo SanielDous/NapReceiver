@@ -78,6 +78,19 @@ else
   echo "::warning::Could not switch off Do not disturb: $result"
 fi
 
+# Android's measurement of janky animations. It is on by default only in debuggable builds, so on the
+# images and on no phone, and on Android 16 it can end SystemUI: "decStrong() called on ... too many
+# times" in SurfaceControl.nativeSurfaceFlushJankData, called by FrameTracker on the thread of the window
+# animations (big run 52875686195). SystemUI then drops the lock screen and the notifications it showed,
+# in the middle of a test. The switch is the one of InteractionJankMonitor.
+adb shell device_config put interaction_jank_monitor enabled false > /dev/null 2>&1
+jank="$(adb shell device_config get interaction_jank_monitor enabled 2>&1 | tr -d '\r')"
+if [ "$jank" = "false" ]; then
+  echo "Measurement of janky animations: switched off"
+else
+  echo "::warning::Could not switch off the measurement of janky animations: $jank"
+fi
+
 # A freshly created emulator has no default alarm tone until its first media scan, which starts
 # after the boot is reported as completed. A test class that rings the alarm in that time finds no
 # tone: AlarmPlayerTest failed as the first class of its shard (CI run 52652210027), right after the
