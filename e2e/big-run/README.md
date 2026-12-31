@@ -192,7 +192,7 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   Android lists as started, with their usage and process (`dumpsys audio`), the notifications by id and text,
   the screen in front and the process. "Acknowledge" is a tap.
 - **Lost against block 3:** the app's own log and its inner state.
-- **When adb loses the emulator** (issue #413): a look (`dumpsys`, `pidof`) counts only once its whole answer
+- **When adb loses the emulator** (issue #413): a look (`dumpsys`, `pidof`, the root shell reading `/proc`) counts only once its whole answer
   has come. Otherwise it is taken again, at most twice, and the case's output says so; without an answer
   the case is red. A process that is gone while adb answers is gone at the first look. Nothing that does
   something, such as a tap, is repeated.

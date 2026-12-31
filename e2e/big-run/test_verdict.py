@@ -562,6 +562,7 @@ if ((n < LOST)); then printf '%s' "$HALF"; echo "adb: device offline" >&2; exit 
 pidof() { [[ $PIDS == none ]] && return 1; echo "$PIDS"; }
 dumpsys() { printf 'one\\r\\ntwo\\r\\n'; }
 input() { echo tapped; }
+su() { printf 'ExoPlayer:Playb'; }
 eval "$*"
 """
 
@@ -581,6 +582,9 @@ def look(command, lost=0, pids="4738", half=""):
 
 
 check("a look of shipped.sh gives the answer and the exit code", look("pidof app") == ("4738", 0, 1, "") and look("dumpsys audio") == ("one\ntwo", 0, 1, ""))
+check("what the root shell reads in /proc is a look too (players, threads, files of the soak)",
+      look("\"su 0 sh -c 'cat /proc/1/task/*/comm'\"", lost=1) == ("ExoPlayer:Playb", 0, 2, "")
+      and "no whole answer" in look("\"su 0 ls /proc/1/task\"", lost=9)[3])
 check("a process that is gone while adb answers is gone at the first look", look("pidof app", pids="none") == ("", 1, 1, ""))
 check("a look is taken again when adb lost the emulator, also in the middle of the answer",
       look("pidof app", lost=1) == ("4738", 0, 2, "") and look("dumpsys audio", lost=1, half="on") == ("one\ntwo", 0, 2, ""))

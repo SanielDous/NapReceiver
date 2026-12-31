@@ -875,7 +875,13 @@ alarm_rings() { has_notification 2 && alarm_plays; }
 alarm_is_over() { ! has_notification 2 && ! alarm_plays; }
 alarm_is_silent() { ! alarm_plays; }
 no_crash() {
-  timeout 60 adb logcat -d -b crash > "$dir/crash.txt" 2>&1
+  # An empty log says "no crash" only if adb brought it (issue #413).
+  local try
+  for try in 1 2 3; do
+    timeout 60 adb logcat -d -b crash > "$dir/crash.txt" 2>&1 && break
+    ((try < 3)) || { fail "the crash log could not be read: $(tail -n 1 "$dir/crash.txt")"; return 1; }
+    timeout 30 adb wait-for-device
+  done
   if grep -q "$pkg" "$dir/crash.txt"; then fail "the app crashed (crash.txt): $(grep -m 3 -A 3 "$pkg" "$dir/crash.txt" | tr '\n' ' ')"; fi
 }
 

@@ -13,23 +13,23 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154,SC2034,SC2329
 
-# As `sh` in lifecycle.sh, but a look (dumpsys, pidof) counts only once its whole answer has come. adb loses
+# As `sh` in lifecycle.sh, but a look (dumpsys, pidof, what the root shell reads in /proc) counts only once its whole answer has come. adb loses
 # the emulator now and then for less than a second (issue #413), and an empty answer reads as "the process
 # ended" (big run 53046673016) or, worse, as "no alarm stands". Such a look is taken again, at most twice, and
 # noted; without an answer the case is red. Only looks: nothing that does something is ever repeated.
 sh() {
-  case "$1" in
-    dumpsys | pidof) ;;
+  case "$*" in
+    "dumpsys "* | "pidof "* | "su 0 cat "* | "su 0 ls "* | "su 0 sh -c 'cat "*) ;;
     *) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
   esac
   local answer code try
   for try in 1 2 3; do
-    answer=$(timeout 120 adb shell "$*; echo \"end-of-look \$?\"" 2> "$dir/look-error.txt")
+    answer=$(timeout 120 adb shell "$*; code=\$?; echo; echo \"end-of-look \$code\"" 2> "$dir/look-error.txt")
     code=$?
     answer=${answer//$'\r'/}
     if [[ "${answer##*$'\n'}" =~ ^end-of-look\ ([0-9]+)$ ]]; then
       code=${BASH_REMATCH[1]}
-      answer=${answer%"end-of-look $code"}
+      answer=${answer%$'\n'"end-of-look $code"}
       printf '%s' "$answer"
       return "$code"
     fi
