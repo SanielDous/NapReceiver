@@ -416,9 +416,10 @@ app may be left, and threads and open files must be back near the sample before 
 
 Every alarm wakes the phone. The script then goes back to the home screen and switches the screen
 off, and every sample checks both (issue #416): otherwise the picture plays on in the small window
-for the rest of the run, which is not scenario 14. So no sample has a video decoder. Where one runs,
-its input buffer counts about 6 MB in the Java heap (#407), room a real leak would then not have
-under the heap bound.
+for the rest of the run, which is not scenario 14. A sample taken right after an alarm still finds
+the video decoder that the woken screen started: 200 to 236 open files, all of them the emulator's
+graphics (`goldfish`, `dmabuf`, `ashmem`), and with the app's own input buffer (#407) about 6 MB more
+Java heap. The samples of minute ten and of the end have none, so the heap bound keeps its room.
 
 The bounds (constants at the end of the class) are the growth measured over the first full runs,
 doubled and rounded up, so that a run that leaks shows while normal variation does not.
