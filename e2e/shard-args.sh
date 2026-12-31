@@ -37,6 +37,9 @@ package=io.github.sanieldous.napreceiver
 # than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
 # the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
 #
+# FullScreenE2eTest and RenewalUnnoticedE2eTest (20 s each) went from the catch-all to shard 1 (945 s
+# in CI 52792550334): with AlarmScreenCloseE2eTest and #392 shard 6 comes to about 1100 s.
+#
 # The lists are balanced by the run time of the classes in the JUnit XML of CI run 51316657957 of
 # #269 (December 2026, with StreamFormatsE2eTest). Its four shards had tests of 1001 / 1021 / 1064
 # / 1065 s and took 20m13 / 21m36 / 22m35 / 21m26 on the clock, about 4 to 5 minutes more than the
@@ -80,6 +83,8 @@ shard1=(
   HearingAndChecksUiTest
   SystemBarsE2eTest
   RtspsE2eTest
+  FullScreenE2eTest
+  RenewalUnnoticedE2eTest
   IdlePhoneE2eTest
   ShortHoldE2eTest
   SilentNetworkE2eTest
