@@ -101,7 +101,8 @@ rtsps a camera is not worse for NapReceiver; for most brands for the home we fou
 - **No SRTP.** SRTP encrypts picture and sound a second way, with keys of its own. NapReceiver
   does not support it. If the camera has a separate switch for SRTP, leave it off.
 - NapReceiver writes `rtsp://` in its requests inside the encrypted connection. The test camera
-  accepts that; whether every camera does is open.
+  accepts that; whether every camera does is open. A camera that insists on `rtsps://` in these
+  requests cannot be played, and that stays so until somebody reports such a camera.
 
 ### Tested with NapReceiver
 

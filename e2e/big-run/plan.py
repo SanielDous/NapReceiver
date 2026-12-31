@@ -88,7 +88,8 @@ BLOCKS = [
           own_classes=["ScreenPictureSequencesE2eTest", "ShortHoldAllSessionsE2eTest", "WifiScanE2eTest"], ear_shard=1),
     Block(
         "soak", "2", "Soak, two hours", "suite",
-        arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],
+        # SoakFilesTest: the arithmetic of its bounds on made-up samples, in a second.
+        arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakFilesTest,{PACKAGE}.SoakE2eTest#twoHoursOfMonitoringWithOutagesLeaveNothingBehind"],
         repeats=False, timeout=200,
     ),
     # The deaths under an alarm also on the versions that handle its notification differently (PR #392, #405).
@@ -403,6 +404,13 @@ def plan(arguments, root=HERE.parent.parent):
             jobs += [dict(item, arguments=(item["arguments"] + " " + " ".join(extra)).strip())
                      for item in suite_jobs(block, apis, shards, runs, root,
                                             tests=split(getattr(arguments, "tests", "")))]
+            if name == "soak":
+                # Issue #416: the same script with the screen on and the picture in the small window.
+                # An hour with an outage every two minutes holds three full cycles of the script.
+                jobs += [dict(item, name=item["name"].replace("two hours", "one hour in the small window"), arguments=" ".join([
+                    f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest#anHourWithThePictureInTheSmallWindowLeavesNothingBehind",
+                    f"{RUNNER_ARGUMENT}.soakMinutes=60", f"{RUNNER_ARGUMENT}.soakEventMinutes=2"]))
+                    for item in suite_jobs(block, apis, shards, runs, root)]
             # Not in a run narrowed to some tests or shards: it checks one finding.
             if block.lifecycle_cases and not split(getattr(arguments, "tests", "")) and not split(arguments.shards):
                 jobs += [dict(job(block, api, "", [], runs, label=block.lifecycle_cases),

@@ -21,8 +21,9 @@ public enum class OldPictureChange {
  * F5a: the age of the picture on the screen, whatever stopped it, for the video renderer. It
  * is watched while the screen shows the picture ([shown]) and the player plays. A wait of the player
  * shorter than [VideoStallWatch.SHORTEST_BUFFERING] is no event (N8, an interpretation the owner
- * is to confirm, #264): the clock runs on and a notice stays; but a new notice is told only while
- * the player plays ([started]), never in the first second of what may become a real buffering.
+ * confirmed on 30.12.2026, #264 and #389): the clock runs on and a notice stays; but a new notice
+ * is told only while the player plays ([started]), never in the first second of what may become a
+ * real buffering.
  * A wait of that length or more ([buffering]) ends the watch, as anything else that is not
  * [shown] does.
  */

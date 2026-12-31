@@ -11,7 +11,7 @@ Robustness comes before breadth: each test runs several times, a test with mixed
 no test is retried. Two things are done twice, and the report names each: the class of the audible
 sound once on a fresh emulator when only the emulator's audio failed (block 7, decided in issue
 #264), and a step of block 3 that never began because adb had lost the emulator (`adb_was_lost` in
-`lifecycle.sh`). A red run is a finding to fix, not to start again.
+`lifecycle.sh`: the try ended within ten seconds, and adb or the emulator's adbd says so). A red run is a finding to fix, not to start again.
 
 ## Start it on a branch
 
@@ -58,7 +58,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | Block | Name | What | Android | Jobs |
 |---|---|---|---|---|
 | 1 | `versions` | the whole suite of `app/src/androidTest`, in the shards of `e2e/shard-args.sh`; and `ScreenPictureSequencesE2eTest` (eleven ways of a user through the app in one process, the picture checked after each; #315) and the two further sessions of the short holds of #290 (`ShortHoldAllSessionsE2eTest`, kept out of the shards by `bigRunOnly` in `e2e/shard-args.sh`) in a job of their own; shard 1 also runs the ear's probe of the real delay to the speaker, first and last (`EarDelayProbeTest`, `EarDelayProbeLastTest`; see "Images that report their play position late" in `e2e/README.md`) | 33, 35, 36, 37.2 | one per version and shard, and one per version |
-| 2 | `soak` | `SoakE2eTest`: two hours of monitoring in the background with the screen off, outages on a script, bounds on memory, threads, players, open files and wake locks | 36 | one |
+| 2 | `soak` | `SoakE2eTest`: two hours of monitoring in the background with the screen off, outages on a script, bounds on memory, threads, players, open files and wake locks; and one hour of the same script with the screen on and the picture in the small window (#416) | 36 | one each |
 | 3 | `lifecycle` | `lifecycle.sh`: real process death, reboot, update from the last release, Doze, app standby, battery saver, driven by adb from the runner | 36 | one |
 | 4 | `network` | `NetworkFaultsE2eTest` with `networkFaults=all`: every network fault on the camera's leg (scenario 11; the pull requests run three cases); `WifiWithoutInternetE2eTest` (`app/src/androidTestBigRun`, #353): monitoring and the connection test over a Wi-Fi without internet beside mobile data | 36 | one |
 | 5 | `cameras` | `StreamFormatsE2eTest` (the formats of sound and picture, H.265 open GOP pinned to #280), `RtspsE2eTest`, `SeveralCamerasE2eTest`, `SeveralCamerasUiTest`, `StreamProofE2eTest`, and with `cameraVariety=all` the full set of `CameraVarietyE2eTest`, `CameraRestartE2eTest`, `CameraCredentialsE2eTest` (scenario 31; the pull requests run a sample) | 33, 36, 37.2 | one per version |
@@ -448,22 +448,46 @@ table above. `test_verdict.py` checks that the three agree.
 
 `SoakE2eTest` samples once a minute: PSS and the Java heap after a collection, threads, players
 (threads `ExoPlayer:Playback`), open files of the process, and the wake locks `dumpsys power` lists
-for the app. The warm-up before the soak includes an alarm and its end: the first alarm of a
-process opens about 125 files that stay (trial 12, run 51376690700: 167 to 292 at the first alarm,
-never above 295 in the two hours after). The baseline is the sample after the first ten minutes,
-once everything that is created once exists; heap, PSS and threads at the end are compared with
-it. Open files swing with the kind of the last outage (246 to 295 within one cycle of the script),
-so for them the highest count of the first full cycle (every kind of outage once) is compared with
-the highest of the last full cycle; a run shorter than two cycles (the counter-proof's short soak)
-does not judge them while monitoring, only after the end. What the open files are is listed by kind
-(sockets, pipes, anon_inode kinds, memfd names, device nodes, files by path) before and after the
-first alarm, at the end of monitoring and after it, in `soak-fds.txt` and the job summary, with the
-changes in `soak-events.txt`: files that should close with the alarm show there. While monitoring,
-the monitor's wake lock
-`napreceiver:monitor` must be held at every sample. After the end, no player and no wake lock of the
-app may be left, and threads and open files must be back near the sample before the start.
+for the app. The warm-up before the soak includes an alarm and its end, because the first alarm of a
+process creates things that stay. The baseline is the sample after the first ten minutes, once
+everything that is created once exists; heap, PSS and threads at the end are compared with it.
 
-The bounds (constants at the end of the class) are the growth measured over the first full runs,
+Open files are compared per full cycle of the script (every kind of outage once), the first with the
+last (`SoakFiles`, checked by `SoakFilesTest`, which runs with the soak):
+
+- The lowest count, bound 5: 169 and 170 in the first two runs with the screen off (52958083632,
+  52958102523). One file left by each alarm shows here.
+- The highest count, bound 20: it grew by 0 and 4 there. It comes from a sample right after an alarm
+  (see below). What opens late in the last cycle, or only while the phone is awake, shows here alone.
+
+A run shorter than two cycles (the counter-proof's short soak) does not judge them while monitoring,
+only after the end. The bounds have their full power only at 120 minutes. What the open
+files are is listed by kind (sockets, pipes, anon_inode kinds, memfd names, device nodes, files by
+path) before and after the first alarm, at the end of monitoring and after it, in `soak-fds.txt` and
+the job summary, with the changes in `soak-events.txt`, and for every sample in
+`soak-fds-by-minute.txt`: files that should close with the alarm show there.
+
+While monitoring, the monitor's wake lock `napreceiver:monitor` must be held at every sample. After
+the end, no player and no wake lock of the app may be left, and threads and open files must be back
+near the sample before the start (open files: at most 5 more). What broke while monitoring and what
+is left after it are reported together.
+
+Every alarm must wake the phone and open the alarm screen. The script then goes back to the home screen and switches the screen
+off, and every sample checks both (issue #416): otherwise the picture plays on in the small window
+for the rest of the run, which is not scenario 14. A sample taken right after an alarm still finds
+the video decoder that the woken screen started: 200 to 236 open files, all of them the emulator's
+graphics (`goldfish`, `dmabuf`, `ashmem`), and with the app's own input buffer (#407) about 6 MB more
+Java heap. The samples of minute ten and of the end have none, so the heap bound keeps its room.
+
+The small window has a job of its own, one hour with an outage every two minutes, three full cycles:
+the screen stays on, and every sample checks that the picture is in the window. There the graphics
+files swing (highest per cycle 256, 279, 289 in run 52937805354, 274, 270, 264 in run 52958121510), so
+the lowest count has the bound 20, and the highest count of the files that are not graphics the
+bound 5: without a leak it was 131, 130, 131 per cycle (run 52987138882), with one file left open by
+each alarm 133, 136, 139 (run 52985895148). That growth of 6 is only 1 above the bound; a leak of this
+size is caught more safely by the count after monitoring has ended.
+
+The other bounds (constants at the end of the class) are the growth measured over the first full runs,
 doubled and rounded up, so that a run that leaks shows while normal variation does not.
 
 ## The issue

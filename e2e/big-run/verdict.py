@@ -191,6 +191,19 @@ def jank_measured(run):
     return [count, states[-1][1].strip()]
 
 
+# The end of adb's connection to the emulator, as the emulator's adbd writes it: a step or a whole test
+# run breaks off with it, though neither the app nor a test failed (issue 413). Counted, to find the cause.
+ADB_DROP = re.compile(r"^\d\d-\d\d (\S+) .* I adbd\s*: (\S+: connection terminated.*)")
+
+
+def adb_drops(run):
+    """["<time> <adbd's words>"] from the log of a run, or from the logs of its lifecycle cases."""
+    found = [match for match in map(ADB_DROP.match, logcat_lines(run)) if match]
+    for path in sorted(run.glob("evidence/*/logcat.txt")):
+        found += [m for m in map(ADB_DROP.match, path.read_text(encoding="utf-8", errors="replace").splitlines()) if m]
+    return [f"{match.group(1)} {match.group(2).strip()}" for match in found]
+
+
 def restarted_steps(run):
     """The steps lifecycle.sh started once more, because adb had lost the emulator before they began."""
     path = run / "restarted-steps.txt"
@@ -570,6 +583,7 @@ def read_runs(directory, runs):
                      "native_crashes": native_crashes(run), "systemui_crashes": systemui_crashes(run),
                      "shed_notifications": shed_notifications(run), "wifi_scans": wifi_scans(run),
                      "jank_measured": jank_measured(run), "restarted_steps": restarted_steps(run),
+                     "adb_drops": adb_drops(run),
                      "log_begins_late": log_begins_late(run), "network": network_state(run),
                      "wifi_path": wifi_path(run), "unreachable": unreachable_tests(run),
                      "own_texts": {name: own_texts(run, name) for name, (outcome, _) in cases.items() if outcome == "failed"}}
@@ -585,7 +599,7 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
               "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {},
               "wifi_not_validated": [], "wifi_no_path": [], "no_path_failures": [], "lost_connection_failures": [], "lost_at_scan": [], "wifi_scans": [],
-              "shed_reported": [], "jank_measured": [], "restarted_steps": [], "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
+              "shed_reported": [], "jank_measured": [], "restarted_steps": [], "adb_drops": [], "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
               "environment_failure": environment_failure}
     if environment_failure:
         # emulator.sh found no Wi-Fi path to the host in any boot and ran no test: a red of its own.
@@ -622,6 +636,7 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
         if run["cases"]:
             report["wifi_scans"].append(len(run.get("wifi_scans", [])))
         report["restarted_steps"] += [f"run {k}, {step}" for step in run.get("restarted_steps", [])]
+        report["adb_drops"] += [f"run {k}, {drop}" for drop in run.get("adb_drops", [])]
         if run.get("jank_measured") is not None:
             report["jank_measured"].append([k, *run["jank_measured"]])
         for crash in run.get("systemui_crashes", []):
@@ -739,6 +754,8 @@ def job_markdown(meta, report):
         lines.append(f"- Wi-Fi scans completed in the guest, per run: {', '.join(map(str, report['wifi_scans']))} (reported only).")
     if report.get("restarted_steps"):
         lines.append(f"- {RESTARTED}: {'; '.join(report['restarted_steps'])}.")
+    if report.get("adb_drops"):
+        lines.append(f"- adb lost the emulator (reported only, issue 413): {'; '.join(report['adb_drops'])}.")
     if report.get("jank_measured"):
         lines.append(f"- {jank_line(report['jank_measured'])}")
     if report.get("wifi_no_path"):
@@ -1024,8 +1041,17 @@ def command_report(arguments):
                  for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("restarted_steps")]
     if restarted:
         lines += ["### Lifecycle steps started once more", "",
-                  f"{RESTARTED}. adb said so itself, the app's process was the same and the step had not begun.", "",
+                  f"{RESTARTED}. adb or the emulator's adbd said so within ten seconds of the start, the app's process was the same and the step had not begun.", "",
                   *restarted, ""]
+    dropped = [job for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("adb_drops")]
+    if dropped:
+        count = sum(len(job["report"]["adb_drops"]) for job in dropped)
+        lines += ["### adb lost the emulator", "",
+                  f"{count} time(s) in {len(dropped)} of {len(jobs)} jobs (issue 413). A step or a test run that breaks off "
+                  "with it is red though neither the app nor a test failed. Times are the emulator's; adb.log and "
+                  "emulator.log are in the job's evidence. Reported only.", ""]
+        lines += [f"- {job['meta']['name']} ({job['report']['verdict']}): {'; '.join(job['report']['adb_drops'])}" for job in dropped]
+        lines.append("")
     judged = [job for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("jank_measured")]
     if judged:
         ran = [job for job in judged if not jank_held(job["report"]["jank_measured"])]
