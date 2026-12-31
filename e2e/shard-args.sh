@@ -149,9 +149,9 @@ shard7=(
   FullScreenControlsE2eTest
 )
 
-# Classes that only the big run runs (e2e/big-run on the branch ci/big-run), never a shard of a
-# pull request: the extra sessions of the short holds of issue #290,
-# and the sound during Wi-Fi scans provoked on purpose.
+# Classes that only the big run runs (block 1 of e2e/big-run/plan.py), never a shard of a pull
+# request: the extra sessions of the short holds of issue #290, and the sound during Wi-Fi scans
+# provoked on purpose.
 bigRunOnly=(
   ShortHoldAllSessionsE2eTest
   WifiScanE2eTest
