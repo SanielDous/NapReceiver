@@ -1,0 +1,5 @@
+The first public version of NapReceiver, the baby monitor for your own Wi-Fi camera.
+• The sound keeps playing with the screen off and while you use other apps
+• An alarm when the connection to the camera is lost for longer than the waiting time you choose
+• No cloud and no account: picture and sound go from the camera straight to your phone
+• Picture-in-picture: the picture stays in a small window while you use other apps
