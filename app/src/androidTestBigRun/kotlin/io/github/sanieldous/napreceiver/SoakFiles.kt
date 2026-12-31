@@ -21,7 +21,8 @@ object SoakFiles {
     /**
      * With the picture in the small window the emulator's graphics files swing: highest per cycle
      * 256, 279, 289 and 274, 270, 264, lowest up to 9 apart (runs 52937805354 and 52958121510). All
-     * other files stay the same to within one, so they get the narrow bound.
+     * other files stay between 127 and 131, their highest per cycle 131, 130, 131 (run 52987138882),
+     * so they get the narrow bound.
      */
     val SMALL_WINDOW = Bounds(lowest = 20, highest = null, highestWithoutGraphics = 5)
 

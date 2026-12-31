@@ -432,8 +432,9 @@ Java heap. The samples of minute ten and of the end have none, so the heap bound
 The small window has a job of its own, one hour with an outage every two minutes, three full cycles:
 the screen stays on, and every sample checks that the picture is in the window. There the graphics
 files swing (highest per cycle 256, 279, 289 in run 52937805354, 274, 270, 264 in run 52958121510), so
-the lowest count has the bound 20, and the files that are not graphics, which stay the same to within
-one, the bound 5 on their highest.
+the lowest count has the bound 20, and the highest count of the files that are not graphics the
+bound 5: without a leak it was 131, 130, 131 per cycle (run 52987138882), with one file left open by
+each alarm 133, 136, 139 (run 52985895148).
 
 The other bounds (constants at the end of the class) are the growth measured over the first full runs,
 doubled and rounded up, so that a run that leaks shows while normal variation does not.
