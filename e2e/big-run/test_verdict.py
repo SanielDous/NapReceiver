@@ -532,7 +532,9 @@ check("no class run against the release build names a switch for tests",
       [name for name in runnable if switch.search(plan.code_of(plan.test_classes(root / "app/src/androidTest")[name]))] == [])
 Arguments.blocks = "2"
 chosen, jobs = plan.plan(Arguments())
-check("a block by number", chosen == ["soak"] and len(jobs) == 1 and "soakMinutes=120" in jobs[0]["arguments"])
+check("a block by number", chosen == ["soak"] and len(jobs) == 2 and "soakMinutes=120" in jobs[0]["arguments"])
+check("the soak in the small window is a job of its own, an hour long",
+      "SmallWindow" in jobs[1]["arguments"] and "soakMinutes=60" in jobs[1]["arguments"] and "120" not in jobs[1]["arguments"])
 json.dumps(jobs)
 
 # Review of #275, round 4, S4: what only the run report and the job's exit code decide. A helper
@@ -817,6 +819,25 @@ code, text = run_report([entry(quiet, name="held"), entry(ran, name="ran"), entr
 check("the report names the jobs where it did not stay off, and stays green",
       code == 0 and "stayed off in 1 of 3 jobs" in text and "- ran: **" in text and "- turned: **" in text and "- held:" not in text)
 check("without jank.txt nothing is said", log_report([])["jank_measured"] == [])
+
+# Issue 413: adb lost the emulator. Counted from the log of a run and from those of the lifecycle cases.
+def drop_report(whole, case):
+    line = "12-31 06:51:55.376   537   565 I adbd    : host-17: connection terminated: write failed\n"
+    other = "12-31 06:51:55.904   537   537 I adbd    : authentication not required\n12-31 06:51:56.000  1  1 E libprocessgroup: set_timerslack_ns write failed\n"
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, [[A]])
+        (root / "rep-1" / "evidence" / "wedge-open").mkdir(parents=True)
+        (root / "rep-1" / "logcat.txt").write_text(other + line * whole, encoding="utf-8")
+        (root / "rep-1" / "evidence" / "wedge-open" / "logcat.txt").write_text(other + line * case, encoding="utf-8")
+        return verdict.judge_job(verdict.read_runs(root, 1), "lifecycle@36", [], [])
+
+
+code, text = run_report([entry(drop_report(1, 0), name="suite"), entry(drop_report(0, 2), name="cases"), entry(drop_report(0, 0), name="none")])
+check("the report counts how often adb lost the emulator, and stays green",
+      code == 0 and "3 time(s) in 2 of 3 jobs" in text
+      and "- suite (green): run 1, 06:51:55.376 host-17: connection terminated: write failed" in text and "- none" not in text)
+check("a report without such a drop says nothing of it", "adb lost" not in run_report([entry(drop_report(0, 0))])[1])
 
 # Repeat 52917252981: a step started once more, and the report said plain green.
 again = jank_report(OFF, [], steps="wedge-open: step wedge\n")

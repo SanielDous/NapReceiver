@@ -1,11 +1,13 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Debug
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
@@ -13,6 +15,8 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -33,7 +37,7 @@ import java.io.File
  * memory, threads, players, open files or wake locks.
  *
  * Only the big run builds this class (-PbigRun) and starts it, with the argument `soakMinutes`
- * (120 in the weekly run; the counter-proof runs it shorter).
+ * (120 in the weekly run, 60 for the small window; the counter-proof runs it shorter).
  *
  * Every five minutes one outage of the script, in turn (detection time 3 s, grace period 30 s, the default):
  * - a held stream: the camera holds picture and sound for 0.7 s, far below the detection time;
@@ -45,6 +49,13 @@ import java.io.File
  * - a hang without a disconnect (scenario 7) for 50 s: the alarm, then back.
  * Each one must end in the state the spec names, within its limit, and between them the state
  * must stay CONNECTED: any other state outside an outage is a false alarm or a stuck state.
+ *
+ * Every alarm wakes the phone, as it should; the script then switches the screen off again, as
+ * somebody does who goes back to bed, and every sample checks that it is off and that no screen
+ * of the app is visible. So every alarm must wake the phone and open the alarm screen from the
+ * dark. Until issue #416 the screen stayed on after the first alarm, with the
+ * picture in the small window over the home screen, for the rest of the two hours. That case, the
+ * screen on and the video decoder running, has a run of its own ([anHourWithThePictureInTheSmallWindowLeavesNothingBehind]).
  *
  * Bounds, from the first measured runs (README of e2e/big-run, "Soak bounds"): each sample is
  * taken once a minute; the baseline is the sample after the first [WARM_UP_MS], once everything
@@ -69,6 +80,7 @@ class SoakE2eTest {
     private val samples = File(folder, "soak-samples.csv")
     private val events = File(folder, "soak-events.txt")
     private val fdFile = File(folder, "soak-fds.txt")
+    private val fdMinutes = File(folder, "soak-fds-by-minute.txt")
 
     /** Every state seen while polling, with the time; a stuck or false state shows here. */
     private val transitions = mutableListOf<Pair<Long, WatchdogState>>()
@@ -88,9 +100,10 @@ class SoakE2eTest {
         val camera = Uri.parse(cameraUrl)
         relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
         DiagnosticLog.clear()
-        samples.writeText("minute,state,pss_kb,heap_kb,threads,players,fds,app_wake_locks\n")
+        samples.writeText("minute,state,pss_kb,heap_kb,threads,players,fds,fds_without_graphics,app_wake_locks\n")
         events.writeText("")
         fdFile.writeText("")
+        fdMinutes.writeText("")
     }
 
     @After
@@ -106,19 +119,29 @@ class SoakE2eTest {
         Cleanup.waitUntilServiceIsGone(context)
     }
 
+    /** Whether the picture stays in the small window over the home screen, with the screen on. */
+    private var smallWindow = false
+
     @Test
-    fun twoHoursOfMonitoringWithOutagesLeaveNothingBehind() {
+    fun twoHoursOfMonitoringWithOutagesLeaveNothingBehind() = soak()
+
+    /** Issue #416: the same script with the screen on and the picture in the small window (F8a), shorter. */
+    @Test
+    fun anHourWithThePictureInTheSmallWindowLeavesNothingBehind() {
+        smallWindow = true
+        soak()
+    }
+
+    private fun soak() {
         // Android lets the app start the service only while it is on screen.
         scenario = ActivityScenario.launch(MainActivity::class.java)
         // A first short monitoring creates what the process keeps for good (codecs, audio, thread
         // pools of the platform); the sample after it is what a monitoring that ended leaves.
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitFor("the warm-up connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        // An alarm and its end belong to the warm-up: the first alarm of a process opens about 125
-        // files that stay (trial 12, run 51376690700: 167 -> 292 at the first alarm, then never
-        // above 295 in two hours), and "after the end" is compared with the sample below. What
-        // they are is listed by kind before and after (soak-fds.txt), so that files that should
-        // close with the alarm show.
+        // An alarm and its end belong to the warm-up: the first alarm of a process creates what stays,
+        // and "after the end" is compared with the sample below. The open files are listed by kind
+        // before and after (soak-fds.txt), so that files that should close with the alarm show.
         val beforeAlarm = fdKinds("warm-up connected, before the first alarm")
         play(WARM_UP_ALARM, round = -1)
         val afterAlarm = fdKinds("after the first alarm's end, still monitoring")
@@ -137,9 +160,7 @@ class SoakE2eTest {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitFor("monitoring connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Scenario 14: in the background, with the screen off.
-        shell("input keyevent KEYCODE_HOME")
-        SystemClock.sleep(SETTLE_MS)
-        shell("input keyevent KEYCODE_SLEEP")
+        toBackground()
         // The change to the background stream (F10) may take a moment; after it, only CONNECTED counts.
         val settledBy = SystemClock.elapsedRealtime() + BACKGROUND_SETTLE_MS
         while (SystemClock.elapsedRealtime() < settledBy) {
@@ -161,14 +182,18 @@ class SoakE2eTest {
             if (now >= nextSampleAt) {
                 val sample = sample()
                 taken += sample
+                fdKinds("minute ${sample.minute}, after $round rounds", fdMinutes)
+                assertBackground()
                 roundsAt += round
                 if (baseline == null && now - startedAt >= WARM_UP_MS) baseline = sample
                 assertHeldWakeLock(sample)
                 nextSampleAt += MINUTE_MS
             }
             if (now >= nextEventAt && endAt - now > LONGEST_EVENT_MS) {
-                OUTAGES[round % OUTAGES.size].let { outage -> play(outage, round) }
+                val outage = OUTAGES[round % OUTAGES.size]
+                play(outage, round)
                 round++
+                if (outage.alarm) toBackground()
                 nextEventAt = SystemClock.elapsedRealtime() + eventEveryMs
             } else {
                 steady()
@@ -180,10 +205,21 @@ class SoakE2eTest {
         roundsAt += round
         note("end of monitoring: $end")
         fdChange("the soak (from after the first alarm to the end of monitoring)", afterAlarm, fdKinds("end of monitoring"))
-        // Even a short run (the counter-proof) is held to the bounds against its first sample.
-        assertBounds(baseline ?: taken.first(), end, fdsPerCycle(taken, roundsAt, round))
+        // Even a short run (the counter-proof) is held to the bounds against its first sample. What
+        // is broken here is reported together with what is broken after the end, never hidden by it.
+        val counts = taken.zip(roundsAt) { sample, rounds -> SoakFiles.Count(rounds, sample.fds, sample.fdsWithoutGraphics) }
+        val broken = brokenBounds(baseline ?: taken.first(), end, SoakFiles.cycles(counts, round, OUTAGES.size))
+        broken.forEach { note("broken bound: $it") }
+        val problems = broken + try {
+            leftAfterTheEnd(before, beforeAlarm)
+        } catch (e: AssertionError) {
+            listOf(e.message.orEmpty())
+        }
+        if (problems.isNotEmpty()) throw AssertionError(problems.joinToString("; ") + "\nsamples in ${samples.name}\n${history()}")
+    }
 
-        // After the end: no player, no wake lock and no socket of the run is left.
+    /** After the end no player, no wake lock and no open file of the run is left; the broken bounds in words. */
+    private fun leftAfterTheEnd(before: Sample, beforeAlarm: Map<String, Int>): List<String> {
         shell("input keyevent KEYCODE_WAKEUP")
         Cleanup.stopMonitoring(context)
         scenario?.close()
@@ -194,14 +230,52 @@ class SoakE2eTest {
         val after = sample()
         note("after monitoring: $after")
         fdChange("everything (from before the first alarm to after monitoring ended)", beforeAlarm, fdKinds("after monitoring ended"))
-        assertTrue(
-            "open files after the end: ${after.fds}, after the warm-up: ${before.fds} (bound +$FDS_AFTER_END; by kind in soak-fds.txt)",
-            after.fds <= before.fds + FDS_AFTER_END,
-        )
-        assertTrue(
-            "threads after the end: ${after.threads}, after the warm-up: ${before.threads} (bound +$THREADS_AFTER_END)",
-            after.threads <= before.threads + THREADS_AFTER_END,
-        )
+        return buildList {
+            if (after.fds > before.fds + FDS_AFTER_END) {
+                add("open files after the end: ${after.fds}, after the warm-up: ${before.fds} (bound +$FDS_AFTER_END; by kind in soak-fds.txt)")
+            }
+            if (after.threads > before.threads + THREADS_AFTER_END) {
+                add("threads after the end: ${after.threads}, after the warm-up: ${before.threads} (bound +$THREADS_AFTER_END)")
+            }
+        }
+    }
+
+    /** To the home screen, at the start and after every alarm; the screen off too, unless the small window is the subject. */
+    private fun toBackground() {
+        shell("input keyevent KEYCODE_HOME")
+        SystemClock.sleep(SETTLE_MS)
+        if (smallWindow) {
+            waitFor("the picture is in the small window", UI_MS) { inSmallWindow() }
+            return
+        }
+        shell("input keyevent KEYCODE_SLEEP")
+        waitFor("the screen is off and no screen of the app is visible", UI_MS) { !screenOn() && visibleActivities().isEmpty() }
+    }
+
+    /** What is measured is what the run is for: the screen off (scenario 14), or the small window. */
+    private fun assertBackground() {
+        val visible = visibleActivities()
+        if (smallWindow) {
+            if (!screenOn() || !inSmallWindow()) {
+                throw AssertionError("the picture is not in the small window: screen on ${screenOn()}, visible: $visible\n${history()}")
+            }
+        } else if (screenOn() || visible.isNotEmpty()) {
+            throw AssertionError("not in the background with the screen off: screen on ${screenOn()}, visible: $visible\n${history()}")
+        }
+    }
+
+    private fun inSmallWindow(): Boolean = visibleActivities().any { it is MainActivity && it.isInPictureInPictureMode }
+
+    private fun screenOn(): Boolean = context.getSystemService(PowerManager::class.java).isInteractive
+
+    /** The app's activities not stopped; one in the small window (picture-in-picture) is PAUSED. */
+    private fun visibleActivities(): List<Activity> {
+        val found = mutableListOf<Activity>()
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            listOf(Stage.STARTED, Stage.RESUMED, Stage.PAUSED).forEach { found += monitor.getActivitiesInStage(it) }
+        }
+        return found
     }
 
     /** Between the outages: monitoring must stay connected, nothing else. */
@@ -217,6 +291,7 @@ class SoakE2eTest {
         note("round $round: ${outage.name}")
         val alarmsBefore = alarmLines()
         val interruptionsBefore = interruptionLines()
+        val fromTheDark = !screenOn()
         val begunAt = SystemClock.elapsedRealtime()
         outage.begin(relay)
         if (!outage.isOutage) {
@@ -234,6 +309,12 @@ class SoakE2eTest {
         if (outage.alarm) {
             waitFor("the alarm (${outage.name})", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
             waitFor("the alarm sounds (${outage.name})", UI_MS) { MonitorMode.alarmSounding }
+            // With the screen on, Android shows the alarm as a notification over what is open instead.
+            if (fromTheDark) {
+                waitFor("the alarm wakes the phone and opens the alarm screen (${outage.name})", UI_MS) {
+                    screenOn() && visibleActivities().any { it is AlarmActivity }
+                }
+            }
         }
         if (outage.isOutage) {
             val remaining = outage.lastsMs - (SystemClock.elapsedRealtime() - begunAt)
@@ -302,6 +383,8 @@ class SoakE2eTest {
         val threads: Int,
         val players: Int,
         val fds: Int,
+        /** Without the graphics files (goldfish, dmabuf, ashmem, sync_file), which swing with what the screen shows. */
+        val fdsWithoutGraphics: Int,
         val appWakeLocks: List<String>,
     )
 
@@ -310,6 +393,7 @@ class SoakE2eTest {
         Runtime.getRuntime().gc()
         SystemClock.sleep(GC_SETTLE_MS)
         val runtime = Runtime.getRuntime()
+        val files = File("/proc/self/fd").list().orEmpty()
         val sample = Sample(
             minute = (SystemClock.elapsedRealtime() - startedAt) / MINUTE_MS,
             state = MonitorMode.state,
@@ -317,11 +401,12 @@ class SoakE2eTest {
             heapKb = (runtime.totalMemory() - runtime.freeMemory()) / KB,
             threads = Thread.getAllStackTraces().size,
             players = players(),
-            fds = File("/proc/self/fd").list()?.size ?: -1,
+            fds = files.size,
+            fdsWithoutGraphics = files.count { fd -> GRAPHICS.none { it in fdTarget(fd) } },
             appWakeLocks = appWakeLocks(),
         )
         samples.appendText(
-            with(sample) { "$minute,$state,$pssKb,$heapKb,$threads,$players,$fds,${appWakeLocks.joinToString(" | ").replace(',', ';')}\n" },
+            with(sample) { "$minute,$state,$pssKb,$heapKb,$threads,$players,$fds,$fdsWithoutGraphics,${appWakeLocks.joinToString(" | ").replace(',', ';')}\n" },
         )
         Log.i(TAG, sample.toString())
         return sample
@@ -347,54 +432,34 @@ class SoakE2eTest {
         }
     }
 
-    /**
-     * The most open files in each full cycle of the script (every kind of outage once), first to
-     * last. The count swings with the kind of the last outage (trial 12: 246 to 295 within one
-     * cycle), so a single sample against another says nothing; the cycles' highest do. A cycle
-     * holds the samples taken after its first round and before the next cycle's first round.
-     */
-    private fun fdsPerCycle(taken: List<Sample>, roundsAt: List<Int>, rounds: Int): List<Int> {
-        val size = OUTAGES.size
-        return (0 until rounds / size).mapNotNull { cycle ->
-            taken.indices
-                .filter { roundsAt[it] in (cycle * size + 1)..((cycle + 1) * size) }
-                .maxOfOrNull { taken[it].fds }
-        }
-    }
-
-    private fun assertBounds(baseline: Sample, end: Sample, cycleFds: List<Int>) {
-        note("bounds against the sample of minute ${baseline.minute}: $baseline; open files, highest per cycle: $cycleFds")
-        val problems = buildList {
+    private fun brokenBounds(baseline: Sample, end: Sample, cycles: List<List<SoakFiles.Count>>): List<String> {
+        note("bounds against the sample of minute ${baseline.minute}: $baseline; open files ${SoakFiles.describe(cycles)}")
+        return buildList {
             if (end.heapKb - baseline.heapKb > HEAP_GROWTH_KB) add("Java heap grew by ${end.heapKb - baseline.heapKb} KB (bound $HEAP_GROWTH_KB)")
             if (end.pssKb - baseline.pssKb > PSS_GROWTH_KB) add("PSS grew by ${end.pssKb - baseline.pssKb} KB (bound $PSS_GROWTH_KB)")
             if (end.threads - baseline.threads > THREAD_GROWTH) add("threads grew by ${end.threads - baseline.threads} (bound $THREAD_GROWTH)")
-            if (cycleFds.size >= 2) {
-                val growth = cycleFds.last() - cycleFds.first()
-                if (growth > FD_GROWTH) add("open files grew by $growth from the first full cycle of the script to the last (highest per cycle $cycleFds, bound $FD_GROWTH)")
-            } else {
-                // Fewer than two full cycles (the counter-proof's short soak): one sample against
-                // another would judge the swing, not a leak. The check after the end still holds.
-                note("open files not judged during monitoring: ${cycleFds.size} full cycle(s) of the script")
-            }
+            addAll(SoakFiles.problems(cycles, if (smallWindow) SoakFiles.SMALL_WINDOW else SoakFiles.SCREEN_OFF))
+            // The counter-proof's short soak: one sample against another would judge the swing, not
+            // a leak. The check after the end still holds.
+            if (cycles.size < 2) note("open files not judged during monitoring: ${cycles.size} full cycle(s) of the script")
             if (end.players > MAX_PLAYERS) add("${end.players} players at the end (at most $MAX_PLAYERS)")
             if (end.appWakeLocks.size > baseline.appWakeLocks.size) add("wake locks grew: ${baseline.appWakeLocks} -> ${end.appWakeLocks}")
         }
-        if (problems.isNotEmpty()) throw AssertionError(problems.joinToString("\n") + "\nsamples in soak-samples.csv\n${history()}")
     }
 
     /**
-     * The open files of the process by kind, written to soak-fds.txt: sockets, pipes, the kinds of
-     * anon_inode (eventfd, sync_file, dmabuf, ...), memfd by name, device nodes by path, other
-     * files by their first two path parts. The test runs in the app's process, so these are the
+     * The open files of the process by kind, written to [file] (soak-fds.txt): sockets, pipes, the
+     * kinds of anon_inode (eventfd, sync_file, dmabuf, ...), memfd by name, device nodes by path,
+     * other files by their first two path parts. The test runs in the app's process, so these are the
      * app's files (plus the test runner's, which do not change during the soak).
      */
-    private fun fdKinds(label: String): Map<String, Int> {
+    private fun fdKinds(label: String, file: File = fdFile): Map<String, Int> {
         val kinds = (File("/proc/self/fd").list() ?: emptyArray())
-            .mapNotNull { runCatching { Os.readlink("/proc/self/fd/$it") }.getOrNull() }
+            .mapNotNull { fdTarget(it).ifEmpty { null } }
             .groupingBy { fdKind(it) }
             .eachCount()
             .toSortedMap()
-        fdFile.appendText(
+        file.appendText(
             "open files, $label: ${kinds.values.sum()}\n" + kinds.entries.joinToString("") { "  ${it.value}\t${it.key}\n" } + "\n",
         )
         return kinds
@@ -410,6 +475,9 @@ class SoakE2eTest {
         fdFile.appendText("$text\n\n")
         note(text)
     }
+
+    /** What an open file is; empty if it closed in the meantime. */
+    private fun fdTarget(fd: String): String = runCatching { Os.readlink("/proc/self/fd/$fd") }.getOrDefault("")
 
     private fun fdKind(target: String): String = when {
         target.startsWith("socket:") -> "socket"
@@ -489,13 +557,17 @@ class SoakE2eTest {
         const val PLAYER_THREAD = "ExoPlayer:Playback"
         const val MONITOR_WAKE_LOCK = "napreceiver:monitor"
 
-        // Bounds; how they were chosen is in e2e/big-run/README.md, "Soak bounds".
+        /** The files that come and go with what the screen shows: the emulator's graphics and shared pictures. */
+        val GRAPHICS = listOf("goldfish", "dmabuf", "ashmem", "sync_file")
+
+        // Bounds, those of the open files in [SoakFiles]; how they were chosen is in e2e/big-run/README.md, "Soak bounds".
         const val HEAP_GROWTH_KB = 16L * 1024
         const val PSS_GROWTH_KB = 64L * 1024
         const val THREAD_GROWTH = 10
-        const val FD_GROWTH = 20
         const val MAX_PLAYERS = 2
-        const val FDS_AFTER_END = 20
+
+        /** Three soaks ended with 141 after 140 before (52958083632, 52958102523, 52958121510). */
+        const val FDS_AFTER_END = 5
         const val THREADS_AFTER_END = 10
 
         val OUTAGES = listOf(

@@ -385,6 +385,8 @@ jobs:
           JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           docker logs napreceiver-camera > "$BIG_RUN_OUT/camera.log" 2>&1 || true
+          # The log of the adb server on this machine, for a connection that dropped (issue #413).
+          cp "${TMPDIR:-/tmp}/adb.$(id -u).log" "$BIG_RUN_OUT/adb.log" || echo "No log of the adb server."
           python3 -I e2e/big-run/verdict.py job "$BIG_RUN_OUT" --name "$NAME" --scope "$SCOPE" \
             --fault "$FAULT" --runs "$RUNS" --out "$BIG_RUN_OUT/verdict" --job-url "$JOB_URL" --arguments="$ARGUMENTS"
           # The soak lists the process's open files by kind before and after the first alarm and

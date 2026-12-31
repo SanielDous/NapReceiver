@@ -25,7 +25,8 @@ The results directory holds the runs rep-1, rep-2, ... (repeat-tests.sh). For ea
 The verdict, written as NAME=<verdict> (with NAME_BROKEN, the number of failures of the
 environment) to
 $GITHUB_ENV:
-    app         a failure that is not marked, or no results at all: never repeated
+    app         a failure that is not marked, a run in which no test ran (only skipped
+                ones count as none), or no run at all: never repeated
     environment only failures of the environment: the workflow repeats the class on a fresh
                 emulator
     bound       a run whose tests all passed had more driver errors than BOUND: the driver got
@@ -148,13 +149,17 @@ def alarm_loops(run, year):
 
 def failures(run):
     found = []
+    cases = 0
     for path in run.rglob("TEST-*.xml"):
         try:
             root = ET.parse(path).getroot()
         except ET.ParseError:
-            found.append(("unreadable " + path.name, False))
+            found.append(("unreadable " + path.name, None))
+            cases += 1
             continue
         for case in root.iter("testcase"):
+            if case.find("skipped") is None:
+                cases += 1
             problem = case.find("failure")
             if problem is None:
                 problem = case.find("error")
@@ -163,6 +168,10 @@ def failures(run):
                 # The mark stands in the first line: "...HostAudioBroken: Host audio broken: ..."
                 first = text.split("\n", 1)[0]
                 found.append((case.get("name", "?"), next((kind for mark, kind in MARKS.items() if mark in first), None)))
+    if not cases:
+        # The run broke off before a test ended, or every test was skipped (AudibleSoundE2eTest
+        # without audibleSound=true): nothing was heard, so nothing was proven.
+        found.append(("no test ran", None))
     return found
 
 
