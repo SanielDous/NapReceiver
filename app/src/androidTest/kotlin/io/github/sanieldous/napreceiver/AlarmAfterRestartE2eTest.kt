@@ -101,9 +101,7 @@ class AlarmAfterRestartE2eTest {
                 Cleanup.stopMonitoring(context)
             } finally {
                 relay?.close()
-                Phone.finishAll(AlarmActivity::class.java)
-                scenario?.close()
-                Phone.finishAll(MainActivity::class.java)
+                Cleanup.closeScreens(scenario)
                 if (fullScreenAllowedByTest) Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP default")
                 marker.wasMonitoring = false
                 Cleanup.clearStores(context)

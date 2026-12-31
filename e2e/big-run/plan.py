@@ -161,7 +161,7 @@ SHIPPED = [
     # The deaths under an alarm also on the versions that handle its notification differently, as in block 3.
     ShippedJob("deaths under an alarm", "shipped", "kill-under-alarm give-up-under-alarm", apis=["33", "35"]),
     # What only a switch for tests can cause, on a build with R8 that is debuggable by its manifest.
-    ShippedJob("wedge, on the build for tests", "r8-tests", "wedge wedge-open wedge-off wedge-tests"),
+    ShippedJob("wedge and alarm tone, on the build for tests", "r8-tests", "wedge wedge-open wedge-off wedge-tests alarm-tone-tests"),
     ShippedJob("soak of one hour", "shipped", "soak", repeats=False, soak_minutes=60),
 ]
 

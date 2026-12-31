@@ -62,8 +62,7 @@ class WifiLossE2eTest {
         try {
             Cleanup.stopMonitoring(context)
         } finally {
-            Phone.finishAll(AlarmActivity::class.java)
-            scenario.close()
+            Cleanup.closeScreens(scenario)
             context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         }
         Cleanup.waitUntilServiceIsGone(context)

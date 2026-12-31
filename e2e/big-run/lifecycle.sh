@@ -987,19 +987,28 @@ sees() { # sees <text>
 
 # The instrumented tests of the wedge (scenarios of WedgedPlaybackE2eTest and StuckPlayerE2eTest) in one
 # run of the runner; only for the build r8-tests, the debug build runs them in its shards.
-case_wedge-tests() {
-  local output
-  # Left out: aQuietCameraWithAHealthyPlayerDoesNotAlarm proves by PlayerProbe that the player stood
-  # ready, and a release build has only a stub of it that knows no player (run 53024285942).
-  output=$(timeout 1500 adb shell am instrument -w -r \
-    -e notClass "io.github.sanieldous.napreceiver.StuckPlayerE2eTest#aQuietCameraWithAHealthyPlayerDoesNotAlarm" \
-    -e class "io.github.sanieldous.napreceiver.WedgedPlaybackE2eTest,io.github.sanieldous.napreceiver.StuckPlayerE2eTest" "$runner" 2>&1)
+# run_classes <class,class ...> [am instrument argument ...]: test classes of the app on the build as it
+# is installed, none skipped. The output is <case>.txt.
+run_classes() {
+  local classes=$1 output
+  shift
+  output=$(timeout 1500 adb shell am instrument -w -r "$@" -e class "$classes" "$runner" 2>&1)
   output=${output//$'\r'/}
-  echo "$output" > "$dir/wedge-tests.txt"
+  echo "$output" > "$dir/$case.txt"
   note "$(tail -n 4 <<< "$output")"
-  if grep -qE 'INSTRUMENTATION_STATUS_CODE: -[34]' <<< "$output"; then fail "a test of the wedge was skipped (wedge-tests.txt)"; return 1; fi
-  grep -qE '^OK \([1-9][0-9]* tests?\)' <<< "$output" || fail "the tests of the wedge failed (wedge-tests.txt): $(grep -m 5 -E '^(INSTRUMENTATION_STATUS: stack=|There was|[0-9]+\) )' <<< "$output")"
+  if grep -qE 'INSTRUMENTATION_STATUS_CODE: -[34]' <<< "$output"; then fail "a test was skipped ($case.txt)"; return 1; fi
+  grep -qE '^OK \([1-9][0-9]* tests?\)' <<< "$output" || fail "tests failed ($case.txt): $(grep -m 5 -E '^(INSTRUMENTATION_STATUS: stack=|There was|[0-9]+\) )' <<< "$output")"
 }
+
+# Left out: aQuietCameraWithAHealthyPlayerDoesNotAlarm proves by PlayerProbe that the player stood
+# ready, and a release build has only a stub of it that knows no player (run 53024285942).
+case_wedge-tests() {
+  run_classes "io.github.sanieldous.napreceiver.WedgedPlaybackE2eTest,io.github.sanieldous.napreceiver.StuckPlayerE2eTest" \
+    -e notClass "io.github.sanieldous.napreceiver.StuckPlayerE2eTest#aQuietCameraWithAHealthyPlayerDoesNotAlarm"
+}
+
+# Issue #414: what the alarm says when its tone does not play, and a rewrite that Android lost.
+case_alarm-tone-tests() { run_classes "io.github.sanieldous.napreceiver.AlarmToneMissingE2eTest"; }
 
 # shellcheck source=e2e/big-run/shipped.sh
 if [[ "$build" == shipped ]]; then source "$here/shipped.sh"; fi

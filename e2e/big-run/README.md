@@ -65,7 +65,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 6 | `screens` | `ScreenMatrixTest` with `screens=all`: every screen in the eight languages, at font scales 1.0, 1.3 and 2.0, in seven windows (168 configurations; see "Screens: sizes, fonts, languages" in `e2e/README.md`; the pull requests run a sample) | 36 | one per language |
 | 7 | `audible` | `AudibleSoundE2eTest` in its own workflow `audible-sound.yml` (a windowed emulator, PulseAudio on the runner; see "Audible sound" in `e2e/README.md`), called by `big-run.yml` and judged like the others | 37.2 | one |
 | 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from a release without R8 to the APK as it ships | 36 | one per shard, and one |
-| 9 | `shipped` | the APK of the `play` variant exactly as it ships, judged from outside: the cases of `lifecycle.sh` and a soak of one hour; and on builds with R8 and rules for the tests the wedge and the audible sound (see "Block 9, the shipped APK") | 36; the deaths under an alarm also 33 and 35; the audible sound 37.2 | four on 36, one each |
+| 9 | `shipped` | the APK of the `play` variant exactly as it ships, judged from outside: the cases of `lifecycle.sh` and a soak of one hour; and on builds with R8 and rules for the tests the wedge, the alarm whose tone does not play and the audible sound (see "Block 9, the shipped APK") | 36; the deaths under an alarm also 33 and 35; the audible sound 37.2 | four on 36, one each |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
 A block that needs a runner set up differently can be a workflow of its own with
@@ -197,7 +197,8 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   that is debuggable by its finished manifest alone (`LIFECYCLE_BUILD=r8-tests`, results `LifecycleR8.<case>`);
   `isDebuggable` in the build type would switch R8's optimisation off. One test of `StuckPlayerE2eTest` is
   left out: `aQuietCameraWithAHealthyPlayerDoesNotAlarm` reads the player through `PlayerProbe`, of which
-  release builds have only a stub. It runs on the debug build.
+  release builds have only a stub. It runs on the debug build. `AlarmToneMissingE2eTest` runs there too
+  (`alarm-tone-tests`): it makes the tone fail and a rewrite of the notification get lost by switches.
 - **`soak`:** one hour with the screen off, an alarm or a hang of 6 s every five minutes. The root shell
   of the test image reads PSS, threads, players (by the name of their thread), open files and wake locks into
   `soak-samples.csv`. The Java heap is read after a collection asked for with SIGUSR1, and stands as "not
@@ -417,6 +418,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `connect-not-reported` | a connect to the camera is not told to the watch for a wedged playback: a silent network ends the process (F41, issue #316) |
 | `restarting-notice-first` | after a restart "monitoring is restarting" (10) is cancelled before the service has decided and not after: the summary goes with it and is posted again in front of the ring (issue #370) |
 | `ended-alarm-same-id` | the alarm that says monitoring ended is posted under the id of monitoring's alarm, over the one a dead process left: Android then opens no alarm screen for it (F41, issue #395) |
+| `alarm-rewrite-lost` | the app does not compare the alarm notification Android lists with the one it wrote: a rewrite that Android lost is never written again (F23, issue #414) |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so

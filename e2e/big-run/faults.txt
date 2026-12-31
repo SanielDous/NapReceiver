@@ -42,4 +42,5 @@ alarm-guard-off      suite                AlarmAfterRestartE2eTest.aLostNotifica
 connect-not-reported suite                SilentNetworkE2eTest.aSilentNetworkAfterTheAlarmNeverEndsTheProcess | a silent network ended the process|a silent network was taken for a wedge
 restarting-notice-first suite             WedgedPlaybackE2eTest.aRefusedRestartRingsUnderTheSummaryThatStands | the summary is the one that stood, not posted again
 ended-alarm-same-id  lifecycle            Lifecycle.give-up-under-alarm | the alarm screen is not in front
+alarm-rewrite-lost   suite                AlarmToneMissingE2eTest.aLostRewriteOfTheAlarmNotificationIsWrittenAgain | the notification of the test says the tone is missing
 shipped-alarm-stripped shipped             LifecycleShipped.kill-under-alarm | waiting until the alarm is heard

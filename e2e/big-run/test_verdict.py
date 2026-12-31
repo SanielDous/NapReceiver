@@ -549,7 +549,7 @@ check("block 9 runs the shipped APK, the deaths under an alarm also on 33 and 35
       and all(job["build"] == "release" and job["kind"] == "lifecycle" for job in jobs))
 check("every case of block 9 exists", [case for job in jobs for case in job["cases"].split() if f"case_{case}() {{" not in script] == [])
 check("no case that needs a switch for tests runs on the shipped APK",
-      not any(case.startswith("wedge") for job in jobs if job["lifecycle_build"] == "shipped" for case in job["cases"].split()))
+      not any(case.startswith("wedge") or case.endswith("-tests") for job in jobs if job["lifecycle_build"] == "shipped" for case in job["cases"].split()))
 check("the counter-proof of the shipped APK is a job on it",
       [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
       == [("release", "shipped", "kill-under-alarm")])
