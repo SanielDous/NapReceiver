@@ -13,6 +13,37 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154,SC2034,SC2329
 
+# As `sh` in lifecycle.sh, but a look (dumpsys, pidof) counts only once its whole answer has come. adb loses
+# the emulator now and then for less than a second (issue #413), and an empty answer reads as "the process
+# ended" (big run 53046673016) or, worse, as "no alarm stands". Such a look is taken again, at most twice, and
+# noted; without an answer the case is red. Only looks: nothing that does something is ever repeated.
+sh() {
+  case "$1" in
+    dumpsys | pidof) ;;
+    *) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
+  esac
+  local answer code try
+  for try in 1 2 3; do
+    answer=$(timeout 120 adb shell "$*; echo \"end-of-look \$?\"" 2> "$dir/look-error.txt")
+    code=$?
+    answer=${answer//$'\r'/}
+    if [[ "${answer##*$'\n'}" =~ ^end-of-look\ ([0-9]+)$ ]]; then
+      code=${BASH_REMATCH[1]}
+      answer=${answer%"end-of-look $code"}
+      printf '%s' "$answer"
+      return "$code"
+    fi
+    # A look that ran into its time limit is no lost connection: it may be the phone that hangs.
+    ((code != 124)) || break
+    echo "adb gave no whole answer to \"$*\" (try $try, exit $code): $(head -n 1 "$dir/look-error.txt")" >> "$dir/system-out.txt"
+    timeout 30 adb wait-for-device
+  done
+  # Not by `fail`: its words would become the answer.
+  echo "FAILED: adb gave no whole answer to \"$*\" (exit $code)" >> "$dir/system-out.txt"
+  [[ -s "$dir/failure.txt" ]] || echo "adb gave no whole answer to \"$*\" (exit $code)" > "$dir/failure.txt"
+  return 1
+}
+
 # step <name> [-e key value ...], as in lifecycle.sh, judged from outside.
 step() {
   local name=$1

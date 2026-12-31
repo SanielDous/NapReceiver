@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -550,6 +551,43 @@ check("block 9 runs the shipped APK, the deaths under an alarm also on 33 and 35
 check("every case of block 9 exists", [case for job in jobs for case in job["cases"].split() if f"case_{case}() {{" not in script] == [])
 check("no case that needs a switch for tests runs on the shipped APK",
       not any(case.startswith("wedge") or case.endswith("-tests") for job in jobs if job["lifecycle_build"] == "shipped" for case in job["cases"].split()))
+# Issue #413: adb loses the emulator now and then. A look of shipped.sh is taken again then, and only then:
+# a process that is gone while adb answers stays gone.
+FAKE_ADB = """#!/usr/bin/env bash
+[[ $1 == wait-for-device ]] && exit 0
+shift
+n=$(cat calls 2> /dev/null || echo 0)
+echo $((n + 1)) > calls
+if ((n < LOST)); then printf '%s' "$HALF"; echo "adb: device offline" >&2; exit 1; fi
+pidof() { [[ $PIDS == none ]] && return 1; echo "$PIDS"; }
+dumpsys() { printf 'one\\r\\ntwo\\r\\n'; }
+input() { echo tapped; }
+eval "$*"
+"""
+
+
+def look(command, lost=0, pids="4738", half=""):
+    """What `sh <command>` of shipped.sh answers: the answer, the exit code, the calls of adb, the failure."""
+    with tempfile.TemporaryDirectory() as folder:
+        Path(folder, "adb").write_text(FAKE_ADB, encoding="utf-8", newline="\n")
+        Path(folder, "adb").chmod(0o755)
+        guard = re.search(r"^sh\(\) \{\n.*?^\}\n", (HERE / "shipped.sh").read_text(encoding="utf-8"), re.M | re.S).group(0)
+        Path(folder, "look.sh").write_text(f"set -o pipefail\nPATH=$PWD:$PATH\ndir=.\n{guard}sh {command}\n", encoding="utf-8", newline="\n")
+        done = subprocess.run(["bash", "look.sh"], cwd=folder, capture_output=True, text=True,
+                              env={**os.environ, "LOST": str(lost), "PIDS": pids, "HALF": half})
+        failure = Path(folder, "failure.txt")
+        return (done.stdout.strip(), done.returncode, int(Path(folder, "calls").read_text()),
+                failure.read_text(encoding="utf-8").strip() if failure.is_file() else "")
+
+
+check("a look of shipped.sh gives the answer and the exit code", look("pidof app") == ("4738", 0, 1, "") and look("dumpsys audio") == ("one\ntwo", 0, 1, ""))
+check("a process that is gone while adb answers is gone at the first look", look("pidof app", pids="none") == ("", 1, 1, ""))
+check("a look is taken again when adb lost the emulator, also in the middle of the answer",
+      look("pidof app", lost=1) == ("4738", 0, 2, "") and look("dumpsys audio", lost=1, half="on") == ("one\ntwo", 0, 2, ""))
+check("a process that died or was replaced during the loss is seen",
+      look("pidof app", lost=1, pids="none") == ("", 1, 2, "") and look("pidof app", lost=1, pids="9999") == ("9999", 0, 2, ""))
+check("no answer at all is a failure, not \"none\"", (lambda a: a[:3] == ("", 1, 3) and "no whole answer" in a[3])(look("dumpsys notification", lost=9)))
+check("what is no look is never repeated", look("input tap 1 1", lost=1) == ("", 1, 1, ""))
 check("the counter-proof of the shipped APK is a job on it",
       [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
       == [("release", "shipped", "kill-under-alarm")])
