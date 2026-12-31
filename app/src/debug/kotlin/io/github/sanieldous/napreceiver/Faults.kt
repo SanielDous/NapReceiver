@@ -60,4 +60,7 @@ internal object Faults {
 
     /** The alarm that says monitoring ended is posted under the id of monitoring's alarm, over one a dead process left. */
     val endedAlarmSameId: Boolean = fault == "counterproof:ended-alarm-same-id"
+
+    /** A rewrite of the alarm notification that Android lost is not noticed, and never written again. */
+    val alarmRewriteLost: Boolean = fault == "counterproof:alarm-rewrite-lost"
 }

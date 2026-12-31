@@ -4971,7 +4971,7 @@ class MonitorService : MediaSessionService() {
         runCatching {
             val shown = alarmNotificationShown ?: return
             if (!alarmRunsWithNotification()) return
-            val lost = checkListed && alarmNotificationLost(shown)
+            val lost = checkListed && !Faults.alarmRewriteLost && alarmNotificationLost(shown)
             if (!lost && shown.posted && alarmToneNoteNow() == shown.note) return
             val notification =
                 buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test)

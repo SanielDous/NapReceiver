@@ -22,4 +22,5 @@ internal object Faults {
     const val connectNotReported: Boolean = false
     const val restartingNoticeFirst: Boolean = false
     const val endedAlarmSameId: Boolean = false
+    const val alarmRewriteLost: Boolean = false
 }
