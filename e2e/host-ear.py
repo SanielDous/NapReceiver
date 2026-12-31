@@ -8,7 +8,16 @@ reaches as 10.0.2.2:8766. One request per connection, one line each way:
 
     listen <ms>   records the next <ms> of sound and answers with its measures as one JSON line
     mark <text>   writes <text> with the time into the marks file, for whoever reads the
-                  recording later; answers "ok"
+                  recording later; answers "ok <s>", where <s> is the mark's place in the
+                  recording (s since the ear started)
+    tonestop <s> <ms>
+                  waits until the recording reaches <s> + <ms>, then tells when the camera's
+                  1000 Hz tone stopped after <s>: one JSON line with toneBeforeDbfs and
+                  controlBeforeDbfs (the 500 ms before <s>, as in "listen") and stopMs, the first
+                  20 ms step after <s> from which the tone stays below -50 dBFS for 200 ms (null
+                  if it never does within <ms>). Keeps that stretch, from 1 s before <s>, as
+                  <out>/tonestop-<n>.wav. The real delay from a relay that holds the camera's
+                  stream to the speaker (EarDelayProbeTest of the big run).
 
 The measures of a recording (dBFS, -120 for digital silence):
     rmsDbfs      the level of everything, as RMS
@@ -23,9 +32,11 @@ The measures of a recording (dBFS, -120 for digital silence):
 
 Everything heard is also written to <out>/heard.raw (16 kHz, mono, s16le) and every request to
 <out>/marks.txt, kept as an artifact of the run; "host-ear.py --wav <raw> <wav>" turns the
-recording into a WAV file afterwards.
+recording into a WAV file afterwards. With --no-recording (the big run, where the ear listens for
+hours and only its probes matter) heard.raw is not written; the last two minutes stay in memory.
 
-Usage: host-ear.py <pulse source> <output folder> [port]. Only the Python standard library.
+Usage: host-ear.py [--no-recording] <pulse source> <output folder> [port]. Only the Python
+standard library.
 """
 import array
 import json
@@ -99,16 +110,44 @@ def measure(samples):
     }
 
 
+STEP = RATE // 50  # 20 ms
+STOP_DBFS = -50.0
+STOP_STEPS = 10  # 200 ms
+BEFORE = RATE // 2  # 500 ms
+
+
+def dbfs_of_amplitude(amplitude):
+    return round(20 * math.log10(amplitude / FULL_SCALE), 1) if amplitude > 0 else SILENCE_DBFS
+
+
+def tone_stop(samples, start):
+    """When the 1000 Hz tone stops in samples after the index start: (the tone and the control in
+    the 500 ms before, the ms from start to the first 20 ms step of 200 ms below STOP_DBFS or None).
+    Each step is measured over one block of 32 ms from its beginning (tone_amplitude)."""
+    before = samples[max(0, start - BEFORE):start]
+    quiet = 0
+    stop = None
+    for at in range(start, len(samples) - BLOCK + 1, STEP):
+        if dbfs_of_amplitude(tone_amplitude(samples[at:at + BLOCK], 1000)) < STOP_DBFS:
+            quiet += 1
+            if quiet == STOP_STEPS:
+                stop = round((at - (STOP_STEPS - 1) * STEP - start) * 1000 / RATE)
+                break
+        else:
+            quiet = 0
+    return dbfs_of_amplitude(tone_amplitude(before, 1000)), dbfs_of_amplitude(tone_amplitude(before, 1500)), stop
+
+
 class Ear:
     """Records the source without a break; counts every sample since the start."""
 
-    def __init__(self, source, out):
+    def __init__(self, source, out, recording=True):
         self.lock = threading.Condition()
         self.samples = array.array("h")
         self.first = 0  # number of the first sample kept in self.samples
         self.total = 0
         self.started = time.time()
-        self.raw = open(os.path.join(out, "heard.raw"), "wb")
+        self.raw = open(os.path.join(out, "heard.raw"), "wb") if recording else None
         self.process = subprocess.Popen(
             ["parec", "--device", source, "--format=s16le", f"--rate={RATE}", "--channels=1",
              "--raw", "--latency-msec=20"],
@@ -129,7 +168,8 @@ class Ear:
             chunk = array.array("h")
             chunk.frombytes(data[:whole])
             with self.lock:
-                self.raw.write(data[:whole])
+                if self.raw:
+                    self.raw.write(data[:whole])
                 self.samples.extend(chunk)
                 self.total += len(chunk)
                 if len(self.samples) > KEEP_SAMPLES:
@@ -152,9 +192,31 @@ class Ear:
             start = begin - self.first
             return self.samples[start:start + wanted].tolist(), begin / RATE
 
+    def stretch(self, from_sample, to_sample):
+        """Waits until the recording reaches to_sample and returns the kept samples from
+        from_sample on (fewer if they were dropped) and the number of the first one returned."""
+        with self.lock:
+            deadline = time.monotonic() + (to_sample - self.total) / RATE + 10
+            while self.total < to_sample:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise RuntimeError(f"the recorder stopped at {self.total / RATE:.2f} s")
+                self.lock.wait(left)
+            first = max(from_sample, self.first)
+            return self.samples[first - self.first:to_sample - self.first].tolist(), first
+
     def close(self):
         with self.lock:
-            self.raw.close()
+            if self.raw:
+                self.raw.close()
+
+
+def write_wav(path, samples):
+    with wave.open(path, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(RATE)
+        wav.writeframes(array.array("h", samples).tobytes())
 
 
 def to_wav(raw_path, wav_path):
@@ -167,10 +229,11 @@ def to_wav(raw_path, wav_path):
             wav.writeframes(data)
 
 
-def serve(source, out, port):
+def serve(source, out, port, recording=True):
     os.makedirs(out, exist_ok=True)
-    ear = Ear(source, out)
+    ear = Ear(source, out, recording)
     marks = open(os.path.join(out, "marks.txt"), "a", buffering=1, encoding="utf-8")
+    stops = iter(range(1, 1_000_000))
 
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
@@ -188,8 +251,20 @@ def serve(source, out, port):
                     answer = json.dumps(result)
                     marks.write(f"{time.strftime('%H:%M:%S')} heard at {at:8.2f} s: {answer}\n")
                 elif command == "mark":
-                    marks.write(f"{time.strftime('%H:%M:%S')} mark at {ear.total / RATE:8.2f} s: {argument}\n")
-                    answer = "ok"
+                    at = ear.total / RATE
+                    marks.write(f"{time.strftime('%H:%M:%S')} mark at {at:8.2f} s: {argument}\n")
+                    answer = f"ok {at:.3f}"
+                elif command == "tonestop":
+                    from_s, ms = argument.split()
+                    start = int(float(from_s) * RATE)
+                    within = max(500, min(int(ms), 30_000)) * RATE // 1000
+                    samples, first = ear.stretch(start - RATE, start + within + BLOCK)
+                    before, control, stop = tone_stop(samples, start - first)
+                    name = f"tonestop-{next(stops)}.wav"
+                    write_wav(os.path.join(out, name), samples)
+                    answer = json.dumps({"toneBeforeDbfs": before, "controlBeforeDbfs": control, "stopMs": stop,
+                                         "file": name})
+                    marks.write(f"{time.strftime('%H:%M:%S')} tone stop after {float(from_s):8.2f} s: {answer}\n")
                 else:
                     answer = json.dumps({"error": f"unknown request {line!r}"})
             except Exception as error:  # the test reads the error from the answer
@@ -212,7 +287,9 @@ if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--wav":
         to_wav(sys.argv[2], sys.argv[3])
         sys.exit(0)
-    if len(sys.argv) < 3:
+    arguments = [item for item in sys.argv[1:] if item != "--no-recording"]
+    if len(arguments) < 2:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
-    serve(sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 8766)
+    serve(arguments[0], arguments[1], int(arguments[2]) if len(arguments) > 2 else 8766,
+          recording="--no-recording" not in sys.argv[1:])

@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import java.util.concurrent.ConcurrentHashMap
@@ -150,7 +151,7 @@ internal object NotificationGroups {
      * its switched-off channel) must never be counted as standing (CI 51812874553).
      */
     private fun summaryStands(notifications: NotificationManager): Boolean {
-        if (summaryCancelled) return false
+        if (summaryCancelled || (Faults.summaryPostedAgain && summaryChannel == null)) return false
         val listed = runCatching { notifications.activeNotifications.firstOrNull { it.id == SUMMARY_ID } }.getOrNull() ?: return false
         if (summaryChannel == null) summaryChannel = listed.notification.channelId
         return true
@@ -201,7 +202,7 @@ internal object NotificationGroups {
         val summaryListed = listedSummary != null
         val summaryOn = synchronized(lock) {
             // Left by a process that died: taken over as in [summaryStands], not posted again.
-            if (summaryChannel == null && !summaryCancelled) summaryChannel = listedSummary?.notification?.channelId
+            if (summaryChannel == null && !summaryCancelled && !Faults.summaryPostedAgain) summaryChannel = listedSummary?.notification?.channelId
             summaryChannel
         }
         val channels = (listedNotices.values + channelOf.values + listOfNotNull(summaryOn)).toSet()

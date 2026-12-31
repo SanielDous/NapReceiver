@@ -1,0 +1,26 @@
+# The emulator and its system images for the big run (e2e/big-run/emulator.sh), pinned: the run
+# installs exactly these files, checked by their SHA-1, whatever Google publishes since. To move to
+# a newer one, change its line here in a pull request and start the big run on it. The files and
+# their checksums are those of Google's repository lists:
+#   https://dl.google.com/android/repository/repository2-3.xml (emulator)
+#   https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml (images)
+#
+# kind      api    revision  file                                sha1
+emulator    -      37.3.10   emulator-linux_x64-16970787.zip     5f7314368fc6c05c937f6991bb4106214dc389e7
+image       33     17        x86_64-33_r17.zip                   2b96f5bd5c79bfe1cc645e70b3e630b5755d9711
+image       35     9         x86_64-35_r09.zip                   0103e6dab21290c4b9d16550a3ce99476f884eef
+image       36     7         x86_64-36_r07.zip                   c6bf44bdcd885bb902b4ba752d111a073ad7a817
+image       37.0   8         x86_64-37.0_r08.zip                 a266cfbcf4d6c769b166c0af4d68eff0e4f4a5e3
+image       37.2   8         x86_64-37.2_r08.zip                 3bb0633af633263a067acfcb31ddc957bdea7656
+
+# Images that report the play position of their sound late (issue #348, owner's decision A; measured
+# in run 51579623294, e2e/README.md, "Images that report their play position late"). On
+# them suite.sh passes the instrumentation argument positionReportedLate=true; the tests that
+# measure the sound's lag through LiveLag (#309) then take the sound still waiting before the level
+# tap plus the size of the audio track's buffer instead of the player's position, and
+# NotificationPictureE2eTest gives the picture's return a longer wait.
+# A line stands for the image pinned above for that API; a new image is measured again before its
+# line stays.
+#
+# kind          api
+position-late   33
