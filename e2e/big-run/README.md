@@ -64,7 +64,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 5 | `cameras` | `StreamFormatsE2eTest` (the formats of sound and picture, H.265 open GOP pinned to #280), `RtspsE2eTest`, `SeveralCamerasE2eTest`, `SeveralCamerasUiTest`, `StreamProofE2eTest`, and with `cameraVariety=all` the full set of `CameraVarietyE2eTest`, `CameraRestartE2eTest`, `CameraCredentialsE2eTest` (scenario 31; the pull requests run a sample) | 33, 36, 37.2 | one per version |
 | 6 | `screens` | `ScreenMatrixTest` with `screens=all`: every screen in the eight languages, at font scales 1.0, 1.3 and 2.0, in seven windows (168 configurations; see "Screens: sizes, fonts, languages" in `e2e/README.md`; the pull requests run a sample) | 36 | one per language |
 | 7 | `audible` | `AudibleSoundE2eTest` in its own workflow `audible-sound.yml` (a windowed emulator, PulseAudio on the runner; see "Audible sound" in `e2e/README.md`), called by `big-run.yml` and judged like the others | 37.2 | one |
-| 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from the last release without R8 to the APK as it ships | 36 | one per shard, and one |
+| 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from a release without R8 to the APK as it ships | 36 | one per shard, and one |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
 A block that needs a runner set up differently can be a workflow of its own with
@@ -92,7 +92,7 @@ The release build is made by R8 (issue #417). `e2e/release-tests.sh` keeps in it
 uses of the app, found by R8's own TraceReferences, and nothing else beyond the app's rules. So the suite
 of block 8 runs optimised and renamed code, but it cannot see that R8 removed or renamed something the
 tests use themselves. That is what `update-to-minified` is for: it runs the APK exactly as it ships and
-looks at it from outside. The release build of v0.16.23, the last without R8, monitors with a stored
+looks at it from outside. The release build of v0.16.23, built without R8, monitors with a stored
 camera and settings away from their defaults; the shipped APK is installed over it with `adb install -r`.
 Then: the camera is read again (it asks for user name and password), the stored files are the same, the
 notice names the update, the alarm rings after the stored detection time and grace period and can be
@@ -134,6 +134,7 @@ case is a test case `Lifecycle.<case>` in `<out>/rep-<k>/results/TEST-lifecycle.
 | `crash` | `am crash` | the same, and the notice says "after an error", the log has the last crash (F41, F43) |
 | `takeover` | `kill -9`, resumed, and `kill -9` again while "Monitoring runs again" (7) and the summary of its group (20) stand | the first new process, which finds neither, posts 20 before 7; the second new process posts the notice anew and takes the summary over: no post of 20 with its pid in the event log; both stand once at the end (issue #370) |
 | `kill-under-alarm` | the test camera is stopped until the alarm sounds, the screen is switched off, then `kill -9` under the unacknowledged alarm | the outage keeps its clock: one alarm is heard again by itself within 30 s of the kill (the time is recorded); from 4 s after its start its notification, posted anew by the new process, and its screen stand at every look (100 ms) of at least 6 s; "acknowledge" ends the sound, the notification stays away for 4 s and monitoring goes on; only then the camera is started again, and it connects (F41, issue #370) |
+| `give-up-under-alarm` | three `am crash` in a row, each less than 3 minutes after the start of the run, the third under the unacknowledged alarm of a stopped camera with the screen off; then the screen off again and `kill -9`. Android's growing wait before a restart is switched off for the app (`am service-restart-backoff disable`) | after each of the two last ends the app resumes nothing: the alarm "monitoring ended" is heard, the alarm screen opens within 5 s although the old alarm's notification stood, and for 6 s exactly one notification of an alarm stands (11), neither bundled nor silent, beside the quiet notice (7); "acknowledge" leaves only the notice, the service ends and nothing starts again (F41, issue #395) |
 | `wedge` | a test hook holds the playback thread for good while monitoring; the alarm that follows is acknowledged | the app ends its own process for real (Android records signal 9 as the reason), announces the restart, Android starts the service again; the alarm sounds again and ends with the camera's sound, the notice says "after an error" (F41, issue #316). The summary of the notices (20) never stands alone for longer than the app's own 2 s, looked at throughout (issue #370) |
 | `wedge-open` | the same with the app open in front from the beginning | the same |
 | `wedge-off` | the same hook at a start, then Home | the start fails without an alarm; the process stays while the app is in front and ends once it is left; nothing restarts or is announced; the next start connects (F41, issue #316) |
@@ -375,6 +376,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `alarm-guard-off` | only that look is off: a notification of the alarm that Android dropped does not come back (PR #392) |
 | `connect-not-reported` | a connect to the camera is not told to the watch for a wedged playback: a silent network ends the process (F41, issue #316) |
 | `restarting-notice-first` | after a restart "monitoring is restarting" (10) is cancelled before the service has decided and not after: the summary goes with it and is posted again in front of the ring (issue #370) |
+| `ended-alarm-same-id` | the alarm that says monitoring ended is posted under the id of monitoring's alarm, over the one a dead process left: Android then opens no alarm screen for it (F41, issue #395) |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so

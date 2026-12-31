@@ -39,3 +39,4 @@ alarm-notice-lost    lifecycle            Lifecycle.kill-under-alarm | the alarm
 alarm-guard-off      suite                AlarmAfterRestartE2eTest.aLostNotificationOfTheAlarmComesBack | the notification of the alarm is back
 connect-not-reported suite                SilentNetworkE2eTest.aSilentNetworkAfterTheAlarmNeverEndsTheProcess | a silent network ended the process|a silent network was taken for a wedge
 restarting-notice-first suite             WedgedPlaybackE2eTest.aRefusedRestartRingsUnderTheSummaryThatStands | the summary is the one that stood, not posted again
+ended-alarm-same-id  lifecycle            Lifecycle.give-up-under-alarm | the alarm screen is not in front

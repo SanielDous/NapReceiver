@@ -311,10 +311,10 @@ jobs:
           cp app/build/outputs/apk/foss/debug/app-foss-debug.apk "$RUNNER_TEMP/last-release.apk"
           ./gradlew --stop || true
           { echo "LAST_RELEASE_APK=$RUNNER_TEMP/last-release.apk"; echo "LAST_RELEASE_TAG=$tag"; } >> "$GITHUB_ENV"
-      - name: Build the last release without R8 for the update to it
+      - name: Build a release without R8 for the update to it
         if: matrix.kind == 'lifecycle' && matrix.build == 'release'
         # Block 8, case update-to-minified (issue #417): the release build of the play variant of the
-        # last version before R8, signed with the public debug key like the build that replaces it.
+        # version before R8, signed with the public debug key like the build that replaces it.
         run: |
           tag=$(bash e2e/big-run/lifecycle.sh --before-r8)
           git worktree add --detach "$RUNNER_TEMP/before-r8" "$tag"

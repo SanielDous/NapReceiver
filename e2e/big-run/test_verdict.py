@@ -532,7 +532,7 @@ check("no class run against the release build names a switch for tests",
       [name for name in runnable if switch.search(plan.code_of(plan.test_classes(root / "app/src/androidTest")[name]))] == [])
 Arguments.blocks = "8"
 _, jobs = plan.plan(Arguments())
-check("block 8 also updates the last release without R8 to the build as it ships, in one job (issue #417)",
+check("block 8 also updates a release without R8 to the build as it ships, in one job (issue #417)",
       [(job["kind"], job["build"], job["api"]) for job in jobs if job["cases"] == "update-to-minified"] == [("lifecycle", "release", "36")]
       and all(job["kind"] == "suite" for job in jobs if not job["cases"]))
 Arguments.blocks = "2"

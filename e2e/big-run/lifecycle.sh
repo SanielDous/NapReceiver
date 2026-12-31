@@ -20,6 +20,10 @@
 #                        the alarm sounds again by itself at once, posted by the new process, with
 #                        its notification and its screen; "acknowledge" ends it, and the camera that
 #                        comes back connects (F41, issue #370, PR #392)
+#   give-up-under-alarm  three crashes in a row, the third under an unacknowledged alarm, screen off:
+#                        the app resumes no more and says so by an alarm that opens its screen over the
+#                        old alarm's notification; the same after `kill -9` under that alarm;
+#                        "acknowledge" leaves only the notice, and nothing starts again (F41, issue #395)
 #   force-stop           `am force-stop`: nothing restarts; opening the app shows the hint (F42)
 #   force-stop-reminder  the same with the reminder of 14.3 On: opening the app after a forced stop
 #                        shows no reminder of a restart (Android 15+ sends BOOT_COMPLETED to an app
@@ -63,7 +67,7 @@
 # shellcheck disable=SC2329
 set -uo pipefail
 
-# The last release that was built without R8 (issue #417). It stays: a phone can come from it, or
+# A late release that was built without R8 (issue #417). It stays: a phone can come from it, or
 # from an older one, at any time, and `prepare` can only drive a build whose names are not changed.
 before_r8=v0.16.23
 if [[ "${1:-}" == --before-r8 ]]; then
@@ -81,7 +85,7 @@ activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
 app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
-read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm wedge wedge-open wedge-off force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm give-up-under-alarm wedge wedge-open wedge-off force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -267,6 +271,7 @@ camera_back() {
 }
 
 restore_device() {
+  sh am service-restart-backoff enable "$pkg" > /dev/null 2>&1
   sh cmd deviceidle unforce > /dev/null 2>&1
   sh dumpsys battery reset > /dev/null 2>&1
   sh am set-standby-bucket "$pkg" active > /dev/null 2>&1
@@ -401,15 +406,9 @@ alarm_screen_in_front() {
   screen_on && grep -qE 'ResumedActivity.*AlarmActivity' <<< "$activities"
 }
 
-case_kill-under-alarm() {
-  # Android 14+ allows the alarm screen only to apps that may use full-screen notifications (F24).
-  sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
-  open_app && step prepare -e grace 10 -e detection 3 || return 1
-  to_background
-  camera_away || { fail "the test camera did not stop"; return 1; }
-  step expectAlarm || return 1
-  # The alarm switched the screen on. Off again, so that only a new alarm can open the screen. Not at
-  # once: a sleep key while the screen still comes on is lost (run 52805801021, 0.2 s after the wake).
+# An alarm switched the screen on. Off again, so that only a new alarm can open the screen. Not at
+# once: a sleep key while the screen still comes on is lost (run 52805801021, 0.2 s after the wake).
+screen_off_under_alarm() { # screen_off_under_alarm <label of the evidence> <id of the alarm's notification>
   local tries=0
   while ((tries < 3)); do
     tries=$((tries + 1))
@@ -419,11 +418,21 @@ case_kill-under-alarm() {
     screen_on || break
   done
   note "switched the screen off, tries: $tries"
+  evidence "$1"
+  has_notification "$2" || { fail "the notification of the alarm ($2) does not stand before the process ends"; return 1; }
+  if screen_on; then fail "the screen is on before the process ends; it would prove nothing afterwards"; return 1; fi
+}
+
+case_kill-under-alarm() {
+  # Android 14+ allows the alarm screen only to apps that may use full-screen notifications (F24).
+  sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
+  open_app && step prepare -e grace 10 -e detection 3 || return 1
+  to_background
+  camera_away || { fail "the test camera did not stop"; return 1; }
+  step expectAlarm || return 1
+  screen_off_under_alarm "before" 2 || return 1
   local pid new deadline
   pid=$(app_pid)
-  evidence "before"
-  has_notification 2 || { fail "the notification of the alarm (2) does not stand before the kill"; return 1; }
-  screen_on && { fail "the screen is on before the kill; it would prove nothing afterwards"; return 1; }
   notification_load &
   local load=$!
   sleep 1
@@ -484,6 +493,74 @@ ended_by_sigkill() { # ended_by_sigkill <pid>
     sleep 1
   done
   fail "issue #316: the process $1 did not end by its own SIGKILL (reason 2, status 9) but: ${record:-no record of it}"
+}
+
+case_give-up-under-alarm() {
+  # Android 14+ allows the alarm screen only to apps that may use full-screen notifications (F24).
+  sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
+  # Android waits longer before each restart after repeated crashes; restore_device takes this back.
+  sh am service-restart-backoff disable "$pkg" > /dev/null 2>&1
+  open_app && step prepare -e grace 10 -e detection 3 || return 1
+  to_background
+  local round pid began=$SECONDS
+  for round in 1 2; do
+    pid=$(app_pid)
+    crash_app "$pid" "$began" "crash $round" || return 1
+    began=$SECONDS
+    wait_new_process "$pid" 90 "after crash $round" || return 1
+    step expectResumed -e after crash -e grace 10 || return 1
+  done
+  camera_away || { fail "the test camera did not stop"; return 1; }
+  step expectAlarm || return 1
+  screen_off_under_alarm "before" 2 || return 1
+  pid=$(app_pid)
+  local died_at
+  died_at=$(sh date +%s%3N)
+  crash_app "$pid" "$began" "crash 3, under the alarm" || return 1
+  ended_alarm_opens "$pid" "$died_at" "crash-3" || return 1
+  # Once more, now from outside and under the alarm that monitoring ended.
+  screen_off_under_alarm "before-kill" 11 || return 1
+  pid=$(app_pid)
+  died_at=$(sh date +%s%3N)
+  kill_app "$pid" || return 1
+  ended_alarm_opens "$pid" "$died_at" "kill" || return 1
+  step acknowledgeEnded || return 1
+  local started=$SECONDS
+  while service_runs; do
+    ((SECONDS - started < 10)) || { evidence "service-stays"; fail "the service still runs 10 s after \"acknowledge\""; return 1; }
+    sleep 1
+  done
+  pid=$(app_pid)
+  sleep 10
+  evidence "acknowledged"
+  if service_runs; then fail "the service runs again after \"acknowledge\""; fi
+  [[ -z "$(app_pid)" || "$(app_pid)" == "$pid" ]] || fail "a new process started after \"acknowledge\""
+}
+
+# A crash that counts for F41: the run must have lived less than 3 minutes (ResumePolicy.QUICK_LIFE).
+crash_app() { # crash_app <pid> <SECONDS at the latest start of its run> <what>
+  local lived=$((SECONDS - $2))
+  note "$3: am crash of pid $1, its run began at most $lived s ago"
+  ((lived < 170)) || { fail "$3: the run may have lived for 3 minutes, so its end does not count; the case proves nothing"; return 1; }
+  sh am crash "$pkg"
+}
+
+ended_alarm_opens() { # ended_alarm_opens <old pid> <ms of its end> <label>
+  local new deadline
+  wait_new_process "$1" 90 "after its end ($3)" || return 1
+  new=$(app_pid)
+  step expectEndedAlarm -e killedAt "$2" || return 1
+  # Before any look at the notifications: the screen is what issue #395 is about, and the fault
+  # ended-alarm-same-id must be caught here.
+  deadline=$((SECONDS + 5))
+  until alarm_screen_in_front; do
+    ((SECONDS < deadline)) || { evidence "no-screen-$3"; screen "no-screen-$3"; fail "the alarm screen is not in front after the end of monitoring ($3)"; return 1; }
+    sleep 1
+  done
+  step endedAlarmStands || return 1
+  evidence "$3"
+  screen "$3"
+  [[ "$(app_pid)" == "$new" ]] || fail "the process $new ended meanwhile"
 }
 
 case_wedge() { wedge_case background; }

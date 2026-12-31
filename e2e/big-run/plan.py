@@ -91,8 +91,8 @@ BLOCKS = [
         arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],
         repeats=False, timeout=200,
     ),
-    # kill-under-alarm also on the versions that handle the alarm's notification differently (PR #392).
-    Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90, other_apis=["33", "35"], other_cases="kill-under-alarm"),
+    # The deaths under an alarm also on the versions that handle its notification differently (PR #392, #405).
+    Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=110, other_apis=["33", "35"], other_cases="kill-under-alarm give-up-under-alarm"),
     # Block 4: every network fault on the camera's leg (scenario 11, #298); the pull requests run a
     # sample of three cases. WifiWithoutInternetE2eTest (app/src/androidTestBigRun, #353): the camera
     # over a Wi-Fi without internet beside mobile data, about 130 s and two Wi-Fi toggles, too long

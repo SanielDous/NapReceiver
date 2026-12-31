@@ -107,7 +107,7 @@ source. Its id (`pg_map_id`) stands in the file's head and in the DEX files of t
 | Run of **Release**, artifact `napreceiver-mapping-<version>` | `foss` and `play` | 90 days (3 for a pull request) |
 
 `play-bundle.yml` stops, in a dry run too, when the bundle has no mapping file or that of another
-build. So it no longer builds a tag from before R8 (0.16.23 and older).
+build. So it no longer builds a tag from before R8 (0.16.23, for one).
 
 After 90 days a mapping file can be made again from its tag, as long as the same tools build it:
 `./gradlew :app:assemblePlayRelease -PappVersion=<version>` on the tag writes
