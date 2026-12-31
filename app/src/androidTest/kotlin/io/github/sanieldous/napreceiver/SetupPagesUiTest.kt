@@ -1,22 +1,33 @@
 package io.github.sanieldous.napreceiver
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -60,6 +71,7 @@ import io.github.sanieldous.napreceiver.ui.NapDarkColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StepGraphicMoving
+import java.util.Locale
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -342,14 +354,15 @@ class SetupPagesUiTest {
 
     /**
      * The safety note with its graphic on phones of usual sizes: the graphic is there and nothing
-     * scrolls, so that no fade lies over the last statement. On small phones every statement still
-     * stands above "Understood".
+     * scrolls, so that no fade lies over the last statement. On small phones and at a larger font
+     * the statements may leave no room for a graphic (decision of 31.12.2026, issue #389); every one
+     * still stands above "Understood".
      */
     @Test
     fun theSafetyNoteWithItsGraphicDoesNotScroll() {
         var look by mutableStateOf(Look(360, 740, fontScale = 1f))
         compose.setContent { Sized(look) { Screen() } }
-        for (next in listOf(Look(360, 740, 1f), Look(360, 800, 1f), Look(412, 915, 1f), Look(360, 800, 1.15f))) {
+        for (next in listOf(Look(360, 740, 1f), Look(360, 800, 1f), Look(412, 915, 1f))) {
             compose.runOnIdle { look = next }
             compose.waitUntil(UI_WAIT_MS) { count("safety_note") == 1 }
             compose.waitForIdle()
@@ -357,14 +370,61 @@ class SetupPagesUiTest {
             assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
             centred(next)
         }
-        // Small phones: a small graphic where the rule gives one, every statement in view all the same.
-        for (next in listOf(Look(360, 640, 1f), Look(320, 640, 1f))) {
+        // Small phones and a larger font: a graphic where the rule gives one, every statement in view all the same.
+        for (next in listOf(Look(360, 800, 1.15f), Look(360, 640, 1f), Look(320, 640, 1f))) {
             compose.runOnIdle { look = next }
             compose.waitUntil(UI_WAIT_MS) { count("safety_note") == 1 }
             compose.waitForIdle()
             assertTrue("every statement above Understood in $next", bounds("safety_note").bottom <= bounds("setup_acknowledge").top + 1f)
             assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
             centred(next)
+        }
+    }
+
+    /**
+     * Issue #389, decision of 31.12.2026, in every language of the app: at the usual font nothing
+     * scrolls on a small phone either. At 115 % the page may scroll on phones of 360 x 640 and 320 x
+     * 640 dp and on no larger one: the four statements at their smaller size are higher than what
+     * the headline and the button leave there. What is out of view then is a part of the last
+     * statement, the long one about the network; the one that says when there is no alarm stands
+     * whole above the fade. The phones are laid out without the bars of the emulator, and less high
+     * by the room their own take (24 dp above, 48 dp for three buttons below), at the density of a
+     * phone, larger than the window: scaled down to fit the window, each line of text is rounded up
+     * to whole pixels, which adds up over a page and makes one scroll that does not on a phone. A
+     * phone of 360 x 800 dp has room for the graphic in every language.
+     */
+    @Test
+    fun theStatementAboutNoAlarmStandsInViewInEveryLanguage() {
+        var look by mutableStateOf(Look(360, 640 - BARS_DP, fontScale = 1f))
+        var language by mutableStateOf(LANGUAGES.first())
+        compose.setContent {
+            Localized(language) {
+                CompositionLocalProvider(LocalDensity provides Density(PHONE_DENSITY, look.fontScale)) {
+                    Box(Modifier.requiredSize(look.widthDp.dp, look.heightDp.dp).consumeWindowInsets(WindowInsets.safeDrawing)) { Screen() }
+                }
+            }
+        }
+        val small = listOf(Look(360, 640 - BARS_DP, 1f), Look(320, 640 - BARS_DP, 1f))
+        for (tag in LANGUAGES) {
+            for (next in listOf(Look(360, 800 - BARS_DP, 1f), Look(360, 800 - BARS_DP, 1.15f)) + small + small.map { it.copy(fontScale = 1.15f) }) {
+                compose.runOnIdle {
+                    language = tag
+                    look = next
+                }
+                compose.waitUntil(UI_WAIT_MS) { count("safety_note_no_alarm") == 1 }
+                compose.waitForIdle()
+                compose.onNodeWithTag("safety_note_no_alarm").assertTextEquals(resources(tag).getString(R.string.setup_safety_no_alarm))
+                val dp = PHONE_DENSITY
+                assertEquals("the whole phone is laid out", next.heightDp * dp, bounds(SCREEN_TAG).height, 1f)
+                val mayScroll = next.fontScale > 1f && next.heightDp <= 640 - BARS_DP
+                if (!mayScroll) assertEquals("nothing scrolls in $tag, $next", 0f, scrollMax(), 0.5f)
+                if (next == Look(360, 800 - BARS_DP, 1f)) assertEquals("a graphic in $tag, $next", 1, count("setup_graphic"))
+                // The button has 12 dp of its own above it; while more follows, 32 dp of the page fade.
+                val clear = bounds("setup_acknowledge").top - (if (scrollMax() > 0.5f) 12 + 32 else 12) * dp
+                val noAlarm = bounds("safety_note_no_alarm")
+                assertTrue("when there is no alarm stands in view in $tag, $next: $noAlarm, clear until $clear", noAlarm.bottom <= clear + 1f)
+                assertTrue("the network last in $tag, $next", noAlarm.bottom <= bounds("safety_note_network").top)
+            }
         }
     }
 
@@ -631,6 +691,27 @@ class SetupPagesUiTest {
         }
     }
 
+    private fun resources(tag: String): Resources =
+        context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }).resources
+
+    /** [content] in the language [tag]. */
+    @Composable
+    private fun Localized(tag: String, content: @Composable () -> Unit) {
+        val base = LocalContext.current
+        val resources = remember(tag) { resources(tag) }
+        val localized = remember(base, resources) {
+            object : ContextWrapper(base) {
+                override fun getResources(): Resources = resources
+            }
+        }
+        CompositionLocalProvider(
+            LocalContext provides localized,
+            LocalConfiguration provides resources.configuration,
+            LocalResources provides resources,
+            content = content,
+        )
+    }
+
     /** The screen [look] large, at a density that fits it on the emulator, with its font size. */
     @Composable
     private fun Sized(look: Look, content: @Composable () -> Unit) {
@@ -707,6 +788,15 @@ class SetupPagesUiTest {
         const val LOW_HEIGHT_DP = 300
         const val USUAL_WIDTH_DP = 360
         const val USUAL_HEIGHT_DP = 640
+
+        /** The status bar and the bar of the three buttons of a phone. */
+        const val BARS_DP = 24 + 48
+
+        /** 480 dpi, as on a phone of 1080 pixels and 360 dp. */
+        const val PHONE_DENSITY = 3f
+
+        /** The languages of the app. */
+        val LANGUAGES = listOf("de", "en", "es", "fr", "it", "nl", "pl", "pt-BR")
 
         /** Around the edge of a red button its colour blends into the page. */
         const val RED_EDGE_PX = 3f

@@ -20,7 +20,7 @@ De app herkent geen huilen of beweging, neemt niets op, heeft geen terugspreekfu
 <b>Belangrijk:</b>
 - NapReceiver is geen medisch hulpmiddel en vervangt geen toezicht.
 - Het alarm meldt een verbroken verbinding met de camera. Het zegt niets over je kind.
-- Beeld en geluid gaan onversleuteld door je thuisnetwerk (RTSP). Beveilig je wifi met een goed wachtwoord en geef de camera een eigen, sterk wachtwoord.
+- Beeld en geluid gaan onversleuteld door je thuisnetwerk (RTSP), tenzij je de camera met rtsps:// invoert en die dat aanbiedt. Beveilig je wifi met een goed wachtwoord en geef de camera een eigen, sterk wachtwoord.
 - Een gedempte microfoon of de privacymodus van een camera klinkt als een stille kamer.
 - Als Android de app beëindigt, of de telefoon opnieuw opstart of uitgaat, is er geen alarm.
 - Test het alarm één keer na het instellen: trek de stekker van de camera eruit en wacht tot het alarm afgaat.

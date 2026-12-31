@@ -20,7 +20,7 @@ The app does not detect crying or movement, does not record, has no talk-back an
 <b>Important:</b>
 - NapReceiver is not a medical device and does not replace supervision.
 - The alarm reports a lost connection to the camera. It says nothing about your child.
-- Picture and sound travel through your home network unencrypted (RTSP). Protect your Wi-Fi with a good password and give the camera a strong password of its own.
+- Picture and sound travel through your home network unencrypted (RTSP), unless the camera offers rtsps:// and you enter its address that way. Protect your Wi-Fi with a good password and give the camera a strong password of its own.
 - A muted microphone or the privacy mode of a camera sounds like a quiet room.
 - If Android ends the app, or the phone restarts or switches off, there is no alarm.
 - Test the alarm once after the set-up: pull the camera's plug and wait until it sounds.
