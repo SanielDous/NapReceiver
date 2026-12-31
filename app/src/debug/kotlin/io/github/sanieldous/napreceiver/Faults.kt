@@ -57,4 +57,7 @@ internal object Faults {
 
     /** After a restart the notice "monitoring is restarting" (10) goes before the service has decided and said so. */
     val restartingNoticeFirst: Boolean = fault == "counterproof:restarting-notice-first"
+
+    /** The alarm that says monitoring ended is posted under the id of monitoring's alarm, over one a dead process left. */
+    val endedAlarmSameId: Boolean = fault == "counterproof:ended-alarm-same-id"
 }
