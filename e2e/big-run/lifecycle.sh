@@ -118,7 +118,6 @@ evidence() { # evidence <label>
   notifications > "$dir/notifications-$1.txt" 2>&1
 }
 
-# step <name> [-e key value ...]: a step of LifecycleSteps in the running process.
 adb_was_lost() { # adb_was_lost <step>: waits for the connection; true if the step has not begun
   timeout 30 adb wait-for-device || return 1
   local log
@@ -127,6 +126,7 @@ adb_was_lost() { # adb_was_lost <step>: waits for the connection; true if the st
   note "step $1: adb had lost the emulator before the step began; starting it now"
 }
 
+# step <name> [-e key value ...]: a step of LifecycleSteps in the running process.
 step() {
   local name=$1 output file
   shift
@@ -145,7 +145,7 @@ step() {
     # waitForActivitiesToComplete=false: the runner would finish the app's activities at the end.
     output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" \
       -e waitForActivitiesToComplete false "$@" "$runner" 2>&1 | tr -d '\r')
-    ((attempt == 1)) && ! grep -q INSTRUMENTATION <<< "$output" && adb_was_lost "$name" || break
+    if ((attempt == 2)) || grep -q INSTRUMENTATION <<< "$output" || ! adb_was_lost "$name"; then break; fi
   done
   echo "$output" > "$file"
   if grep -q '^OK (1 test)' <<< "$output"; then
