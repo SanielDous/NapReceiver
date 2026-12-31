@@ -1,0 +1,6 @@
+Nieuw in deze versie:
+• Sla meerdere camera's op en kies er een voordat je start
+• Waarschuwing als “Niet storen” het alarm dempt
+• Loopt het afspelen vast in de app, dan geldt dat als uitval. Heb je het alarm gestopt, dan start de app zo nodig opnieuw om verder te bewaken
+• Android 16: het alarmscherm verschijnt ook als er al andere meldingen van de app staan
+• Versleutelde verbinding met de camera (rtsps), tot nu toe alleen met een testcamera geprobeerd

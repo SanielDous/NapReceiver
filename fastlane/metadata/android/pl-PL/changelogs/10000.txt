@@ -1,0 +1,5 @@
+Pierwsza publiczna wersja NapReceiver, elektronicznej niani dla twojej własnej kamery Wi-Fi.
+• Dźwięk gra dalej przy wyłączonym ekranie i podczas korzystania z innych aplikacji
+• Alarm, gdy brak połączenia z kamerą trwa dłużej niż wybrany przez ciebie czas oczekiwania
+• Bez chmury i bez konta: obraz i dźwięk trafiają z kamery prosto na twój telefon
+• Obraz w obrazie: obraz zostaje w małym okienku, gdy korzystasz z innych aplikacji
