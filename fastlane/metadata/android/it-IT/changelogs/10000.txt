@@ -1,0 +1,5 @@
+La prima versione pubblica di NapReceiver, il baby monitor per la tua telecamera Wi-Fi.
+• L'audio continua anche a schermo spento e mentre usi altre app
+• Un allarme quando la connessione con la telecamera resta interrotta più a lungo del tempo di attesa che scegli tu
+• Niente cloud e niente account: immagine e audio vanno dalla telecamera direttamente al tuo telefono
+• Picture-in-picture: l'immagine resta in una piccola finestra mentre usi altre app
