@@ -300,15 +300,17 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
 
+## A failing video decoder
+
+`FailedDecoderCrashE2eTest` (issue #336) runs one of its two tests in the shards. The other,
+`queueingWhileTheDecoderFails`, measures how often a failing video decoder still ends the app; it
+crashes now and then by design and runs only by hand, with `-Pandroid.testInstrumentationRunnerArguments.decoderFailures=2000`.
+
 ## Camera variety (block 5 of the big run)
 
 Three classes play the cameras of a real household on the user's way through the app (spec 13.3,
 scenario 31). Without an argument each runs a short sample in the pull request's shards; with the
 instrumentation argument `cameraVariety=all` the full set, in block 5 of the big run.
-
-`FailedDecoderCrashE2eTest` (issue #336) runs one of its two tests in the shards. The other,
-`queueingWhileTheDecoderFails`, measures how often a failing video decoder still ends the app; it
-crashes now and then by design and runs only by hand, with `-Pandroid.testInstrumentationRunnerArguments.decoderFailures=2000`.
 
 - `CameraVarietyE2eTest`: the check of the setup, saving, monitoring with tone and picture (size
   from the player, frame rate and bit rate counted in the relay), 10 s without an outage, then
