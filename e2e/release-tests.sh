@@ -5,8 +5,8 @@
 #   1. without R8: the app and its test APK, every name as in the source;
 #   2. the app exactly as it ships, by app/proguard-rules.pro alone: <out>/shipped.apk;
 #   3. the app that the instrumented tests run in: R8 with the same settings, and on top a keep rule
-#      for each class and member the test APK uses, which R8's own TraceReferences lists from the
-#      APKs of build 1 (<out>/test-keep-rules.pro). Everything else is shrunk, optimised and renamed as
+#      for each class and member the test APK uses, which R8's own TraceReferences lists from
+#      build 1 (<out>/test-keep-rules.pro). Everything else is shrunk, optimised and renamed as
 #      in the shipped app.
 #
 # So a test of the suite that passes in build 3 says nothing about code that only the rules of the
@@ -59,7 +59,7 @@ bash .github/ci/package-size.sh "play APK without R8=$out/plain.apk" "play APK a
 [[ "${RELEASE_TESTS_INSTRUMENTED:-true}" == true ]] || exit 0
 
 echo "::group::3. With rules for what the tests use"
-gradle :app:traceTestReferences "-PtraceApp=$out/plain.apk" "-PtraceTest=$out/plain-test.apk" \
+gradle :app:traceTestReferences -PreleaseWithoutR8=true "-PtraceTest=$out/plain-test.apk" \
   "-PtraceOut=$out/test-keep-rules.pro" "$@"
 echo "-PreleaseTestKeepRules=$out/test-keep-rules.pro" > "$out/gradle-args"
 gradle :app:assemblePlayRelease :app:assemblePlayReleaseAndroidTest :app:resolveTestPlatform \

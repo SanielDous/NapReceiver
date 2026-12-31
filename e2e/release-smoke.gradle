@@ -12,7 +12,50 @@
 //   -PreleaseTestKeepRules=<file>   R8 on, with these rules on top of the app's own
 // and the task :app:traceTestReferences, which writes such rules: it lists what the test APK uses of
 // the app, with the R8 of the Android Gradle plugin itself
-//   -PtraceApp=<app.apk> -PtraceTest=<test.apk> -PtraceOut=<file>, both APKs built without R8.
+//   -PtraceTest=<test.apk> -PtraceOut=<file>, the APK built without R8. The app comes as the classes
+// that go into R8: for the side that is referred to, TraceReferences reads class files only and
+// takes an APK for empty, without a word.
+
+/** The classes of the app and of its libraries before R8, in one file. */
+abstract class AppClassesJar extends DefaultTask {
+    @Classpath
+    abstract ListProperty<RegularFile> getClassJars()
+
+    @Classpath
+    abstract ListProperty<Directory> getClassDirectories()
+
+    @OutputFile
+    abstract RegularFileProperty getJar()
+
+    @TaskAction
+    void pack() {
+        def names = new HashSet<String>()
+        jar.get().asFile.withOutputStream { file ->
+            def out = new java.util.zip.ZipOutputStream(file)
+            def add = { String name, InputStream content ->
+                if (!name.endsWith('.class') || name.startsWith('META-INF/') || name.endsWith('module-info.class')) return
+                if (!names.add(name)) return
+                out.putNextEntry(new java.util.zip.ZipEntry(name))
+                out << content
+                out.closeEntry()
+            }
+            classJars.get().each { source ->
+                new java.util.zip.ZipFile(source.asFile).withCloseable { zip ->
+                    zip.entries().each { entry -> zip.getInputStream(entry).withCloseable { add(entry.name, it) } }
+                }
+            }
+            classDirectories.get().each { source ->
+                def root = source.asFile
+                root.eachFileRecurse(groovy.io.FileType.FILES) { found ->
+                    found.withInputStream { add(root.toPath().relativize(found.toPath()).toString().replace('\\', '/'), it) }
+                }
+            }
+            out.finish()
+        }
+        if (names.isEmpty()) throw new GradleException('The app has no classes to trace against')
+        logger.lifecycle("Classes of the app and its libraries: ${names.size()}")
+    }
+}
 
 allprojects {
     pluginManager.withPlugin('com.android.application') {
@@ -34,10 +77,21 @@ allprojects {
                 release.proguardFiles.add(rules)
             }
         }
-        def r8 = components.class.classLoader.loadClass('com.android.tools.r8.tracereferences.TraceReferences')
+        def loader = components.class.classLoader
+        def appClasses = tasks.register('traceAppClasses', AppClassesJar) { task ->
+            task.jar = layout.buildDirectory.file('trace-test-references/app-classes.jar')
+        }
+        def all = loader.loadClass('com.android.build.api.variant.ScopedArtifacts$Scope').getField('ALL').get(null)
+        def classes = loader.loadClass('com.android.build.api.artifact.ScopedArtifact$CLASSES').getField('INSTANCE').get(null)
+        components.onVariants(components.selector().withName('playRelease')) { variant ->
+            variant.artifacts.forScope(all).use(appClasses)
+                .toGet(classes, { it.classJars }, { it.classDirectories })
+        }
+        def r8 = loader.loadClass('com.android.tools.r8.tracereferences.TraceReferences')
         def r8Jar = new File(r8.protectionDomain.codeSource.location.toURI())
         tasks.register('traceTestReferences', JavaExec) { task ->
             task.description = 'Writes keep rules for what the test APK uses of the app.'
+            task.inputs.files(appClasses)
             task.classpath = files(r8Jar)
             task.mainClass = 'com.android.tools.r8.tracereferences.TraceReferences'
             task.argumentProviders.add({
@@ -45,7 +99,7 @@ allprojects {
                 // that is not there at run time either.
                 ['--keep-rules', '--map-diagnostics:MissingDefinitionsDiagnostic', 'error', 'info'] +
                     components.sdkComponents.bootClasspath.get().collectMany { ['--lib', it.asFile.path] } +
-                    ['--target', providers.gradleProperty('traceApp').get(),
+                    ['--target', appClasses.get().jar.get().asFile.path,
                      '--source', providers.gradleProperty('traceTest').get(),
                      '--output', providers.gradleProperty('traceOut').get()]
             } as CommandLineArgumentProvider)
