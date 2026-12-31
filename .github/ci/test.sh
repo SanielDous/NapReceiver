@@ -209,12 +209,12 @@ else
 fi
 
 # expect_step "<case>" <expected starts> <passed|failed> <output of the first start> <its exit code> \
-#             <pid after it> <log of the runner>
+#             <pid after it> <log of the runner> [<log of adbd since the start>]
 # step of e2e/big-run/lifecycle.sh on a fake adb: started once more only when adb had lost the
 # emulator before the step began. The second start always passes.
 # shellcheck disable=SC2034,SC2317,SC2329  # used by the functions taken from lifecycle.sh
 expect_step() {
-  local name=$1 want="$2 $3" first=$4 first_code=$5 pid_after=$6 runner_log=$7 work got result named
+  local name=$1 want="$2 $3" first=$4 first_code=$5 pid_after=$6 runner_log=$7 adbd_log=${8:-} work got result named
   work=$(mktemp -d)
   mkdir -p "$work/evidence/wedge-open"
   : > "$work/starts"
@@ -227,10 +227,12 @@ expect_step() {
           echo x >> "$work/starts"
           if (($(wc -l < "$work/starts") == 1)); then printf '%s\n' "$first"; return "$first_code"; fi
           printf 'INSTRUMENTATION_STATUS: numtests=1\r\nOK (1 test)\r\n' ;;
+        logcat*"-T 12-31 06:51:55.000 -s adbd:I") echo "$adbd_log" ;;
         logcat*) echo "$runner_log" ;;
       esac
     }
     app_pid() { if [[ -s "$work/starts" ]]; then echo "$pid_after"; else echo 8802; fi; }
+    sh() { echo "12-31 06:51:55.000"; }
     screen() { :; }
     note() { :; }
     fail() { return 1; }
@@ -260,6 +262,12 @@ expect_step "adb lost it after the step began"        1 failed "adb: device offl
 expect_step "the runner had spoken"                   1 failed $'INSTRUMENTATION_STATUS: numtests=1\nadb: device offline' 1 8802 "$before"
 expect_step "the app's process is another one"        1 failed "adb: device offline" 1 9001 "$before"
 expect_step "the app's process is gone"               1 failed "adb: device offline" 1 "" "$before"
+dropped="12-31 06:51:55.376   537   565 I adbd    : host-17: connection terminated: write failed"
+expect_step "adbd says the connection ended"          2 passed "" 1 8802 "$before" "$dropped"
+expect_step "adbd says so, but the step had begun"    1 failed "" 1 8802 "$begun" "$dropped"
+expect_step "adbd says so, but the time limit ended it" 1 failed "" 124 8802 "$before" "$dropped"
+expect_step "adbd says so, but another app process"   1 failed "" 1 9001 "$before" "$dropped"
+expect_step "adbd wrote something else"               1 failed "" 1 8802 "$before" "12-31 06:51:55.904 537 537 I adbd    : authentication not required"
 expect_step "the step failed"                         1 failed $'INSTRUMENTATION_STATUS: stack=boom\nFAILURES!!!' 0 8802 "$begun"
 
 if ((failures > 0)); then

@@ -118,26 +118,33 @@ evidence() { # evidence <label>
   notifications > "$dir/notifications-$1.txt" 2>&1
 }
 
-# Whether adb lost the emulator before a step began: adb itself says so (not a step that ran into its
-# time limit, exit 124, and not one that was only silent), the app's process is still the same, and
-# neither the output nor the log has a word of the runner about the step.
-adb_was_lost() { # adb_was_lost <step> <exit code> <output> <pid before>
+# Whether adb lost the emulator before a step began: adb itself says so, or the emulator's adbd wrote
+# since the step's start that the connection ended (the step then has no output at all, big run
+# 52875686195). Not a step that ran into its time limit, exit 124, and not one that was only silent.
+# The app's process is still the same, and neither the output nor the log has a word of the runner
+# about the step.
+adb_was_lost() { # adb_was_lost <step> <exit code> <output> <pid before> <time of the device at the start>
   (($2 != 124)) || return 1
-  grep -qE "^(adb|error): (device offline|device '[^']*' not found|no devices/emulators found)" <<< "$3" || return 1
   ! grep -q INSTRUMENTATION <<< "$3" || return 1
   timeout 30 adb wait-for-device || return 1
+  local why
+  why=$(grep -m 1 -E "^(adb|error): (device offline|device '[^']*' not found|no devices/emulators found)" <<< "$3")
+  if [[ -z "$why" && -n "$5" ]]; then
+    why=$(timeout 60 adb logcat -d -T "$5" -s adbd:I | tr -d '\r' | grep -m 1 -o 'connection terminated.*')
+  fi
+  [[ -n "$why" ]] || return 1
   [[ -n "$4" && "$(app_pid)" == "$4" ]] || return 1
   local log
   log=$(timeout 60 adb logcat -d -s TestRunner:I) || return 1
   ! grep -q "started: $1(" <<< "$log" || return 1
-  note "step $1: adb had lost the emulator before the step began (${3%%$'\n'*}); started once more"
+  note "step $1: adb had lost the emulator before the step began ($why); started once more"
   # verdict.py names it in the job's summary and in the report.
   echo "$case: step $1" >> "$dir/../../restarted-steps.txt"
 }
 
 # step <name> [-e key value ...]: a step of LifecycleSteps in the running process.
 step() {
-  local name=$1 output file code pid
+  local name=$1 output file code pid since
   shift
   file="$dir/step-$(printf %02d "$step_count")-$name.txt"
   step_count=$((step_count + 1))
@@ -152,12 +159,13 @@ step() {
   # (adb_was_lost).
   local attempt
   for attempt in 1 2; do
+    since=$(sh date "'+%m-%d %H:%M:%S.000'")
     # waitForActivitiesToComplete=false: the runner would finish the app's activities at the end.
     output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" \
       -e waitForActivitiesToComplete false "$@" "$runner" 2>&1)
     code=$?
     output=${output//$'\r'/}
-    if ((attempt == 2)) || ! adb_was_lost "$name" "$code" "$output" "$pid"; then break; fi
+    if ((attempt == 2)) || ! adb_was_lost "$name" "$code" "$output" "$pid" "$since"; then break; fi
   done
   echo "$output" > "$file"
   if grep -q '^OK (1 test)' <<< "$output"; then
