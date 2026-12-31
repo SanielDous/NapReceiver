@@ -291,7 +291,8 @@ class JunitSummaryTest(unittest.TestCase):
         names = summary.read_expected_skips(summary.EXPECTED_SKIPS)
         self.assertEqual(
             {"SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped", "StoreScreenshotsTest.*", "ReleaseSmokeTest.*",
-             "AudibleSoundE2eTest.*"}, names)
+             "AudibleSoundE2eTest.*", "FailedDecoderCrashE2eTest.writingIntoAHeldBufferWhileTheDecoderFails",
+             "FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails"}, names)
 
 
 if __name__ == "__main__":

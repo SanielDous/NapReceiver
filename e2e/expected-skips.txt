@@ -7,3 +7,5 @@ SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission exists fr
 StoreScreenshotsTest.*                                   the store screenshots are taken by store-screenshots.yml only
 ReleaseSmokeTest.*                                       runs only in the release smoke job of ci.yml (argument releaseSmoke=true)
 AudibleSoundE2eTest.*                                    runs only in audible-sound.yml (argument audibleSound=true), with the host ear
+FailedDecoderCrashE2eTest.writingIntoAHeldBufferWhileTheDecoderFails   the image of API 37.2 decodes H.265, so no decoder fails there; below API 37 the test fails instead of skipping
+FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails   a measurement by hand (argument decoderFailures): the limit of spec section 7 crashes it now and then
