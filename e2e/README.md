@@ -14,10 +14,10 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in seven shards in parallel, each with its own emulator and test
-camera. `shard-args.sh` names the classes of shards 1 to 5 and 7; shard 6 runs all others, so a new
+The pipeline runs both steps in eight shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 to 5, 7 and 8; shard 6 runs all others, so a new
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
-`e2e-results-7` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+`e2e-results-8` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. That script also judges the shard: a
 failed test, a run that broke off or a test class without a result fails it, even when Gradle
 reports success (it does when the emulator is gone before the first test). A skipped test fails its shard unless
@@ -28,7 +28,7 @@ A shard whose tests take more than 1140 s (19 minutes, about 23 on the clock of 
 fails as well (`junit-summary.py --budget`): rebalance `shard-args.sh` with the times of that run.
 `test_shard_args.py` (job "CI scripts") checks that every test class runs in exactly one shard, that `ci.yml` and the nightly run start them all,
 and that a file holds one test class of its name. The
-check `End-to-end tests` passes only when all seven shards passed, or when they were skipped because
+check `End-to-end tests` passes only when all eight shards passed, or when they were skipped because
 the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).

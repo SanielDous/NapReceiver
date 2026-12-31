@@ -64,7 +64,7 @@ on:
         description: >-
           Jobs of the matrix at once (block 7 takes one more runner); see e2e/big-run/README.md, "Runners"
         type: number
-        default: 11
+        default: 10
   workflow_call:
     inputs:
       blocks:
@@ -93,7 +93,7 @@ on:
         default: ''
       parallel:
         type: number
-        default: 11
+        default: 10
       # Set only by a caller: tells the run that it was called, so that it leaves the issue alone.
       caller:
         type: string
@@ -141,7 +141,7 @@ jobs:
           SOAK_EVENT_MINUTES: 5
           TESTS: ${{ inputs.tests }}
           VARIANTS: ${{ inputs.variants }}
-          PARALLEL: ${{ inputs.parallel || 11 }}
+          PARALLEL: ${{ inputs.parallel || 10 }}
         run: |
           if ! [[ "$PARALLEL" =~ ^[0-9]+$ ]] || (( PARALLEL < 1 || PARALLEL > 16 )); then
             echo "::error::parallel must be a number from 1 to 16, not '$PARALLEL'"
@@ -209,8 +209,8 @@ jobs:
     strategy:
       fail-fast: false
       # GitHub runs 20 jobs of a public repository at once, for every workflow together. The run
-      # takes 11 by default (input parallel) and block 7 one more, so that a pull request's CI still
-      # finds its 8 (e2e/big-run/README.md, "Runners").
+      # takes 10 by default (input parallel) and block 7 one more, so that a pull request's CI still
+      # finds its 9 (e2e/big-run/README.md, "Runners").
       max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
