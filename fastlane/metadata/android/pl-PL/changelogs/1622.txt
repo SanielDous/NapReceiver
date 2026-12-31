@@ -1,0 +1,6 @@
+Nowości w tej wersji:
+• Zapisz kilka kamer i wybierz jedną przed rozpoczęciem
+• Ostrzeżenie, gdy tryb „Nie przeszkadzać” wycisza alarm
+• Jeśli odtwarzanie zawiesi się w aplikacji, liczy się to jako przerwa. Gdy wyłączysz dzwoniący alarm, aplikacja w razie potrzeby uruchomi się ponownie, aby dalej monitorować
+• Android 16: ekran alarmu pojawia się także wtedy, gdy są już inne powiadomienia aplikacji
+• Szyfrowane połączenie z kamerą (rtsps), na razie wypróbowane tylko z kamerą testową

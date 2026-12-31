@@ -1,0 +1,5 @@
+La primera versión pública de NapReceiver, el vigilabebés para tu propia cámara Wi-Fi.
+• El sonido sigue con la pantalla apagada y mientras usas otras apps
+• Una alarma cuando la conexión con la cámara se pierde y no vuelve en el tiempo de espera que eliges
+• Sin nube y sin cuenta: la imagen y el sonido van de la cámara directamente a tu teléfono
+• Imagen en imagen: la imagen se queda en una pequeña ventana mientras usas otras apps

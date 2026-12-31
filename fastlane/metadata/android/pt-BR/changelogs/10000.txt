@@ -1,0 +1,5 @@
+A primeira versão pública do NapReceiver, a babá eletrônica para a sua própria câmera Wi-Fi.
+• O som continua tocando com a tela desligada e enquanto você usa outros apps
+• Um alarme quando a conexão com a câmera cai e não volta dentro do tempo de espera que você escolhe
+• Sem nuvem e sem conta: a imagem e o som vão da câmera direto para o seu celular
+• Picture-in-picture: a imagem fica em uma pequena janela enquanto você usa outros apps
