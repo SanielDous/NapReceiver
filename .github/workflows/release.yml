@@ -270,9 +270,11 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          ./gradlew :app:minifyPlayReleaseWithR8 -PappVersion="$VERSION" --console=plain --no-build-cache
-          cp app/build/outputs/mapping/playRelease/mapping.txt "build/mapping/NapReceiver-$VERSION-play-mapping.txt"
-          grep -m 1 '^# pg_map_id: ' "build/mapping/NapReceiver-$VERSION-play-mapping.txt"
+          # Not only the task of R8: a later one writes the final mapping file.
+          ./gradlew :app:assemblePlayRelease -PappVersion="$VERSION" --console=plain --no-build-cache
+          python3 -I .github/release/check_mapping.py app/build/outputs/apk/play/release/*.apk \
+            app/build/outputs/mapping/playRelease/mapping.txt \
+            --out "build/mapping/NapReceiver-$VERSION-play-mapping.txt"
       - name: Keep the mapping files
         if: steps.check.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

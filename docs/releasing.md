@@ -110,7 +110,7 @@ source. Its id (`pg_map_id`) stands in the file's head and in the DEX files of t
 build. So it no longer builds a tag from before R8 (0.16.23 and older).
 
 After 90 days a mapping file can be made again from its tag, as long as the same tools build it:
-`./gradlew :app:minifyPlayReleaseWithR8 -PappVersion=<version>` on the tag writes
+`./gradlew :app:assemblePlayRelease -PappVersion=<version>` on the tag writes
 `app/build/outputs/mapping/playRelease/mapping.txt`. Compare its `pg_map_id` with the one in the app.
 
 ### Read a stack trace of a release
