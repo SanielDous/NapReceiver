@@ -6,36 +6,24 @@ on:
 permissions:
   contents: read
 jobs:
-  measure:
-    name: ${{ matrix.text }} text
+  check:
+    name: SetupPagesUiTest on the emulator of the pull requests
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        text: [old, new]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # #403 before the decision of 31.12.2026: the new text in the old order.
-      - name: Take the old order
-        if: matrix.text == 'old'
-        run: |
-          git fetch -q --depth 1 origin 47fc30fe721714b19ba5336f7e7ba53dfcfcfce3
-          git checkout FETCH_HEAD -- app/src/main
-          git diff --cached --stat
       - uses: ./.github/actions/e2e-prepare
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
           arch: x86_64
           target: google_apis
-          profile: pixel_6
           disable-animations: true
-          script: bash e2e/safety-note-measure.sh
+          script: ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.SetupPagesUiTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: measured-${{ matrix.text }}
-          path: measured/
+          name: setup-pages
+          path: app/build/outputs/androidTest-results/
