@@ -395,7 +395,7 @@ jobs:
       - name: Keep the capture of a red job
         if: always()
         run: |
-          if python3 -I -c 'import json,sys; sys.exit((lambda j: j["report"]["verdict"] != "green" and not j["meta"]["fault"])(json.load(open(sys.argv[1]))))' \
+          if python3 -I -c 'import json,sys; sys.exit((lambda j: j["report"]["verdict"] != "green" and (not j["meta"]["fault"] or bool(j["report"]["problems"])))(json.load(open(sys.argv[1]))))' \
               "$BIG_RUN_OUT/verdict/verdict.json" 2> /dev/null; then
             rm -rf "$BIG_RUN_OUT/capture"
           fi
