@@ -368,9 +368,13 @@ soak_hang() { # shorter than detection time and grace period (3 + 10 s): no alar
 
 soak_stop() {
   open_app || return 1
+  # The end of an alarm brings a notification that stands over the app for about 6 seconds. While
+  # it closes, a tap anywhere on the screen can be lost to it.
+  sleep 10
   tap "$(words action_stop)" || return 1
-  # The question before the stop has a button of the same name.
-  tap_now "$(words action_stop)" || { fail "the question before the stop did not come"; return 1; }
+  # The question's button has the name of the one that asked, so the question itself is looked for.
+  shows "question" "$(words stop_question_title)" || { fail "one tap on stop did not bring the question"; return 1; }
+  tap_now "$(words action_stop)" || { fail "the question before the stop has no button to stop"; return 1; }
   sleep 2
   sh input keyevent KEYCODE_HOME > /dev/null
   wait_for 30 "monitoring has ended and nothing plays" monitoring_ended || return 1
