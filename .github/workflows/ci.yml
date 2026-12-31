@@ -135,7 +135,7 @@ jobs:
       # Issue #417: the mapping file of a release belongs to its code.
       - name: Check the check of the mapping file
         run: |
-          shellcheck .github/release/verify-apk.sh e2e/release-tests.sh
+          shellcheck .github/release/verify-apk.sh .github/release/pack-mapping.sh e2e/release-tests.sh
           python3 -I .github/release/test_check_mapping.py
           python3 -I .github/release/test_check_access.py
 

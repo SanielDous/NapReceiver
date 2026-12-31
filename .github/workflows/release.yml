@@ -5,9 +5,9 @@ name: Release
 # On every push to main semantic-release reads the commits since the last release tag. Only if a
 # feat, fix, perf or breaking change is among them is the app built: the signed foss APK with the
 # new version is built and checked as a gate, and only if that passes are the tag and the GitHub
-# release created. The GitHub release holds the tag, the source and the release notes, never an
-# app file (decision of 12 Dec 2026, spec 12.3): the finished app is distributed through Google
-# Play only. The APK is not uploaded anywhere and is gone with the runner. Pushes without such a
+# release created. The GitHub release holds the tag, the source, the release notes and the mapping
+# files of R8 (decision of 31 Dec 2026, issue #417, spec R11), never an app file (decision of
+# 12 Dec 2026, spec 12.3): the finished app is distributed through Google Play only. The APK is not uploaded anywhere and is gone with the runner. Pushes without such a
 # commit cost about half a minute and build nothing. The build of the merged state and the Gradle
 # cache stay with ci.yml.
 #
@@ -263,8 +263,9 @@ jobs:
       # Issue #417, spec R11: R8 renames the code, and only the mapping file of a build translates a
       # stack trace of it back. The one of the play variant is what users have; the play workflow
       # builds the same tag again and keeps its own. The names in it are those of the public source
-      # code, nothing in it is secret, and it is no app file. A pull request keeps its for 3 days.
-      # Whether the files are attached to the GitHub release instead is the owner's decision.
+      # code, nothing in it is secret, and it is no app file. The publish job attaches them to the
+      # GitHub release for good (decision of 31 Dec 2026, issue #417); the artifact stays beside it
+      # for 90 days, that of a pull request for 3.
       - name: Make the mapping file of the play variant
         if: steps.check.outcome == 'success'
         env:
@@ -316,8 +317,9 @@ jobs:
   # the play variant again from the release tag, by hand only. It is not attached to the GitHub
   # release either (spec 12.3).
 
-  # Tags the commit, pushes the tag and creates the GitHub release with the release notes; no file
-  # is attached (.releaserc.json has no assets). It stops before the tag if the version is not the
+  # Tags the commit, pushes the tag and creates the GitHub release with the release notes; then it
+  # attaches the two mapping files, nothing else. A step of its own and not the assets of
+  # .releaserc.json, so that a re-run can still attach them when only that failed. It stops before the tag if the version is not the
   # one the APK was built with. No environment: this job never sees the signing key.
   publish:
     name: Publish the release
@@ -341,6 +343,16 @@ jobs:
           package-manager-cache: false
       - name: Install semantic-release
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+      # The mapping files of the build job (spec R11), checked before anything is tagged.
+      - name: Fetch the mapping files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: napreceiver-mapping-${{ needs.version.outputs.version }}
+          path: ${{ runner.temp }}/mapping
+      - name: Pack the mapping files
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: bash .github/release/pack-mapping.sh "$VERSION" "$RUNNER_TEMP/mapping"
       - name: Publish the release
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -361,6 +373,10 @@ jobs:
             exit 1
           else
             echo "Released v$VERSION: tag and GitHub release exist."
+            gh release upload "v$VERSION" "$RUNNER_TEMP/mapping/"*-mapping.txt.gz --repo "$GITHUB_REPOSITORY" --clobber || {
+              echo "::error title=Mapping files missing::The release v$VERSION exists without its mapping files. Re-run this job; it only attaches them."
+              exit 1
+            }
           fi
 
   # The dry run of the publish job: the same fresh install and the same check of the version that
@@ -387,6 +403,16 @@ jobs:
           package-manager-cache: false
       - name: Install semantic-release
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+      # The mapping files of the build job (spec R11), checked before anything is tagged.
+      - name: Fetch the mapping files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: napreceiver-mapping-${{ needs.version.outputs.version }}
+          path: ${{ runner.temp }}/mapping
+      - name: Pack the mapping files
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: bash .github/release/pack-mapping.sh "$VERSION" "$RUNNER_TEMP/mapping"
       - name: Stand in for a release
         if: needs.version.outputs.stand_in == 'true'
         run: |
