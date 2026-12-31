@@ -88,10 +88,11 @@ jobs:
       - name: Build the release build with R8
         if: inputs.build == 'release'
         run: |
-          args="--init-script .github/actions/e2e-prepare/resolve-test-platform.gradle --console=plain"
-          bash e2e/release-tests.sh "$RUNNER_TEMP/release-tests" $args
+          args="--init-script .github/actions/e2e-prepare/resolve-test-platform.gradle"
+          bash e2e/release-tests.sh "$RUNNER_TEMP/release-tests" $args --console=plain
           {
             echo "TEST_TASK=:app:connectedPlayReleaseAndroidTest"
+            # Without --console: repeat-tests.sh gives it, and Gradle refuses to start with two.
             echo "BUILD_ARGS=$args --init-script e2e/release-smoke.gradle $(cat "$RUNNER_TEMP/release-tests/gradle-args")"
           } >> "$GITHUB_ENV"
       # The audio path's packages come from a cache keyed on the runner image, so that a crawling
