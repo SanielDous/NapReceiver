@@ -75,6 +75,7 @@ allprojects {
                     throw new GradleException("releaseTestKeepRules: $rules is missing or empty")
                 }
                 release.proguardFiles.add(rules)
+                release.testProguardFiles.add(rootProject.file('e2e/release-test-apk.pro'))
             }
         }
         def loader = components.class.classLoader
