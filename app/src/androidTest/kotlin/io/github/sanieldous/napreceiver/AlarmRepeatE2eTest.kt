@@ -73,8 +73,7 @@ class AlarmRepeatE2eTest {
             } finally {
                 try {
                     // A test that ended in an alarm leaves the screen of the alarm open.
-                    Phone.finishAll(AlarmActivity::class.java)
-                    scenario?.close()
+                    Cleanup.closeScreens(scenario)
                 } finally {
                     Cleanup.clearStores(context)
                     notifications.cancelAll()

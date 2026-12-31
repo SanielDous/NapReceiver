@@ -4840,10 +4840,13 @@ class MonitorService : MediaSessionService() {
         // use, full screen not allowed). Kept with the words, to write the same notification again
         // when the sentence changes (alarmNotificationToneChanged).
         val note = alarmToneNoteNow()
-        alarmNotificationShown = AlarmNotificationText(title, text, outageSinceMs, test, note)
-        // The first post of an alarm: a refusal of an earlier alarm does not count for this one.
-        if (!update) inFrontRewriteRefused = false
         val shown = if (note != null) text + "\n" + getString(alarmToneNoteText(note)) else text
+        alarmNotificationShown = AlarmNotificationText(title, text, outageSinceMs, test, note, written = shown)
+        // The first post of an alarm: what an earlier alarm met does not count for this one.
+        if (!update) {
+            inFrontRewriteRefused = false
+            lostRewrites = 0
+        }
         // Follows the sentence while this alarm runs; ends by itself once none runs (see there).
         handler.removeCallbacks(alarmToneNoteTick)
         handler.postDelayed(alarmToneNoteTick, ALARM_TONE_NOTE_TICK_MS)
@@ -4903,16 +4906,21 @@ class MonitorService : MediaSessionService() {
         val outageSinceMs: Long?,
         val test: Boolean,
         val note: AlarmToneNote?,
+        /** The text as it stands in the notification: [text], and the sentence of [note] below it. */
+        val written: String,
         /** False after a rewrite that did not reach Android: the next tick tries again. */
         val posted: Boolean = true,
     ) {
-        fun notPosted() = AlarmNotificationText(title, text, outageSinceMs, test, note, posted = false)
+        fun notPosted() = AlarmNotificationText(title, text, outageSinceMs, test, note, written, posted = false)
     }
 
     private var alarmNotificationShown: AlarmNotificationText? = null
 
     /** Android refused a rewrite through startForeground during this alarm; cleared by its first post. */
     private var inFrontRewriteRefused = false
+
+    /** How often in a row this alarm's notification was written again because Android listed older words. */
+    private var lostRewrites = 0
 
     /**
      * F23: the sentence about the tone of the alarm that sounds now, chosen as on the alarm screen
@@ -4954,14 +4962,23 @@ class MonitorService : MediaSessionService() {
      * own. A plain notify straight after it could arrive first and be overwritten by the older
      * post (review of PR #344, S2). Their rewrite takes the same way, so the two arrive in order.
      * The sentence counts as shown only once the post that carries it went out.
+     *
+     * Even then it may not have arrived (issue #414): Android can lose it and says nothing (see
+     * [alarmNotificationLost]). So the tick, at the earliest 1 s after the last post, also
+     * compares what Android lists with what was written ([checkListed]), and writes it again.
      */
-    private fun alarmNotificationToneChanged() {
+    private fun alarmNotificationToneChanged(checkListed: Boolean = false) {
         runCatching {
             val shown = alarmNotificationShown ?: return
             if (!alarmRunsWithNotification()) return
-            if (shown.posted && alarmToneNoteNow() == shown.note) return
+            val lost = checkListed && !Faults.alarmRewriteLost && alarmNotificationLost(shown)
+            if (!lost && shown.posted && alarmToneNoteNow() == shown.note) return
             val notification =
                 buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test)
+            if (debuggable() && loseAlarmRewritesForTests > 0) {
+                loseAlarmRewritesForTests--
+                return
+            }
             // In front already, so going in front again only replaces the notification; should
             // Android refuse it all the same, the plain way still carries the sentence, and for the
             // rest of this alarm it is the only way tried (goInFront logs the refusal once).
@@ -4976,6 +4993,47 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
+     * Android lists the alarm notification with other words than those last written ([shown]): a
+     * rewrite was lost on the way. Two ways are known, and Android reports neither to the app:
+     * - Two calls of startForeground within milliseconds (the test alarm and the alarm that says
+     *   monitoring ended, whose tone fails at the start). Android's service record keeps the
+     *   notification in one field. The post of the first call writes that field back when it is
+     *   done, without the lock; if that falls between the two moments in which the second call
+     *   sets the field and reads it, Android posts the first notification a second time and the
+     *   second never (`ServiceRecord.postNotification`, "save it for amending next time"; read in
+     *   the sources of Android 13 and 16, and seen on both: in 3 of 11,196 test alarms of a loop
+     *   Android's event log has the first notification twice and the second not at all).
+     * - Android drops updates of an app that posts more than about five a second.
+     *
+     * One that is not listed is not lost in this sense: it was swiped away or taken away, and does
+     * not come back from here. While the first post of an alarm waits or its look is still to come
+     * ([postAlarm]), that look comes first. At most [LOST_REWRITES_MAX] times in a row: a phone
+     * that lists other words than those written, for whatever reason, is not asked every second.
+     */
+    private fun alarmNotificationLost(shown: AlarmNotificationText): Boolean {
+        if (alarmPost != null || alarmPostWaits) return false
+        val id = if (endedAlarm != null) NOTIFICATION_ENDED_ALARM else NOTIFICATION_ALARM
+        val listed = runCatching {
+            getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == id }
+        }.getOrNull() ?: return false
+        val extras = listed.notification.extras
+        val same = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == shown.title &&
+            extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == shown.written
+        if (same) {
+            lostRewrites = 0
+            return false
+        }
+        if (lostRewrites >= LOST_REWRITES_MAX) return false
+        lostRewrites++
+        val line = "the alarm notification stands with older words, written again ($lostRewrites)"
+        DiagnosticLog.add(LOG_TAG, line)
+        // For the big run, which looks for it in logcat: outside the test that loses a rewrite on
+        // purpose, several in a row would mean that the comparison itself is wrong.
+        if (debuggable()) android.util.Log.w(LOG_TAG, line)
+        return true
+    }
+
+    /**
      * Once a second while an alarm runs: [alarmNotificationToneChanged]. Ends with the alarm. The
      * next one is planned first: a rewrite plans it anew (buildAlarmNotification), and there is
      * only ever one.
@@ -4984,7 +5042,7 @@ class MonitorService : MediaSessionService() {
         override fun run() {
             if (!alarmRunsWithNotification()) return
             handler.postDelayed(this, ALARM_TONE_NOTE_TICK_MS)
-            alarmNotificationToneChanged()
+            alarmNotificationToneChanged(checkListed = true)
         }
     }
 
@@ -5321,6 +5379,9 @@ class MonitorService : MediaSessionService() {
         /** F23: how often the alarm notification looks whether its sentence about the tone changed. */
         private const val ALARM_TONE_NOTE_TICK_MS = 1_000L
 
+        /** Issue #414: so often in a row the alarm notification is written again when a rewrite was lost. */
+        private const val LOST_REWRITES_MAX = 5
+
         /** [postAlarm]: how often it looks whether the old alarm notification is gone, and how long at most. */
         private const val OLD_ALARM_LOOK_MS = 20L
         private const val OLD_ALARM_WAIT_MS = 2_000L
@@ -5416,6 +5477,14 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var refuseForegroundForTests: Boolean = false
+
+        /**
+         * Issue #414: so many of the next rewrites of the alarm notification do not arrive, as when
+         * Android loses one: the app takes them for posted.
+         */
+        @Volatile
+        @VisibleForTesting
+        var loseAlarmRewritesForTests: Int = 0
 
         /** F41: tests let Android seem slow to carry out a cancel: the alarm notification counts as listed. */
         @Volatile

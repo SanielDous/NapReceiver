@@ -109,8 +109,7 @@ class IdlePhoneE2eTest {
                     relay?.close()
                 } finally {
                     MonitorService.backgroundDelayForTestsMs = null
-                    Phone.finishAll(AlarmActivity::class.java)
-                    scenario?.close()
+                    Cleanup.closeScreens(scenario)
                     Cleanup.clearStores(context)
                     notifications.cancelAll()
                     MonitorMode.notice = ""
