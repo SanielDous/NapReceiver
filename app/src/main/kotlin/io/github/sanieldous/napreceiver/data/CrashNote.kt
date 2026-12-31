@@ -76,6 +76,21 @@ object CrashNote {
         }
 
     /**
+     * Issue #316: the app ends its own process because its playback is wedged in the process. That
+     * is noted like a crash, with the fixed [line] the app gives (no address, no name, no message
+     * of an exception), so that the service Android starts again says "after an error in the app"
+     * and counts it as a crash towards the loop of F41. commit: the process ends right after this.
+     */
+    fun noteEndOfProcess(context: Context, line: String, atMs: Long) {
+        preferences(context).edit()
+            .putString(KEY_LINE, line)
+            .putLong(KEY_AT, atMs)
+            .putInt(KEY_BOOT_COUNT, MonitoringMarker(context).bootCount() ?: UNKNOWN)
+            .putBoolean(KEY_TOLD, false)
+            .commit()
+    }
+
+    /**
      * The line of a crash not yet told to the log, for the app when it starts: a crash that no
      * restart followed is told as well. The note stays for a service that Android starts later,
      * which needs its time.

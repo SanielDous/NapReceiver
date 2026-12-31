@@ -58,6 +58,8 @@
     <string name="notice_back_text">La connessione è rimasta interrotta per %1$s.</string>
     <string name="notice_start_failed_title">Il monitoraggio non è attivo</string>
     <string name="notice_start_failed_text">%1$s. Il monitoraggio non è partito. Tocca per aprire l\'app.</string>
+    <string name="cause_playback_wedged">La riproduzione è bloccata nell\'app</string>
+    <string name="start_failed_wedged">La riproduzione è bloccata nell\'app. Esci dall\'app per qualche secondo, riaprila e avvia il monitoraggio.</string>
     <string name="alarm_since">Da %1$s</string>
     <string name="alarm_tone_missing">Il suono dell\'allarme non è in riproduzione in questo momento. Il telefono vibra e l\'app riavvia il suono.</string>
     <string name="alarm_tone_missing_volume_zero">L\'allarme non si sente perché il volume della sveglia è a zero. Il telefono vibra. Alza il volume della sveglia e il suono parte entro pochi secondi.</string>
@@ -341,6 +343,8 @@
     <string name="notice_resumed_seconds">Il monitoraggio è rimasto interrotto per circa %1$d s ed è di nuovo attivo.</string>
     <string name="notice_resumed_minutes">Il monitoraggio è rimasto interrotto per circa %1$d min ed è di nuovo attivo.</string>
     <string name="notice_after_error">L\'app si era chiusa dopo un errore.</string>
+    <string name="notice_restarting_title">Riavvio del monitoraggio</string>
+    <string name="notice_restarting_text">La riproduzione si è bloccata, quindi l\'app si riavvia. Se tra un minuto questo avviso è ancora qui, non viene monitorato nulla: apri l\'app e avvia il monitoraggio.</string>
     <string name="notice_ended_title">Monitoraggio terminato in modo imprevisto</string>
     <string name="notice_ended_text">In questo momento non viene monitorato nulla. Tocca per avviarlo di nuovo.</string>
     <string name="notice_ended_repeated">L\'app si è chiusa più volte di seguito, quindi non avvia più il monitoraggio da sola. In questo momento non viene monitorato nulla. Tocca per avviarlo di nuovo.</string>

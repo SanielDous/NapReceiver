@@ -68,6 +68,7 @@ import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.StartedActivities
 import io.github.sanieldous.napreceiver.playback.alarmToneNoteText
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.longestWordWidth
@@ -89,6 +90,8 @@ class AlarmActivity : ComponentActivity() {
     private var ended by mutableStateOf<Pair<String, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Issue #316: the process never ends under a started activity (WedgedProcess).
+        StartedActivities.register(this)
         // Edge to edge (issue #114): the screen is drawn behind the system bars, which keep light
         // symbols on its dark colour; the content keeps clear of them (safeDrawingPadding).
         enableEdgeToEdge(

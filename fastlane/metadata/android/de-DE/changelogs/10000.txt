@@ -1,0 +1,5 @@
+Die erste öffentliche Version von NapReceiver, dem Babyphone für deine eigene WLAN-Kamera.
+• Der Ton läuft weiter, auch wenn der Bildschirm aus ist oder du andere Apps nutzt
+• Alarm, wenn die Verbindung zur Kamera länger weg ist als die Wartezeit, die du einstellst
+• Ohne Cloud und ohne Konto: Bild und Ton kommen direkt von der Kamera auf dein Handy
+• Bild im Bild: Das Bild bleibt in einem kleinen Fenster, während du andere Apps nutzt

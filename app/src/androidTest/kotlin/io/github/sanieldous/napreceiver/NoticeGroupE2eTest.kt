@@ -168,6 +168,45 @@ class NoticeGroupE2eTest {
     }
 
     /**
+     * A summary lost after the look at 1 s, as when Android is that far behind with its removal,
+     * comes back at the last look, before Android 16 counts the notice 3 s after its post. Nothing
+     * else looks here: monitoring is off and the app is not opened. The notice then goes without
+     * the app, right after that look: the summary does not stay alone.
+     */
+    @Test
+    fun aSummaryLostAfterTheFirstLookComesBackAtTheLastOne() {
+        // The loss has to lie between the two looks. A round in which a stalled emulator missed that
+        // moment says nothing about the app, and is made again.
+        repeat(SETUPS) { round ->
+            val postedAt = SystemClock.elapsedRealtime()
+            NotificationGroups.post(context, A, notice("A"))
+            SystemClock.sleep(FIRST_LOOK_DONE_MS)
+            assertTrue("A and the summary stand:\n${AppGroups.shown(notifications)}", listed(A) && AppGroups.summary(notifications) != null)
+            // Android takes the members with the summary, so another notice stands in for A.
+            notifications.cancel(A)
+            notifications.cancel(NotificationGroups.SUMMARY_ID)
+            waitUntil("both are gone", UI_MS) { !listed(A) && AppGroups.summary(notifications) == null }
+            notifications.notify(B, notice("B"))
+            waitUntil("B is listed", UI_MS) { listed(B) }
+            val lostAt = SystemClock.elapsedRealtime() - postedAt
+            android.util.Log.i(TAG, "round $round: without its summary $lostAt ms after the post")
+            if (lostAt < NotificationGroups.LAST_LOOK_MS - BEFORE_LOOK_MS) {
+                waitUntil("the last look brings the summary back", NotificationGroups.LAST_LOOK_MS) { AppGroups.summary(notifications) != null }
+                android.util.Log.i(TAG, "summary back ${SystemClock.elapsedRealtime() - postedAt} ms after the post")
+                assertTrue("B stands:\n${AppGroups.shown(notifications)}", listed(B))
+                // As a swipe that Android handles just after the look has read its list.
+                notifications.cancel(B)
+                waitUntil("the summary does not stay alone", AppGroups.SUMMARY_ALONE_MS) { notifications.activeNotifications.isEmpty() }
+                return
+            }
+            NotificationGroups.cancel(context, A, B)
+            waitUntil("nothing is left", UI_MS) { notifications.activeNotifications.isEmpty() }
+            SystemClock.sleep(RATE_FALLS_MS)
+        }
+        throw AssertionError("the emulator missed the moment between the two looks $SETUPS times")
+    }
+
+    /**
      * The user swipes the last notice, SystemUI takes the summary with it, and the app posts a new
      * notice while Android has that removal still in its queue: the new notice stands, and its
      * summary with it, at the latest after the app's second look at 1 s. Several rounds, because
@@ -242,6 +281,11 @@ class NoticeGroupE2eTest {
 
         /** A look on request takes milliseconds; well below the 2 s after which it no longer trusts its own post. */
         const val LOOK_MS = 1_000L
+
+        /** Past the app's look at 1 s, well before its last one. */
+        const val FIRST_LOOK_DONE_MS = 1_300L
+        const val BEFORE_LOOK_MS = 200L
+        const val SETUPS = 3
         const val ROUNDS = 8
         const val QUEUE_MS = 100L
 

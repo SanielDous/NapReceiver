@@ -1,0 +1,6 @@
+New in this version:
+• Save several cameras and choose one before you start
+• A warning when Do Not Disturb silences the alarm
+• If playback gets stuck in the app, that counts as an outage. Once you have acknowledged the alarm, the app restarts if needed, to go on monitoring
+• Android 16: the alarm screen also appears when other notifications from the app are already there
+• Encrypted connection to the camera (rtsps), so far tried only with a test camera

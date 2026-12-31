@@ -1,0 +1,6 @@
+Novità di questa versione:
+• Salva più telecamere e scegline una prima di iniziare
+• Avviso quando «Non disturbare» silenzia l'allarme
+• Se la riproduzione si blocca nell'app, vale come interruzione. Dopo che hai fermato l'allarme, l'app si riavvia se serve, per continuare il monitoraggio
+• Android 16: la schermata di allarme compare anche se ci sono già altre notifiche dell'app
+• Connessione cifrata con la telecamera (rtsps), finora provata solo con una telecamera di prova

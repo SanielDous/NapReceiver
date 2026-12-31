@@ -57,6 +57,8 @@
     <string name="notice_back_text">De verbinding was %1$s onderbroken.</string>
     <string name="notice_start_failed_title">De bewaking loopt niet</string>
     <string name="notice_start_failed_text">%1$s. De bewaking is niet gestart. Tik om de app te openen.</string>
+    <string name="cause_playback_wedged">Het afspelen zit vast in de app</string>
+    <string name="start_failed_wedged">Het afspelen zit vast in de app. Verlaat de app een paar seconden, open de app weer en start de bewaking.</string>
     <string name="alarm_since">Al %1$s</string>
     <string name="alarm_tone_missing">Het alarmgeluid speelt nu niet. De telefoon trilt en de app start het geluid opnieuw.</string>
     <string name="alarm_tone_missing_volume_zero">Het alarmgeluid speelt niet, omdat het alarmvolume uit staat. De telefoon trilt. Zet het alarmvolume hoger, dan start het geluid binnen enkele seconden.</string>
@@ -340,6 +342,8 @@
     <string name="notice_resumed_seconds">De bewaking was ongeveer %1$d s onderbroken en loopt weer.</string>
     <string name="notice_resumed_minutes">De bewaking was ongeveer %1$d min onderbroken en loopt weer.</string>
     <string name="notice_after_error">De app was na een fout gestopt.</string>
+    <string name="notice_restarting_title">Bewaking wordt opnieuw gestart</string>
+    <string name="notice_restarting_text">Het afspelen liep vast, daarom start de app opnieuw. Staat deze melding er over een minuut nog, dan wordt er niets bewaakt: open de app en start de bewaking.</string>
     <string name="notice_ended_title">Bewaking onverwacht beëindigd</string>
     <string name="notice_ended_text">Er wordt nu niets bewaakt. Tik om de bewaking weer te starten.</string>
     <string name="notice_ended_repeated">De app is meerdere keren achter elkaar gestopt en start de bewaking daarom niet meer vanzelf. Er wordt nu niets bewaakt. Tik om de bewaking weer te starten.</string>

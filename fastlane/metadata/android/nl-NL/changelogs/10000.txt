@@ -1,0 +1,5 @@
+De eerste openbare versie van NapReceiver, de babyfoon voor je eigen wificamera.
+• Het geluid blijft spelen als het scherm uit is en terwijl je andere apps gebruikt
+• Een alarm als de verbinding met de camera langer weg is dan de wachttijd die je zelf kiest
+• Geen cloud en geen account: beeld en geluid gaan rechtstreeks van de camera naar je telefoon
+• Scherm-in-scherm: het beeld blijft in een klein venster terwijl je andere apps gebruikt

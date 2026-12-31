@@ -21,8 +21,8 @@ import java.util.concurrent.TimeUnit
  *   0.2 s later (535 ms instead of 277 to 356 ms from the alarm to its screen, API 36).
  * - The notification of monitoring (id 1) stands in a group of its own, without a summary.
  * - Every notice (start failure 3, battery 4, camera moved 5, restart 6, interruption 7, connection
- *   back 8, "Bitte nicht stören" 9) stands in the one group [NOTICES], under a summary of the app
- *   ([SUMMARY_ID]). Post and cancel them only through [post] and [cancel].
+ *   back 8, "Bitte nicht stören" 9, restarting 10) stands in the one group [NOTICES], under a
+ *   summary of the app ([SUMMARY_ID]). Post and cancel them only through [post] and [cancel].
  *
  * Why, by Android's source and seen in the emulator:
  * - Android 13 to 15 group an app's notifications under a summary of their own as soon as two are
@@ -69,6 +69,7 @@ import java.util.concurrent.TimeUnit
  * user swipes away or taps the last notice, SystemUI takes the summary with it
  * (`NotifCollection.fetchSummaryToDismiss`); otherwise [tidy] takes it: after a cancel of the app,
  * 1 s after every post, when the app comes to the front, and every 30 s while monitoring runs.
+ * A last look 2.5 s after every post only puts a missing summary back ([tidy]).
  */
 internal object NotificationGroups {
     const val MONITORING = "napreceiver.monitoring"
@@ -84,6 +85,9 @@ internal object NotificationGroups {
 
     /** When [post] looks again whether the summary stands, well before Android 16's 3 s. */
     private const val SECOND_LOOK_MS = 1_000L
+
+    /** The last look after a post: later than any usual delay in Android, and still before those 3 s. */
+    const val LAST_LOOK_MS = 2_500L
 
     private val lock = Any()
 
@@ -128,6 +132,9 @@ internal object NotificationGroups {
         // summary. Android 16 counts it 3 s after the post; this look puts the summary back at
         // about 1 s, also with monitoring off, where nothing else would look.
         worker.schedule({ tidy(app, emptySet()) }, SECOND_LOOK_MS, TimeUnit.MILLISECONDS)
+        // That look sees the summary of before if Android is more than a second behind with the
+        // removal; with monitoring off nothing would look again until the app is opened.
+        worker.schedule({ tidy(app, emptySet(), repairFor = id) }, LAST_LOOK_MS, TimeUnit.MILLISECONDS)
     }
 
     /**
@@ -178,8 +185,13 @@ internal object NotificationGroups {
     /**
      * The summary stands exactly while a notice stands, on the channel of one of them that is not
      * switched off. [gone] were just cancelled and may still be listed.
+     *
+     * With [repairFor], the last look after the post of that notice, it only posts a missing
+     * summary, and only while the app has not cancelled the notice. It never takes the summary away:
+     * a post counts as standing for [FRESH_MS], and if Android is further behind than that and lists
+     * nothing yet, the cancel would take the notice with it.
      */
-    private fun tidy(context: Context, gone: Set<Int>) {
+    private fun tidy(context: Context, gone: Set<Int>, repairFor: Int? = null) {
         val notifications = context.getSystemService(NotificationManager::class.java)
         // Calls into Android before the lock, so that a post waits for one call at most.
         val listed = runCatching { notifications.activeNotifications }.getOrNull() ?: return
@@ -203,6 +215,7 @@ internal object NotificationGroups {
             val freshIds = fresh.filterValues { now - it < FRESH_MS }.keys.toSet()
             val listedIds = listedNotices.keys - gone
             val standing = listedIds + freshIds
+            if (repairFor != null && (standing.isEmpty() || !channelOf.containsKey(repairFor))) return@synchronized
             again = (freshIds - listedIds).isNotEmpty()
             if (standing.isEmpty()) {
                 // Also a summary not listed yet: a cancel of nothing does no harm.
@@ -226,6 +239,9 @@ internal object NotificationGroups {
             summaryChannel = channel
             summaryPostedAt = now
             summaryCancelled = false
+            // The user may have swiped the last notice since the list was read; the summary would
+            // stand alone then. An ordinary look, which may take it away, follows this last one.
+            if (repairFor != null) again = true
         }
         if (again) worker.schedule({ tidy(context, emptySet()) }, FRESH_MS, TimeUnit.MILLISECONDS)
     }

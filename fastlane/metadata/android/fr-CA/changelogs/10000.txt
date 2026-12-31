@@ -1,0 +1,5 @@
+La première version publique de NapReceiver, le moniteur de bébé pour ta propre caméra Wi-Fi.
+• Le son continue quand l’écran est éteint et pendant que tu utilises d’autres applis
+• Une alarme quand la connexion à la caméra est perdue plus longtemps que le délai que tu choisis
+• Sans cloud et sans compte : l’image et le son vont directement de la caméra à ton téléphone
+• Picture-in-picture : l’image reste dans une petite fenêtre pendant que tu utilises d’autres applis

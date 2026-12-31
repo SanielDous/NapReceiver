@@ -57,6 +57,8 @@
     <string name="notice_back_text">La conexión estuvo interrumpida durante %1$s.</string>
     <string name="notice_start_failed_title">La vigilancia no está activa</string>
     <string name="notice_start_failed_text">%1$s. La vigilancia no se ha iniciado. Toca para abrir la app.</string>
+    <string name="cause_playback_wedged">La reproducción se ha quedado bloqueada en la app</string>
+    <string name="start_failed_wedged">La reproducción se ha quedado bloqueada en la app. Sal de la app unos segundos, vuelve a abrirla e inicia la vigilancia.</string>
     <string name="alarm_since">Desde hace %1$s</string>
     <string name="alarm_hint">La app sigue intentando reconectarse. Si la conexión no vuelve, la alarma volverá a sonar al cabo de %1$d min.</string>
     <string name="alarm_tone_missing">El sonido de alarma no está sonando ahora. El teléfono vibra y la app vuelve a iniciar el sonido.</string>
@@ -340,6 +342,8 @@
     <string name="notice_resumed_seconds">La vigilancia estuvo interrumpida aproximadamente %1$d s y vuelve a estar activa.</string>
     <string name="notice_resumed_minutes">La vigilancia estuvo interrumpida aproximadamente %1$d min y vuelve a estar activa.</string>
     <string name="notice_after_error">La app se había detenido tras un error.</string>
+    <string name="notice_restarting_title">Reiniciando la vigilancia</string>
+    <string name="notice_restarting_text">La reproducción se quedó bloqueada, por eso la app se reinicia. Si este aviso sigue aquí dentro de un minuto, no se está vigilando nada: abre la app e inicia la vigilancia.</string>
     <string name="notice_ended_title">Vigilancia terminada inesperadamente</string>
     <string name="notice_ended_text">Ahora mismo no se vigila nada. Toca para volver a iniciarla.</string>
     <string name="notice_ended_repeated">La app se ha detenido varias veces seguidas, así que ya no inicia la vigilancia por sí sola. Ahora mismo no se vigila nada. Toca para volver a iniciarla.</string>
