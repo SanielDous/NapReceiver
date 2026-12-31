@@ -160,9 +160,8 @@ class SoakE2eTest {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitFor("monitoring connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Scenario 14: in the background, with the screen off.
-        // Scenario 14: in the background, with the screen off.
         toBackground()
- to the background stream (F10) may take a moment; after it, only CONNECTED counts.
+        // The change to the background stream (F10) may take a moment; after it, only CONNECTED counts.
         val settledBy = SystemClock.elapsedRealtime() + BACKGROUND_SETTLE_MS
         while (SystemClock.elapsedRealtime() < settledBy) {
             poll()
@@ -449,9 +448,9 @@ class SoakE2eTest {
     }
 
     /**
-     * The open files of the process by kind, written to [file] (soak-fds.txt):
-     * sockets, pipes, the kinds of anon_inode (eventfd, sync_file, dmabuf, ...), memfd by name, device nodes by path, other
-     * files by their first two path parts. The test runs in the app's process, so these are the
+     * The open files of the process by kind, written to [file] (soak-fds.txt): sockets, pipes, the
+     * kinds of anon_inode (eventfd, sync_file, dmabuf, ...), memfd by name, device nodes by path,
+     * other files by their first two path parts. The test runs in the app's process, so these are the
      * app's files (plus the test runner's, which do not change during the soak).
      */
     private fun fdKinds(label: String, file: File = fdFile): Map<String, Int> {
