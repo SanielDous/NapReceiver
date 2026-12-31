@@ -398,21 +398,23 @@ table above. `test_verdict.py` checks that the three agree.
 
 `SoakE2eTest` samples once a minute: PSS and the Java heap after a collection, threads, players
 (threads `ExoPlayer:Playback`), open files of the process, and the wake locks `dumpsys power` lists
-for the app. The warm-up before the soak includes an alarm and its end: the first alarm of a
-process opens about 125 files that stay (trial 12, run 51376690700: 167 to 292 at the first alarm,
-never above 295 in the two hours after). The baseline is the sample after the first ten minutes,
-once everything that is created once exists; heap, PSS and threads at the end are compared with
-it. Open files swung with the kind of the last outage (246 to 295 within one cycle of the script,
-measured while the screen still stayed on after the first alarm, issue #416),
-so for them the highest count of the first full cycle (every kind of outage once) is compared with
-the highest of the last full cycle; a run shorter than two cycles (the counter-proof's short soak)
-does not judge them while monitoring, only after the end. What the open files are is listed by kind
-(sockets, pipes, anon_inode kinds, memfd names, device nodes, files by path) before and after the
-first alarm, at the end of monitoring and after it, in `soak-fds.txt` and the job summary, with the
-changes in `soak-events.txt` and the list of every sample in `soak-fds-by-minute.txt`: files that should close with the alarm show there. While monitoring,
-the monitor's wake lock
-`napreceiver:monitor` must be held at every sample. After the end, no player and no wake lock of the
-app may be left, and threads and open files must be back near the sample before the start.
+for the app. The warm-up before the soak includes an alarm and its end, because the first alarm of a
+process creates things that stay. The baseline is the sample after the first ten minutes, once
+everything that is created once exists; heap, PSS and threads at the end are compared with it.
+
+Open files are higher in a sample right after an alarm (see below), so for them the lowest count of
+the first full cycle of the script (every kind of outage once) is compared with the lowest of the
+last full cycle: 169 and 170 in the first two runs with the screen off (52958083632, 52958102523).
+The bound is 5, so that one file left by each alarm shows. A run shorter than two cycles (the
+counter-proof's short soak) does not judge them while monitoring, only after the end. What the open
+files are is listed by kind (sockets, pipes, anon_inode kinds, memfd names, device nodes, files by
+path) before and after the first alarm, at the end of monitoring and after it, in `soak-fds.txt` and
+the job summary, with the changes in `soak-events.txt`, and for every sample in
+`soak-fds-by-minute.txt`: files that should close with the alarm show there.
+
+While monitoring, the monitor's wake lock `napreceiver:monitor` must be held at every sample. After
+the end, no player and no wake lock of the app may be left, and threads and open files must be back
+near the sample before the start.
 
 Every alarm wakes the phone. The script then goes back to the home screen and switches the screen
 off, and every sample checks both (issue #416): otherwise the picture plays on in the small window
@@ -421,7 +423,7 @@ the video decoder that the woken screen started: 200 to 236 open files, all of t
 graphics (`goldfish`, `dmabuf`, `ashmem`), and with the app's own input buffer (#407) about 6 MB more
 Java heap. The samples of minute ten and of the end have none, so the heap bound keeps its room.
 
-The bounds (constants at the end of the class) are the growth measured over the first full runs,
+The other bounds (constants at the end of the class) are the growth measured over the first full runs,
 doubled and rounded up, so that a run that leaks shows while normal variation does not.
 
 ## The issue

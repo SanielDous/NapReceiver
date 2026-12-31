@@ -392,29 +392,30 @@ class SoakE2eTest {
     }
 
     /**
-     * The most open files in each full cycle of the script (every kind of outage once), first to
-     * last. The count swings with the kind of the last outage (trial 12: 246 to 295 within one
-     * cycle), so a single sample against another says nothing; the cycles' highest do. A cycle
-     * holds the samples taken after its first round and before the next cycle's first round.
+     * The fewest open files in each full cycle of the script (every kind of outage once), first to
+     * last. A sample taken right after an alarm counts the graphics files of the woken screen as
+     * well (200 to 236 instead of 170, runs 52958083632 and 52958102523), so the highest of a
+     * cycle says how a sample fell; what a cycle leaves behind raises its lowest. A cycle holds
+     * the samples taken after its first round and before the next cycle's first round.
      */
     private fun fdsPerCycle(taken: List<Sample>, roundsAt: List<Int>, rounds: Int): List<Int> {
         val size = OUTAGES.size
         return (0 until rounds / size).mapNotNull { cycle ->
             taken.indices
                 .filter { roundsAt[it] in (cycle * size + 1)..((cycle + 1) * size) }
-                .maxOfOrNull { taken[it].fds }
+                .minOfOrNull { taken[it].fds }
         }
     }
 
     private fun assertBounds(baseline: Sample, end: Sample, cycleFds: List<Int>) {
-        note("bounds against the sample of minute ${baseline.minute}: $baseline; open files, highest per cycle: $cycleFds")
+        note("bounds against the sample of minute ${baseline.minute}: $baseline; open files, lowest per cycle: $cycleFds")
         val problems = buildList {
             if (end.heapKb - baseline.heapKb > HEAP_GROWTH_KB) add("Java heap grew by ${end.heapKb - baseline.heapKb} KB (bound $HEAP_GROWTH_KB)")
             if (end.pssKb - baseline.pssKb > PSS_GROWTH_KB) add("PSS grew by ${end.pssKb - baseline.pssKb} KB (bound $PSS_GROWTH_KB)")
             if (end.threads - baseline.threads > THREAD_GROWTH) add("threads grew by ${end.threads - baseline.threads} (bound $THREAD_GROWTH)")
             if (cycleFds.size >= 2) {
                 val growth = cycleFds.last() - cycleFds.first()
-                if (growth > FD_GROWTH) add("open files grew by $growth from the first full cycle of the script to the last (highest per cycle $cycleFds, bound $FD_GROWTH)")
+                if (growth > FD_GROWTH) add("open files grew by $growth from the first full cycle of the script to the last (lowest per cycle $cycleFds, bound $FD_GROWTH)")
             } else {
                 // Fewer than two full cycles (the counter-proof's short soak): one sample against
                 // another would judge the swing, not a leak. The check after the end still holds.
@@ -537,7 +538,9 @@ class SoakE2eTest {
         const val HEAP_GROWTH_KB = 16L * 1024
         const val PSS_GROWTH_KB = 64L * 1024
         const val THREAD_GROWTH = 10
-        const val FD_GROWTH = 20
+
+        /** Below one file for each of the six alarms between the first full cycle and the last. */
+        const val FD_GROWTH = 5
         const val MAX_PLAYERS = 2
         const val FDS_AFTER_END = 20
         const val THREADS_AFTER_END = 10
