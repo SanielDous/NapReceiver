@@ -124,7 +124,9 @@ jobs:
       - name: Check the check of dropped notification updates
         run: python3 -I e2e/test_shed_notifications.py
       - name: Check the shell scripts
-        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/watch-sheds.sh
+        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/watch-sheds.sh e2e/big-run/*.sh
+      - name: Check the scripts of the big run
+        run: python3 -I e2e/big-run/test_verdict.py
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
       - name: Check the release scripts
         run: |
@@ -232,10 +234,10 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-*.html
 
-  # Spec 13.4: the end-to-end tests run in seven shards in parallel, each on its own runner with
+  # Spec 13.4: the end-to-end tests run in eight shards in parallel, each on its own runner with
   # its own emulator and test camera. e2e/shard-args.sh says which classes each shard runs.
   e2e-shard:
-    name: End-to-end tests, shard ${{ matrix.shard }} of 7
+    name: End-to-end tests, shard ${{ matrix.shard }} of 8
     needs: changes
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' &&
@@ -245,7 +247,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
@@ -273,7 +275,7 @@ jobs:
       # own apps from making the Wi-Fi search for networks while the tests stream.
       # --offline: everything was downloaded while preparing. A dependency that only the test run
       # asks for fails here at once and plainly, instead of as a download from Maven Central by
-      # seven shards at the same time, which Maven Central answers with 429 Too Many Requests.
+      # eight shards at the same time, which Maven Central answers with 429 Too Many Requests.
       # Without a sound server the sound device of the API 35/36 images fails its writes and the
       # player stalls now and then (e2e/emulator-audio.sh). Sets EMULATOR_OPTIONS.
       # Its own time limit: the packages come from the runners' apt mirror, which sometimes
@@ -313,15 +315,15 @@ jobs:
       # (CI 52820365667), so a failed test or a class without a result fails the shard here.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --budget 1140 --classes "$RUNNER_TEMP/shard-classes.txt" "End-to-end tests, shard ${{ matrix.shard }} of 7" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py --budget 1140 --classes "$RUNNER_TEMP/shard-classes.txt" "End-to-end tests, shard ${{ matrix.shard }} of 8" app/build/outputs/androidTest-results/
       # Only reported for now: it fails the job once three full runs in a row have shown none.
       - name: Count the write errors of the emulator's audio driver
         if: always()
-        run: python3 -I e2e/audio-driver-errors.py "End-to-end tests, shard ${{ matrix.shard }} of 7" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/audio-driver-errors.py "End-to-end tests, shard ${{ matrix.shard }} of 8" app/build/outputs/androidTest-results/
       # Issue #370: Android dropped an update of one of the app's notifications.
       - name: Check that Android dropped no update of the app's notifications
         if: always()
-        run: python3 -I e2e/shed-notifications.py "End-to-end tests, shard ${{ matrix.shard }} of 7" shed-watch
+        run: python3 -I e2e/shed-notifications.py "End-to-end tests, shard ${{ matrix.shard }} of 8" shed-watch
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true
@@ -406,6 +408,9 @@ jobs:
             exit 1
           }
           echo "Gradle and the scripts agree: $SMOKE_VERSION -> $expected, 0.100.0 refused."
+      # The counter-proof of the big run has switches in debug builds only (Faults.kt).
+      - name: Check that the release build carries no fault of the counter-proof
+        run: bash e2e/big-run/check-no-faults.sh release app/build/outputs/apk/play/release/*.apk
       - name: Start the test camera
         run: bash e2e/start-camera.sh
       # The audio path's packages come from a cache keyed on the runner image, so that a crawling

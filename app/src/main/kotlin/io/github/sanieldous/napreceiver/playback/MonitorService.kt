@@ -63,6 +63,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.BuildConfig
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneNote
@@ -987,7 +988,12 @@ class MonitorService : MediaSessionService() {
         )
         // As a renewal (F5b): a change of mode to the same stream, no outage.
         renewingSinceMs = clock()
-        feed(WatchdogEvent.RenewalStarted)
+        if (Faults.lagReconnectRestarts) {
+            feed(WatchdogEvent.Stop)
+            feed(WatchdogEvent.Start)
+        } else {
+            feed(WatchdogEvent.RenewalStarted)
+        }
         renewalSessionId = sessionId + 1
         connect()
     }
@@ -1112,7 +1118,7 @@ class MonitorService : MediaSessionService() {
             callChanged(callNow())
             // Item 8 of the review: only sound of this session is proof of it, see connect().
             val buffers = if (levelMeter.session == sessionId) levelMeter.sessionBuffers else 0
-            if (buffers > tickBuffers) {
+            if (buffers > tickBuffers || Faults.noAudioWatchdog) {
                 lastAudioAtMs = clock()
                 wedge.soundArrived()
                 if (firstSoundTickAtMs == 0L) firstSoundTickAtMs = lastAudioAtMs
@@ -1121,7 +1127,7 @@ class MonitorService : MediaSessionService() {
             tickBuffers = buffers
             if (debuggable()) hangPlaybackThreadForTests()
             // Issue #312: whether the player holds sound it does not play, for every format.
-            feed(WatchdogEvent.PlayerHeld(playerHeldSinceMs()))
+            feed(WatchdogEvent.PlayerHeld(if (Faults.noHeldSound) null else playerHeldSinceMs()))
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updatePicture()
@@ -2739,7 +2745,7 @@ class MonitorService : MediaSessionService() {
 
     /** F16: waits 1, 2, 4, 8 seconds and then the longest wait of the settings, without end. */
     private fun scheduleReconnect() {
-        if (reconnectPending || !monitoring) return
+        if (reconnectPending || !monitoring || Faults.noReconnect) return
         attempt++
         // F38: a new address that brought nothing in two attempts was not the camera. Back at once.
         pendingMove?.let { move ->
@@ -3360,9 +3366,13 @@ class MonitorService : MediaSessionService() {
             // played, and a playback thread that stands still (HeldSound), no sound for G.711 and
             // AAC, and no data. The fourth limit (playback suppressed for 10 min) stays: nothing
             // suppresses this player, and a quiet camera does not either.
-            .setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
-            .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
-            .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
+            .apply {
+                if (!Faults.libraryStuckDetector) {
+                    setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
+                    setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
+                    setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
+                }
+            }
             .build()
         // Debug builds only: the probe of the player's own position (does nothing in release).
         PlayerProbe.attach(player, audioSink) { levelMeter.sessionSoundMs() }
@@ -3670,7 +3680,7 @@ class MonitorService : MediaSessionService() {
         // runs answers the same. Otherwise, as before, nothing is restarted.
         // The alarm that says monitoring ended is sticky as well: a process that dies under it is
         // started again, finds the same record and sounds it again. Acknowledging ends it.
-        val result = if (monitoring || endedAlarm != null) START_STICKY else START_NOT_STICKY
+        val result = if ((monitoring || endedAlarm != null) && !Faults.notSticky) START_STICKY else START_NOT_STICKY
         if (debuggable()) startResultForTests = result
         return result
     }
@@ -3684,6 +3694,7 @@ class MonitorService : MediaSessionService() {
      * alarm says so.
      */
     private fun resumeAfterDeath(afterUpdate: Boolean = false) {
+        if (Faults.restartingNoticeFirst) RestartingNotice.cancel(this)
         decideAfterDeath(afterUpdate)
         // Issue #316: the restart the old process announced has come, and what was decided has been
         // said (a resumed run, or the alarm that monitoring ended). Not before: where no other
@@ -3886,6 +3897,16 @@ class MonitorService : MediaSessionService() {
      * between going in front and that post, no notification stands until Android starts the
      * service again (until #370 the quiet one did; it did not ring either). After a crash under
      * this alarm (ringFirst) the notification rings from the start and is posted before the attempt.
+     *
+     * Issue #395: the alarm notification has an id of its own. A process that died under an alarm of
+     * monitoring leaves that alarm's notification, and a post under the same id would be an update,
+     * which opens no alarm screen (see [postAlarm]). It is cancelled *before* the service goes in
+     * front: two notifications without a group are bundled by Android as soon as the second one is
+     * posted (Android 13 to 16; the 3 s of Android 16 are for members of a group), and Android 16
+     * makes them silent. Android handles the cancel and the post in this order. The old one goes
+     * so before the notice also where Android refuses the foreground; the gap is the one above.
+     * An earlier alarm of this kind leaves nothing: Android takes the notification of a service in
+     * front away itself when the process dies.
      */
     // The alarm has no fixed end; the lock is released when it is acknowledged.
     @SuppressLint("WakelockTimeout")
@@ -3915,13 +3936,13 @@ class MonitorService : MediaSessionService() {
         if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         }
-        val inFront = goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
+        if (!Faults.endedAlarmSameId) NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        val id = if (Faults.endedAlarmSameId) NOTIFICATION_ALARM else NOTIFICATION_ENDED_ALARM
+        val inFront = goInFront(id, buildAlarmNotification(title, cause, outageSinceMs = null))
         if (!ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = !inFront, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         }
         if (!inFront) {
-            // As in [resume].
-            NotificationChannels.cancel(this, NOTIFICATION_ALARM)
             stopUnlessStartedAgain()
             return
         }
@@ -3957,7 +3978,10 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarmTitle = ""
         MonitorMode.causeText = ""
         showAcknowledgeButton(false)
-        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        // Android takes the notification of a service in front away only with the front: below, or
+        // when the start of monitoring puts its own in the place of this one. This cancel is for one
+        // that a refused rewrite posted the plain way (alarmNotificationToneChanged).
+        NotificationChannels.cancel(this, NOTIFICATION_ENDED_ALARM)
         if (!acknowledged) return
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
         marker.endedAcknowledged = true
@@ -4119,7 +4143,7 @@ class MonitorService : MediaSessionService() {
         // N1: a notification about a mode left by a process that died; the first reading of this run
         // posts it again if the mode is still on.
         cancelDndNotice()
-        wakeLock.acquire()
+        if (!Faults.noWakeLock) wakeLock.acquire()
         MonitorMode.notice = ""
         val connecting = ongoingContent(getString(R.string.watchdog_connecting), "", picture = null)
         startForeground(NOTIFICATION_ID, buildNotification(connecting), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
@@ -4186,7 +4210,7 @@ class MonitorService : MediaSessionService() {
         // A timer of the earlier run would cut short a question asked in this one.
         handler.removeCallbacks(resetCard)
         updateButtons()
-        watchdog = Watchdog(settings.toWatchdogConfig())
+        watchdog = Watchdog(settings.toWatchdogConfig().let { if (Faults.noGracePeriod) it.copy(gracePeriod = Duration.ZERO) else it })
         reconnectPolicy = ReconnectPolicy(settings.maxReconnectDelaySeconds.seconds)
         MonitorMode.alarmRepeatMinutes = settings.alarmRepeatMinutes
         attempt = 0
@@ -4651,7 +4675,7 @@ class MonitorService : MediaSessionService() {
             ).also {
                 it.traffic = session
                 // Issue #316: a stop that waits behind a connect is no wedge.
-                it.onConnecting = wedge::connecting
+                if (!Faults.connectNotReported) it.onConnecting = wedge::connecting
             },
         )
         tickSessionBytes = 0
@@ -4941,9 +4965,10 @@ class MonitorService : MediaSessionService() {
             // In front already, so going in front again only replaces the notification; should
             // Android refuse it all the same, the plain way still carries the sentence, and for the
             // rest of this alarm it is the only way tried (goInFront logs the refusal once).
+            val id = if (endedAlarm != null) NOTIFICATION_ENDED_ALARM else NOTIFICATION_ALARM
             val inFront = (testAlarm || endedAlarm != null) && !inFrontRewriteRefused &&
-                goInFront(NOTIFICATION_ALARM, notification).also { if (!it) inFrontRewriteRefused = true }
-            if (!inFront) updateAlarmNotification(notification)
+                goInFront(id, notification).also { if (!it) inFrontRewriteRefused = true }
+            if (!inFront) updateAlarmNotification(notification, id)
         }.onFailure {
             alarmNotificationShown = alarmNotificationShown?.notPosted()
             DiagnosticLog.add(LOG_TAG, "alarm notification not rewritten: ${it.javaClass.simpleName}")
@@ -4996,6 +5021,11 @@ class MonitorService : MediaSessionService() {
      */
     private fun postAlarm(post: () -> Unit) {
         forgetAlarmPost()
+        if (Faults.alarmNoticeLost && oldAlarmCancelled) {
+            // A change of the text does not post it either.
+            alarmPostWaits = true
+            return
+        }
         val wait = oldAlarmCancelled && alarmListed()
         oldAlarmCancelled = false
         if (!wait) {
@@ -5027,6 +5057,7 @@ class MonitorService : MediaSessionService() {
     }
 
     private fun lookAfterAlarm(oncePerhapsTooEarly: Boolean = false, afterMs: Long = ALARM_STANDS_MS) {
+        if (Faults.alarmGuardOff) return
         val look = Runnable {
             alarmPost = null
             val shown = alarmNotificationShown ?: return@Runnable
@@ -5052,8 +5083,8 @@ class MonitorService : MediaSessionService() {
      * it would be the update the wait is there to avoid. The words are kept ([alarmNotificationShown])
      * and go out at the end of the wait.
      */
-    private fun updateAlarmNotification(notification: Notification) {
-        if (!alarmPostWaits) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ALARM, notification)
+    private fun updateAlarmNotification(notification: Notification, id: Int = NOTIFICATION_ALARM) {
+        if (!alarmPostWaits) getSystemService(NotificationManager::class.java).notify(id, notification)
     }
 
     private fun forgetAlarmPost() {
@@ -5323,7 +5354,12 @@ class MonitorService : MediaSessionService() {
          * Android sheds an app's updates above five a second, and the alarm's would go with them.
          */
         private const val ONGOING_GAP_MS = 500L
+
+        /** The alarm of monitoring and the test alarm. */
         private const val NOTIFICATION_ALARM = 2
+
+        /** F41, issue #395: the alarm that says monitoring ended, in front; see [soundEndedAlarm]. */
+        private const val NOTIFICATION_ENDED_ALARM = 11
 
         /** F25: "connection is back", apart from the alarm (Interruption uses 7, RestartNotice 6). */
         @VisibleForTesting

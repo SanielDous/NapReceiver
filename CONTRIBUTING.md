@@ -47,9 +47,15 @@ app. Issues are welcome in English or German.
    the unit tests, the build and lint of the app, the end-to-end tests in an emulator
    (see [e2e/README.md](e2e/README.md)) and the check of the title. A pull request that changes
    only documentation, the site or the store texts skips the build and the tests; their checks
-   then count as passed. A nightly run on `main` repeats the end-to-end tests on more Android
-   versions and reports flaky tests in the issue "Nightly tests failing".
-3. Give the pull request a title in the
+   then count as passed. A nightly run on `main` repeats the end-to-end tests and reports flaky
+   tests in the issue "Nightly tests failing".
+3. For a risky change, start the big run on your branch before the merge:
+   `gh workflow run big-run.yml --ref <branch>`, or only some of its blocks with
+   `-f blocks=versions,soak` ([e2e/big-run/README.md](e2e/big-run/README.md)). It runs the whole
+   suite on Android 13 to 17, a two-hour soak, real process deaths, reboots and updates, the suite
+   against the release build and builds broken on purpose that must turn the tests red; each test
+   three times, and a flaky test fails it. It also runs every Sunday on `main`.
+4. Give the pull request a title in the
    [Conventional Commits](https://www.conventionalcommits.org/) format. Pull
    requests are squash-merged, so the title becomes the commit on `main`, and
    the release tooling derives the version number and the changelog from it

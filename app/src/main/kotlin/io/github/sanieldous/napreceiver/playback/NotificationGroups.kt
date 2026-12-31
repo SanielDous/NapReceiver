@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import java.util.concurrent.ConcurrentHashMap
@@ -15,8 +16,10 @@ import java.util.concurrent.TimeUnit
 /**
  * The groups of the app's notifications, so that Android never bundles the alarm with them.
  *
- * - The alarm (id 2: the alarm, the test alarm and the alarm of F41 in front) stands in no group.
- *   It must not: SystemUI holds back every post of a member of a group for 200 ms before it shows
+ * - The alarm (id 2: the alarm and the test alarm; id 11: the alarm of F41 that monitoring ended)
+ *   stands in no group. The two never stand together: the service cancels 2 before it posts 11,
+ *   and Android takes 11 away when the service goes in front with 1 for a new run.
+ *   It must stand in none: SystemUI holds back every post of a member of a group for 200 ms before it shows
  *   it (`GroupCoalescer`, Android 13 to 16); in a group, the alarm's screen and heads-up came about
  *   0.2 s later (535 ms instead of 277 to 356 ms from the alarm to its screen, API 36).
  * - The notification of monitoring (id 1) stands in a group of its own, without a summary.
@@ -150,7 +153,7 @@ internal object NotificationGroups {
      * its switched-off channel) must never be counted as standing (CI 51812874553).
      */
     private fun summaryStands(notifications: NotificationManager): Boolean {
-        if (summaryCancelled) return false
+        if (summaryCancelled || (Faults.summaryPostedAgain && summaryChannel == null)) return false
         val listed = runCatching { notifications.activeNotifications.firstOrNull { it.id == SUMMARY_ID } }.getOrNull() ?: return false
         if (summaryChannel == null) summaryChannel = listed.notification.channelId
         return true
@@ -201,7 +204,7 @@ internal object NotificationGroups {
         val summaryListed = listedSummary != null
         val summaryOn = synchronized(lock) {
             // Left by a process that died: taken over as in [summaryStands], not posted again.
-            if (summaryChannel == null && !summaryCancelled) summaryChannel = listedSummary?.notification?.channelId
+            if (summaryChannel == null && !summaryCancelled && !Faults.summaryPostedAgain) summaryChannel = listedSummary?.notification?.channelId
             summaryChannel
         }
         val channels = (listedNotices.values + channelOf.values + listOfNotNull(summaryOn)).toSet()

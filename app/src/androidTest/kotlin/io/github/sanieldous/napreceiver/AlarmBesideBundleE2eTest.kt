@@ -280,7 +280,7 @@ class AlarmBesideBundleE2eTest {
         return out.toString().ifEmpty { "(no record of the app)" }
     }
 
-    private fun alarm(): StatusBarNotification? = notifications.activeNotifications.firstOrNull { AppGroups.isTheAlarm(it) }
+    private fun alarm(): StatusBarNotification? = notifications.activeNotifications.firstOrNull { AppGroups.isTheMonitoringAlarm(it) }
 
     private fun warning(): StatusBarNotification? =
         notifications.activeNotifications.firstOrNull { it.notification.channelId == NotificationChannels.WARNING && it.id != NotificationGroups.SUMMARY_ID }

@@ -9,6 +9,7 @@ import android.media.AudioPlaybackConfiguration
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -115,12 +116,24 @@ internal object Phone {
      * Turns the screen on and takes away a lock screen without a PIN, so that the next test finds
      * the phone as the pipeline left it. Fails if that does not work: every later test would run
      * behind a lock.
+     *
+     * SystemUI can lose the request: one that came while it still took the lock screen back from an
+     * alarm screen that had just closed ended in "Timeout while waiting for activity drawn!" 3 s
+     * later, and the lock stayed (big run 52875686195). So it is made again, as a finger would.
      */
     fun screenOnAndUnlocked() {
         if (!interactive()) shell("input keyevent KEYCODE_WAKEUP")
         waitFor("the screen is on", SCREEN_MS) { interactive() }
-        if (keyguardLocked()) shell("wm dismiss-keyguard")
-        waitFor("the lock screen is gone", SCREEN_MS) { !keyguardLocked() }
+        var askedAt = 0L
+        waitFor("the lock screen is gone", SCREEN_MS) {
+            val locked = keyguardLocked()
+            if (locked && SystemClock.elapsedRealtime() - askedAt >= UNLOCK_AGAIN_MS) {
+                if (askedAt != 0L) Log.w("Phone", "the lock screen stayed, asking again for it to go")
+                shell("wm dismiss-keyguard")
+                askedAt = SystemClock.elapsedRealtime()
+            }
+            !locked
+        }
     }
 
     /** The activities of the app in [stage], read on the main thread. */
@@ -157,5 +170,8 @@ internal object Phone {
     /** "state:started" in the description of an `AudioPlaybackConfiguration`. */
     private val STARTED = Regex("""\bstate:started\b""")
     private const val SCREEN_MS = 10_000L
+
+    /** Longer than SystemUI waits before it gives a request up (3 s). */
+    private const val UNLOCK_AGAIN_MS = 3_500L
     private const val POLL_MS = 100L
 }

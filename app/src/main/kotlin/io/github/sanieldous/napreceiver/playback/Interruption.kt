@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import io.github.sanieldous.napreceiver.AlarmActivity
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.resume.GapLength
@@ -216,6 +217,10 @@ object Interruption {
                 DiagnosticLog.add(LOG_TAG, "notice: posted without its ring")
             }
             listed.channelId == CHANNEL_ENDED && listed.flags and Notification.FLAG_INSISTENT == 0 -> return
+            Faults.quietByUpdate -> {
+                NotificationGroups.post(app, NOTIFICATION_ID, quiet)
+                return
+            }
             // Not through NotificationGroups: the notice comes back in a moment, and the summary
             // of the notices stays for it.
             else -> {
