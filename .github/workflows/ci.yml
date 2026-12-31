@@ -137,6 +137,7 @@ jobs:
         run: |
           shellcheck .github/release/verify-apk.sh e2e/release-tests.sh
           python3 -I .github/release/test_check_mapping.py
+          python3 -I .github/release/test_check_access.py
 
   fast:
     name: Unit tests

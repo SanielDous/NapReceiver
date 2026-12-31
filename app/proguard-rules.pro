@@ -27,4 +27,7 @@
 # N4: the diagnostic log names the class of an error ("caused by SocketTimeoutException: ...", "file
 # not written: ..."), and the connection test shows it to the user. Whoever reads a log that a user
 # sent has to see which error it was; most lines hold no frame that a mapping file could translate.
--keepnames class * extends java.lang.Throwable
+# "allowaccessmodification": an exception that is visible only in its package may become public. Without
+# it R8 could move the code that uses it to another package, and Android would refuse the access in the
+# very moment of the error (.github/release/check_access.py looks for that in the finished code).
+-keepnames,allowaccessmodification class * extends java.lang.Throwable

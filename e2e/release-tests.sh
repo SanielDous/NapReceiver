@@ -54,6 +54,7 @@ the_apk "$apks/play/release" "$out/shipped.apk"
 cp app/build/outputs/mapping/playRelease/mapping.txt "$out/shipped-mapping.txt"
 echo "::endgroup::"
 python3 -I .github/release/check_mapping.py "$out/shipped.apk" "$out/shipped-mapping.txt"
+python3 -I .github/release/check_access.py "$out/shipped.apk"
 bash .github/ci/package-size.sh "play APK without R8=$out/plain.apk" "play APK as it ships=$out/shipped.apk" |
   tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 [[ "${RELEASE_TESTS_INSTRUMENTED:-true}" == true ]] || exit 0
@@ -61,8 +62,13 @@ bash .github/ci/package-size.sh "play APK without R8=$out/plain.apk" "play APK a
 echo "::group::3. With rules for what the tests use"
 gradle :app:traceTestReferences -PreleaseWithoutR8=true "-PtraceTest=$out/plain-test.apk" \
   "-PtraceOut=$out/test-keep-rules.pro" "$@"
+# As in app/proguard-rules.pro: what is kept may become public. Without this, code that R8 moves to
+# another package loses its access to a kept class that is visible only in its own (the app then
+# crashed at its start, run 53002686932).
+sed -i 's/^-keep /-keep,allowaccessmodification /' "$out/test-keep-rules.pro"
 echo "-PreleaseTestKeepRules=$out/test-keep-rules.pro" > "$out/gradle-args"
 gradle :app:assemblePlayRelease :app:assemblePlayReleaseAndroidTest :app:resolveTestPlatform \
   "$(cat "$out/gradle-args")" "$@"
 echo "::endgroup::"
+python3 -I .github/release/check_access.py "$apks/play/release/"*.apk
 echo "Rules for the tests: $(grep -c '^-keep' "$out/test-keep-rules.pro")"

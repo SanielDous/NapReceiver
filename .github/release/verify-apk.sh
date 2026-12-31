@@ -6,6 +6,7 @@
 # - versionName and versionCode match the version (spec R3: 1.4.2 -> 10402).
 # - it was built with R8, and the mapping file beside it belongs to its code (issue #417, spec R11);
 #   that file is copied to build/mapping/NapReceiver-<version>-foss-mapping.txt.
+# - no code in it uses a class, method or field it has no access to after R8 (check_access.py).
 # - signed: the APK carries a valid v2/v3 signature, and it is not the debug key.
 # - unsigned: the APK carries no signature at all.
 set -euo pipefail
@@ -38,6 +39,7 @@ fi
 mkdir -p build/mapping
 python3 -I "$(dirname "$0")/check_mapping.py" "$apk" app/build/outputs/mapping/fossRelease/mapping.txt \
   --out "build/mapping/NapReceiver-$version-foss-mapping.txt" || exit 1
+python3 -I "$(dirname "$0")/check_access.py" "$apk" || exit 1
 
 if [[ "$mode" == signed ]]; then
   certs="$("$build_tools/apksigner" verify --verbose --print-certs "$apk")"

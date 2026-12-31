@@ -98,7 +98,8 @@ project's rules, each with its reason, are in `app/proguard-rules.pro`.
 
 Every build has its own mapping file, which turns the names in a stack trace back into those of the
 source. Its id (`pg_map_id`) stands in the file's head and in the DEX files of the build;
-`.github/release/check_mapping.py` checks that both agree.
+`.github/release/check_mapping.py` checks that both agree. `.github/release/check_access.py` reads the
+finished code of an APK and refuses it when a class uses something that R8 left it no access to.
 
 | Where | Which | How long |
 |---|---|---|
