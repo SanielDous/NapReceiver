@@ -1118,6 +1118,11 @@ fun SafetyNoteText(compact: Boolean = false, vpnOverMobileData: Boolean = false)
             )
         }
         SafetyLine(R.drawable.ic_alarm_bell, style) { Text(stringResource(R.string.setup_safety_alarm_meaning), style = style) }
+        // Issue #389: above the long statement about the network, so that this one stands in view
+        // where a small phone with a larger font has no room for all four.
+        SafetyLine(R.drawable.ic_power, style) {
+            Text(stringResource(R.string.setup_safety_no_alarm), style = style, modifier = Modifier.testTag("safety_note_no_alarm"))
+        }
         SafetyLine(R.drawable.ic_wifi, style) {
             Text(
                 stringResource(if (vpnOverMobileData) R.string.setup_safety_unencrypted_vpn else R.string.setup_safety_unencrypted),
@@ -1125,7 +1130,6 @@ fun SafetyNoteText(compact: Boolean = false, vpnOverMobileData: Boolean = false)
                 modifier = Modifier.testTag("safety_note_network"),
             )
         }
-        SafetyLine(R.drawable.ic_power, style) { Text(stringResource(R.string.setup_safety_no_alarm), style = style) }
     }
 }
 

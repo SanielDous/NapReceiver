@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Checks e2e/shard-args.sh: every test class of app/src/androidTest runs in exactly one of the seven
+"""Checks e2e/shard-args.sh: every test class of app/src/androidTest runs in exactly one of the eight
 shards of the pull requests, apart from the classes only the big run runs.
 
-Shards 1 to 5 and 7 name their classes, shard 6 runs every class they do not name. So a class runs twice
+Shards 1 to 5, 7 and 8 name their classes, shard 6 runs every class they do not name. So a class runs twice
 if two shards name it, and the test runner fails on a named class it cannot load. Both are checked
 here, together with shard 6: it leaves out exactly the named classes and those of the big run.
 The jobs of .github/workflows/ci.yml and of the nightly run must be these shards: one missing there
@@ -30,7 +30,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 NIGHTLY = ROOT / ".github" / "workflows" / "nightly.yml"
 NIGHTLY_PLAN = ROOT / "e2e" / "nightly-plan.sh"
 TEST = re.compile(r"^([ \t]*)@(?:org\.junit\.)?Test\b", re.M)
-SHARDS = range(1, 8)
+SHARDS = range(1, 9)
 CATCH_ALL = 6
 NAMED = [shard for shard in SHARDS if shard != CATCH_ALL]
 
