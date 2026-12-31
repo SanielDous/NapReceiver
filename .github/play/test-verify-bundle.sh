@@ -3,8 +3,9 @@
 #
 #   test-verify-bundle.sh <good.aab> <debuggable.aab> <other-package.aab>
 #
-# From the good one it makes two more: without the mapping file of R8, and with that of the bundle
-# of the other package, which was another build.
+# From the good one it makes two more: without the mapping file of R8, and with one of another code
+# (the same file with another id; R8 gives the same code the same id, so the other two bundles here
+# cannot serve for it: the one with another package name has the very same mapping file).
 # All three are unsigned play release bundles built with -PappVersion=0.4.1; the second and third
 # with test-bundle-variant.gradle, so that each is wrong in exactly one way. This script signs
 # copies with a throw-away key made here and with the public debug key of the repository, and
@@ -41,11 +42,12 @@ cp "$debuggable" "$work/debuggable.aab" && sign "$work/debuggable.aab" upload
 cp "$other_package" "$work/package.aab" && sign "$work/package.aab" upload
 cp "$work/test.aab" "$work/two-signers.aab" && sign "$work/two-signers.aab" second
 # Issue #417: a bundle without the mapping file of its code.
-python3 -I - "$unsigned" "$other_package" "$work/no-mapping.aab" "$work/other-mapping.aab" <<'EOF'
-import sys, zipfile
-good, other, without, wrong = sys.argv[1:]
+python3 -I - "$unsigned" "$work/no-mapping.aab" "$work/other-mapping.aab" <<'EOF'
+import re, sys, zipfile
+good, without, wrong = sys.argv[1:]
 name = "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map"
-foreign = zipfile.ZipFile(other).read(name)
+foreign, changed = re.subn(rb"(?m)^(# pg_map_id: ).*$", rb"\g<1>" + b"0" * 64, zipfile.ZipFile(good).read(name))
+assert changed == 1
 with zipfile.ZipFile(good) as source, zipfile.ZipFile(without, "w") as a, zipfile.ZipFile(wrong, "w") as b:
     for entry in source.infolist():
         data = source.read(entry)
