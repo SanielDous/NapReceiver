@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.CryptoInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import io.github.sanieldous.napreceiver.core.video.OffThreadSetup
+import io.github.sanieldous.napreceiver.core.video.StagedInput
 import io.github.sanieldous.napreceiver.core.video.WaitBudget
 import java.nio.ByteBuffer
 
@@ -155,10 +156,17 @@ internal class OffThreadCodecFactory(
      * [MediaCodecAdapter] is passed on by hand, the default methods of the Java interface as well
      * ([useBuffer], [registerOnBufferAvailableListener]): Media3's asynchronous adapter overrides
      * them, and their defaults would break it.
+     *
+     * Issue #336: the input goes through memory of the app's own ([StagedInput]). Android frees the
+     * input buffers of a decoder that failed before it tells the app; Media3 would write into the
+     * freed memory, and the app would end. Now the failure comes out of [queueInputBuffer] as an
+     * exception, which [GatedVideoRenderer] keeps from the player as any other of the decoder.
      */
     private inner class WorkerReleasedAdapter(private val inner: MediaCodecAdapter) : MediaCodecAdapter {
         /** Released once only, however often Media3 asks. */
         private val releaseOnce = setup.releaseOnce(inner)
+
+        private val input = StagedInput()
 
         override fun dequeueInputBufferIndex(): Int = inner.dequeueInputBufferIndex()
 
@@ -166,17 +174,31 @@ internal class OffThreadCodecFactory(
 
         override fun getOutputFormat(): MediaFormat = inner.outputFormat
 
-        override fun getInputBuffer(index: Int): ByteBuffer? = inner.getInputBuffer(index)
+        override fun getInputBuffer(index: Int): ByteBuffer? = input.handOut(index, inner.getInputBuffer(index))
 
         override fun <E : Exception> useBuffer(runnable: ThrowingRunnable<E>) = inner.useBuffer(runnable)
 
         override fun getOutputBuffer(index: Int): ByteBuffer? = inner.getOutputBuffer(index)
 
-        override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) =
+        override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {
+            fill(index, offset, size)
             inner.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
+        }
 
-        override fun queueSecureInputBuffer(index: Int, offset: Int, info: CryptoInfo, presentationTimeUs: Long, flags: Int) =
+        /** Not used by RTSP cameras. Media3 has flipped the buffer, so its limit is the end of the sample. */
+        override fun queueSecureInputBuffer(index: Int, offset: Int, info: CryptoInfo, presentationTimeUs: Long, flags: Int) {
+            fill(index, offset, input.writtenFrom(offset))
             inner.queueSecureInputBuffer(index, offset, info, presentationTimeUs, flags)
+        }
+
+        /**
+         * Under Media3's lock ([useBuffer]), which first throws an error the decoder has already
+         * told, with its code. One not told yet comes out of the second [getInputBuffer][MediaCodec.getInputBuffer].
+         */
+        private fun fill(index: Int, offset: Int, size: Int) {
+            if (size <= 0) return
+            inner.useBuffer<RuntimeException> { input.fill(index, offset, size) { inner.getInputBuffer(index) } }
+        }
 
         override fun releaseOutputBuffer(index: Int, render: Boolean) = inner.releaseOutputBuffer(index, render)
 
