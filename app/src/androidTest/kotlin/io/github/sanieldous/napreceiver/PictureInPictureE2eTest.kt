@@ -147,7 +147,7 @@ class PictureInPictureE2eTest {
         val decoders = firstFrames()
         val frames = MonitorService.shownVideoFrames
         val before = activity()
-        val sound = SoundWatch(checkNotNull(MonitorMode.levelMeter))
+        val sound = SoundWatch(checkNotNull(MonitorMode.levelMeter), relay())
 
         enterTheWindow(before)
         holdsFor("the app stays in front in the window", BACKGROUND_DELAY_MS + PAST_DELAY_MS) {

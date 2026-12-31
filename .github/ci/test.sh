@@ -181,35 +181,86 @@ expect_carry "no commit before"                     build "[$(run 3 $a push succ
 expect_carry "no runs at all"                       build "[]" ok "$a"
 rm -rf "$fake_bin"
 
-# expect_night "<case>" "<apis>" <event> <cron entry> <api37>  (e2e/nightly-plan.sh)
+# expect_night "<case>" <event>  (e2e/nightly-plan.sh): always API 36, in every shard
 expect_night() {
-  local name=$1 want=$2 out got
-  shift 2
-  out=$(bash "$here/../../e2e/nightly-plan.sh" "$@")
+  local name=$1 out got
+  out=$(bash "$here/../../e2e/nightly-plan.sh" "$2")
   got=$(sed -n 's/^apis=//p' <<< "$out")
-  if [[ "$got" == "$want" ]] && grep -q '^matrix={' <<< "$out" && grep -q '^reason=.' <<< "$out"; then
+  if [[ "$got" == 36 ]] && grep -q '^matrix={' <<< "$out" && grep -q '^reason=.' <<< "$out"; then
     echo "ok    night: $name"
   else
-    echo "FAIL  night: $name: '$got', expected '$want'"
+    echo "FAIL  night: $name: '$got', expected '36'"
     failures=$((failures + 1))
   fi
 }
 
-expect_night "daily entry"                      "36"      schedule '37 2 * * 0-5' false
-expect_night "weekly entry"                     "36 37.0" schedule '37 2 * * 6' false
-expect_night "unknown entry"                    "36"      schedule '0 0 * * *' false
-expect_night "schedule without an entry"        "36"      schedule "" false
-expect_night "by hand without 37.0"             "36"      workflow_dispatch "" false
-expect_night "by hand with 37.0"                "36 37.0" workflow_dispatch "" true
-expect_night "trial in a pull request"          "36"      pull_request "" ""
+expect_night "scheduled"                "schedule"
+expect_night "by hand"                  "workflow_dispatch"
+expect_night "trial in a pull request"  "pull_request"
 
-night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule '37 2 * * 6' false | sed -n 's/^matrix=//p')
-if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m["api"]==["36","37.0"] and m["shard"]==[1,2,3,4,5,6,7] and m["include"]==[{"api":"37.0","optional":True}]' "$night_matrix"; then
-  echo "ok    night: matrix of the weekly night"
+night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule | sed -n 's/^matrix=//p')
+shard_count=0
+while bash "$here/../../e2e/shard-args.sh" $((shard_count + 1)) > /dev/null 2>&1; do shard_count=$((shard_count + 1)); done
+if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m=={"api":["36"],"shard":list(range(1,int(sys.argv[2])+1))}' "$night_matrix" "$shard_count"; then
+  echo "ok    night: matrix, API 36 in all $shard_count shards"
 else
-  echo "FAIL  night: matrix of the weekly night: $night_matrix"
+  echo "FAIL  night: matrix: $night_matrix"
   failures=$((failures + 1))
 fi
+
+# expect_step "<case>" <expected starts> <passed|failed> <output of the first start> <its exit code> \
+#             <pid after it> <log of the runner>
+# step of e2e/big-run/lifecycle.sh on a fake adb: started once more only when adb had lost the
+# emulator before the step began. The second start always passes.
+# shellcheck disable=SC2034,SC2317,SC2329  # used by the functions taken from lifecycle.sh
+expect_step() {
+  local name=$1 want="$2 $3" first=$4 first_code=$5 pid_after=$6 runner_log=$7 work got result named
+  work=$(mktemp -d)
+  mkdir -p "$work/evidence/wedge-open"
+  : > "$work/starts"
+  result=$(
+    case=wedge-open dir=$work/evidence/wedge-open step_count=1 steps=Steps runner=Runner
+    timeout() { shift; "$@"; }
+    adb() {
+      case "$*" in
+        *"am instrument"*)
+          echo x >> "$work/starts"
+          if (($(wc -l < "$work/starts") == 1)); then printf '%s\n' "$first"; return "$first_code"; fi
+          printf 'INSTRUMENTATION_STATUS: numtests=1\r\nOK (1 test)\r\n' ;;
+        logcat*) echo "$runner_log" ;;
+      esac
+    }
+    app_pid() { if [[ -s "$work/starts" ]]; then echo "$pid_after"; else echo 8802; fi; }
+    screen() { :; }
+    note() { :; }
+    fail() { return 1; }
+    eval "$(sed -n '/^adb_was_lost() {/,/^}/p; /^step() {/,/^}/p' "$here/../../e2e/big-run/lifecycle.sh")"
+    if step wedge; then echo passed; else echo failed; fi
+  )
+  got="$(wc -l < "$work/starts" | tr -d ' ') $result"
+  named=$(cat "$work/restarted-steps.txt" 2> /dev/null)
+  if [[ "$got" == "$want" ]] && { [[ "$2" == 1 && -z "$named" ]] || [[ "$2" == 2 && "$named" == "wedge-open: step wedge" ]]; }; then
+    echo "ok    step: $name"
+  else
+    echo "FAIL  step: $name: '$got' ('$named'), expected '$want'"
+    failures=$((failures + 1))
+  fi
+  rm -rf "$work"
+}
+
+begun="12-31 06:51:56.226  8802  8948 I TestRunner: started: wedge(io.example.LifecycleSteps)"
+before="12-31 06:51:53.858  8802  8875 I TestRunner: started: prepare(io.example.LifecycleSteps)"
+expect_step "passed at once"                          1 passed $'INSTRUMENTATION_STATUS: numtests=1\r\nOK (1 test)\r' 0 8802 "$begun"
+expect_step "adb lost the emulator before the step"   2 passed "adb: device offline" 1 8802 "$before"
+expect_step "adb found no emulator"                   2 passed "adb: no devices/emulators found" 1 8802 "$before"
+expect_step "the step hung until its time limit"      1 failed "" 124 8802 "$before"
+expect_step "time limit, and adb complained as well"  1 failed "adb: device offline" 124 8802 "$before"
+expect_step "silent, without a word of adb"           1 failed "" 1 8802 "$before"
+expect_step "adb lost it after the step began"        1 failed "adb: device offline" 1 8802 "$begun"
+expect_step "the runner had spoken"                   1 failed $'INSTRUMENTATION_STATUS: numtests=1\nadb: device offline' 1 8802 "$before"
+expect_step "the app's process is another one"        1 failed "adb: device offline" 1 9001 "$before"
+expect_step "the app's process is gone"               1 failed "adb: device offline" 1 "" "$before"
+expect_step "the step failed"                         1 failed $'INSTRUMENTATION_STATUS: stack=boom\nFAILURES!!!' 0 8802 "$begun"
 
 if ((failures > 0)); then
   echo "$failures case(s) failed."

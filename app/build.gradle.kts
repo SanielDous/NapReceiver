@@ -40,6 +40,16 @@ val gitCommit: String = providers.environmentVariable("NAPRECEIVER_COMMIT").orNu
         ?.let { commit -> if (git("status", "--porcelain", "--untracked-files=no").isNotEmpty()) "$commit-dirty" else commit }
     ?: "unknown"
 
+// The big run (.github/workflows/big-run.yml, e2e/big-run/README.md). -PbigRun adds the test classes
+// that only the big run starts (the soak, the steps of the real lifecycle, the listener that keeps
+// the evidence of a failure) from src/androidTestBigRun; without it they are not even built, so the
+// pull request runs neither run nor skip them. -PcounterProof=<fault> builds a debug build that is
+// broken on purpose (src/debug/kotlin/.../Faults.kt); the release build has no such switch
+// (src/release/kotlin/.../Faults.kt, checked by e2e/big-run/check-no-faults.sh).
+val bigRun: Boolean = providers.gradleProperty("bigRun").map { it == "true" }.getOrElse(false)
+val counterProof: String = providers.gradleProperty("counterProof").getOrElse("")
+require(counterProof.matches(Regex("[a-z-]*"))) { "counterProof must be a fault name such as alarm-silent, not '$counterProof'" }
+
 // Release signing only from the secrets of the release workflow; the keystore never lies in the
 // repository. Without them a release build stays unsigned. It never falls back to the debug key.
 val releaseKeystoreFile: String? =
@@ -137,6 +147,9 @@ android {
             // Spec 12.6: debug and release builds can be installed side by side.
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // The counter-proof of the big run: which fault this build has on purpose, none by
+            // default. Only the debug build has the field; see Faults.kt.
+            buildConfigField("String", "FAULT", "\"${if (counterProof.isEmpty()) "" else "counterproof:$counterProof"}\"")
         }
         release {
             isMinifyEnabled = false
@@ -154,6 +167,10 @@ android {
         create("play") {
             dimension = "distribution"
         }
+    }
+
+    if (bigRun) {
+        sourceSets.getByName("androidTest").kotlin.srcDir("src/androidTestBigRun/kotlin")
     }
 
     compileOptions {

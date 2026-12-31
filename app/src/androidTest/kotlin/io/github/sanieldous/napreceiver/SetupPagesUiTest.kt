@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -386,15 +387,21 @@ class SetupPagesUiTest {
      * 640 dp and on no larger one: the four statements at their smaller size are higher than what
      * the headline and the button leave there. What is out of view then is a part of the last
      * statement, the long one about the network; the one that says when there is no alarm stands
-     * whole above the fade. The phones are drawn without the bars of the emulator, and less high by
-     * the room their own take (24 dp above, 48 dp for three buttons below).
+     * whole above the fade. The phones are laid out without the bars of the emulator, and less high
+     * by the room their own take (24 dp above, 48 dp for three buttons below), at the density of a
+     * phone, larger than the window: at the emulator's 160 dpi each line of text is rounded up to
+     * whole pixels, which adds up over a page and makes one scroll that does not on a phone.
      */
     @Test
     fun theStatementAboutNoAlarmStandsInViewInEveryLanguage() {
         var look by mutableStateOf(Look(360, 640 - BARS_DP, fontScale = 1f))
         var language by mutableStateOf(LANGUAGES.first())
         compose.setContent {
-            Localized(language) { Sized(look) { Box(Modifier.consumeWindowInsets(WindowInsets.safeDrawing)) { Screen() } } }
+            Localized(language) {
+                CompositionLocalProvider(LocalDensity provides Density(PHONE_DENSITY, look.fontScale)) {
+                    Box(Modifier.requiredSize(look.widthDp.dp, look.heightDp.dp).consumeWindowInsets(WindowInsets.safeDrawing)) { Screen() }
+                }
+            }
         }
         val small = listOf(Look(360, 640 - BARS_DP, 1f), Look(320, 640 - BARS_DP, 1f))
         for (tag in LANGUAGES) {
@@ -406,7 +413,8 @@ class SetupPagesUiTest {
                 compose.waitUntil(UI_WAIT_MS) { count("safety_note_no_alarm") == 1 }
                 compose.waitForIdle()
                 compose.onNodeWithTag("safety_note_no_alarm").assertTextEquals(resources(tag).getString(R.string.setup_safety_no_alarm))
-                val dp = bounds(SCREEN_TAG).width / next.widthDp
+                val dp = PHONE_DENSITY
+                assertEquals("the whole phone is laid out", next.heightDp * dp, bounds(SCREEN_TAG).height, 1f)
                 val mayScroll = next.fontScale > 1f && next.heightDp <= 640 - BARS_DP
                 if (!mayScroll) assertEquals("nothing scrolls in $tag, $next", 0f, scrollMax(), 0.5f)
                 // The button has 12 dp of its own above it; while more follows, 32 dp of the page fade.
@@ -781,6 +789,9 @@ class SetupPagesUiTest {
 
         /** The status bar and the bar of the three buttons of a phone. */
         const val BARS_DP = 24 + 48
+
+        /** 480 dpi, as on a phone of 1080 pixels and 360 dp. */
+        const val PHONE_DENSITY = 3f
 
         /** The languages of the app. */
         val LANGUAGES = listOf("de", "en", "es", "fr", "it", "nl", "pl", "pt-BR")
