@@ -405,7 +405,7 @@ jobs:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             bash e2e/quiet-emulator.sh
-            if [ "${{ matrix.what }}" = gradle ]; then ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.FailedDecoderInputTest,io.github.sanieldous.napreceiver.FailedDecoderCrashE2eTest; else bash e2e/stress-decoder.sh ${{ matrix.what }} 12 300 stress-out; fi
+            if [ "${{ matrix.what }}" = gradle ]; then ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.FailedDecoderInputTest,io.github.sanieldous.napreceiver.FailedDecoderCrashE2eTest; else bash e2e/stress-decoder.sh ${{ matrix.what }} 10 2000 stress-out; fi
       - name: Summary
         if: always()
         run: |
