@@ -394,7 +394,8 @@ public class VideoStallWatch(
 
         /**
          * N8: an interruption shorter than this is acceptable and no event; a wait of the player
-         * that long or longer is buffering (F5a, an interpretation the owner is to confirm, #264).
+         * that long or longer is buffering (F5a, an interpretation the owner confirmed on
+         * 30.12.2026, #264 and #389).
          */
         public val SHORTEST_BUFFERING: Duration = 1.seconds
     }
