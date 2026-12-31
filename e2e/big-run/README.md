@@ -64,7 +64,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 5 | `cameras` | `StreamFormatsE2eTest` (the formats of sound and picture, H.265 open GOP pinned to #280), `RtspsE2eTest`, `SeveralCamerasE2eTest`, `SeveralCamerasUiTest`, `StreamProofE2eTest`, and with `cameraVariety=all` the full set of `CameraVarietyE2eTest`, `CameraRestartE2eTest`, `CameraCredentialsE2eTest` (scenario 31; the pull requests run a sample) | 33, 36, 37.2 | one per version |
 | 6 | `screens` | `ScreenMatrixTest` with `screens=all`: every screen in the eight languages, at font scales 1.0, 1.3 and 2.0, in seven windows (168 configurations; see "Screens: sizes, fonts, languages" in `e2e/README.md`; the pull requests run a sample) | 36 | one per language |
 | 7 | `audible` | `AudibleSoundE2eTest` in its own workflow `audible-sound.yml` (a windowed emulator, PulseAudio on the runner; see "Audible sound" in `e2e/README.md`), called by `big-run.yml` and judged like the others | 37.2 | one |
-| 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-smoke.gradle`) | 36 | one per shard |
+| 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from the last release without R8 to the APK as it ships | 36 | one per shard, and one |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
 A block that needs a runner set up differently can be a workflow of its own with
@@ -87,6 +87,17 @@ Block 8 runs only the classes that need no switch of debug builds: the release b
 debuggable, so every `…ForTests` switch of the app (also `…ForTestsMs`) is off, and it has no empty `ComponentActivity`
 for `createComposeRule` or a test that launches one. `plan.py` finds the others in the sources (`NEEDS_DEBUG`) and names them in the
 summary of "Plan".
+
+The release build is made by R8 (issue #417). `e2e/release-tests.sh` keeps in it what the test APK
+uses of the app, found by R8's own TraceReferences, and nothing else beyond the app's rules. So the suite
+of block 8 runs optimised and renamed code, but it cannot see that R8 removed or renamed something the
+tests use themselves. That is what `update-to-minified` is for: it runs the APK exactly as it ships and
+looks at it from outside. The release build of v0.16.23, the last without R8, monitors with a stored
+camera and settings away from their defaults; the shipped APK is installed over it with `adb install -r`.
+Then: the camera is read again (it asks for user name and password), the stored files are the same, the
+notice names the update, the alarm rings after the stored detection time and grace period and can be
+acknowledged, the camera comes back, the settings screen shows the stored values, and a setting changed there
+leaves all others as they were.
 
 ### The job "Compile"
 
@@ -132,6 +143,7 @@ case is a test case `Lifecycle.<case>` in `<out>/rep-<k>/results/TEST-lifecycle.
 | `reboot-off` | the same with the reminder Off, its default | no reminder |
 | `update-same` | `adb install -r` of the same build while monitoring | resumed, the notice names the update and has no sound (F44) |
 | `update-from-release` | the debug build of the newest release tag monitors, the current build is installed over it | camera and settings survive, resumed, the notice names the update (F44) |
+| `update-to-minified` | in block 8 only, see above | camera, credentials and settings survive the update to the release build with R8, the alarm comes in the stored time |
 | `doze` | screen off, unplugged, `deviceidle force-idle deep` for 90 s | still connected, no outage in the log (N6) |
 | `app-standby` | the standby bucket `restricted`, screen off, unplugged, 90 s | recorded only, not judged (spec T4e); whether it should be able to fail is a question for the owner |
 | `battery-saver` | battery saver on, screen off, unplugged, 90 s | recorded only, not judged (spec T4e); whether it should be able to fail is a question for the owner |

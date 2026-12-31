@@ -225,7 +225,7 @@ class ResumptionTest {
             StackTraceElement("io.github.sanieldous.napreceiver.playback.MonitorService", "connect", "MonitorService.kt", 1450),
         )
         val line = CrashLine.of(error, "io.github.sanieldous.napreceiver")
-        assertEquals("IllegalStateException at MonitorService.connect:1450", line)
+        assertEquals("IllegalStateException at playback.MonitorService.connect:1450", line)
         assertFalse("secret" in line)
     }
 
@@ -235,7 +235,26 @@ class ResumptionTest {
         cause.stackTrace = arrayOf(StackTraceElement("io.github.sanieldous.napreceiver.data.CameraStore", "get", "CameraStore.kt", 40))
         val error = IllegalArgumentException("wrapped", cause)
         error.stackTrace = arrayOf(StackTraceElement("java.lang.Thread", "run", "Thread.java", 1))
-        assertEquals("IllegalArgumentException at CameraStore.get:40", CrashLine.of(error, "io.github.sanieldous.napreceiver"))
+        assertEquals("IllegalArgumentException at data.CameraStore.get:40", CrashLine.of(error, "io.github.sanieldous.napreceiver"))
+    }
+
+    @Test
+    fun `a crash line of the release build can be told apart from a class of the same short name`() {
+        // As R8 leaves it with -keeppackagenames (app/proguard-rules.pro).
+        val error = IllegalStateException()
+        error.stackTrace = arrayOf(StackTraceElement("io.github.sanieldous.napreceiver.playback.a", "b", "SourceFile", 455))
+        assertEquals("IllegalStateException at playback.a.b:455", CrashLine.of(error, "io.github.sanieldous.napreceiver"))
+    }
+
+    @Test
+    fun `the log names each decision by a fixed word`() {
+        // The release build renames the classes, so the words are written out; here they must agree.
+        listOf(
+            ResumeDecision.NotRunning,
+            ResumeDecision.OtherBoot,
+            ResumeDecision.Resume(0, 0, 0, 0),
+            ResumeDecision.GiveUp(0, 0, 0, 0),
+        ).forEach { assertEquals(it.javaClass.simpleName, it.logName) }
     }
 
     @Test

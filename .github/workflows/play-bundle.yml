@@ -306,9 +306,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/play"
           target="NapReceiver-$VERSION-play.aab"
           cp "${bundles[0]}" "$RUNNER_TEMP/play/$target"
+          python3 -I .github/release/check_mapping.py "${bundles[0]}" --out "$RUNNER_TEMP/mapping.txt"
           (cd "$RUNNER_TEMP/play" && sha256sum "$target" | tee "$target.sha256")
           echo "sha256=$(cut -d' ' -f1 "$RUNNER_TEMP/play/$target.sha256")" >> "$GITHUB_OUTPUT"
           rm -rf "$RUNNER_TEMP/src/app/build/outputs/bundle"
+
+      # Issue #417, spec R11: the mapping file of the very bundle, taken out of it, to read a stack
+      # trace or a log of this version. Google Play has it from the bundle itself. It holds the names
+      # of the public source code and nothing secret; the bundle is not in this artifact.
+      - name: Keep the mapping file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: napreceiver-mapping-play-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/mapping.txt
+          retention-days: 90
+          if-no-files-found: error
 
       # Only a real upload and keep_bundle hand the signed bundle on; a dry run passes only its
       # SHA-256. The artifact is deleted by the cleanup job, or kept for one day with keep_bundle.

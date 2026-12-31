@@ -251,6 +251,10 @@ The debug APK lands in `app/build/outputs/apk/foss/debug/` (and `play/debug/`).
 Debug builds have their own application id, `io.github.sanieldous.napreceiver.debug`,
 so they can be installed next to a release build.
 
+The release build is shrunk, optimised and obfuscated by R8 with the rules in
+`app/proguard-rules.pro`; the debug build is not. See
+[docs/releasing.md](docs/releasing.md#r8-and-the-mapping-file).
+
 The end-to-end tests run the app in an emulator against a test camera; see
 [e2e/README.md](e2e/README.md).
 

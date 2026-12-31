@@ -8,6 +8,8 @@
 # - not debuggable,
 # - permissions, exported components, start-up initializers and backup rules as the spec has them
 #   (N4, N5, S7; check_manifest.py),
+# - built with R8, with the mapping file of this very code inside, which Google Play needs to show
+#   real names in crash reports (issue #417, spec R11; ../release/check_mapping.py),
 # - signed (JAR signature, as Gradle signs bundles), every entry, by exactly one signer,
 # - that signer's certificate has the expected SHA-256 fingerprint (the variable
 #   PLAY_UPLOAD_CERT_SHA256) and is not a debug certificate.
@@ -54,6 +56,8 @@ printf '%s\n' "$manifest" > "$manifest_file"
 differences=$(python3 -I "$(dirname "$0")/check_manifest.py" "$manifest_file") ||
   fail "the manifest differs from the spec: $(tr '\n' ';' <<< "$differences")"
 echo "Manifest: permissions, exported components, initializers and backup rules as in the spec."
+
+python3 -I "$(dirname "$0")/../release/check_mapping.py" "$aab" || fail "no usable mapping file of R8 (see above)"
 
 # The signature. jarsigner -verify fails on a broken signature; an unsigned bundle passes it with
 # "jar is unsigned", so the output is checked as well.

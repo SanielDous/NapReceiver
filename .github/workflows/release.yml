@@ -64,6 +64,7 @@ on:
       - .github/release/**
       - .releaserc.json
       - app/build.gradle.kts
+      - app/proguard-rules.pro
       # Review O6: a change of a dependency, a plugin or Gradle itself is built as a release
       # before it is merged, not first by the release job after the merge.
       - gradle/libs.versions.toml
@@ -259,6 +260,27 @@ jobs:
       - name: Check the APK has no probe of the player
         if: steps.go.outputs.build == 'true'
         run: bash e2e/check-no-probe.sh app/build/outputs/apk/foss/release/*.apk
+      # Issue #417, spec R11: R8 renames the code, and only the mapping file of a build translates a
+      # stack trace of it back. The one of the play variant is what users have; the play workflow
+      # builds the same tag again and keeps its own. The names in it are those of the public source
+      # code, nothing in it is secret, and it is no app file. A pull request keeps its for 3 days.
+      # Whether the files are attached to the GitHub release instead is the owner's decision.
+      - name: Make the mapping file of the play variant
+        if: steps.check.outcome == 'success'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ./gradlew :app:minifyPlayReleaseWithR8 -PappVersion="$VERSION" --console=plain --no-build-cache
+          cp app/build/outputs/mapping/playRelease/mapping.txt "build/mapping/NapReceiver-$VERSION-play-mapping.txt"
+          grep -m 1 '^# pg_map_id: ' "build/mapping/NapReceiver-$VERSION-play-mapping.txt"
+      - name: Keep the mapping files
+        if: steps.check.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: napreceiver-mapping-${{ needs.version.outputs.version }}
+          path: build/mapping/
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
+          if-no-files-found: error
       # Only a manual run, only on request: GitHub releases carry no app file (spec 12.3), and a run
       # artifact of a public repository is open to anybody logged in to GitHub. A way to try a signed
       # build on a phone without Google Play; the usual way is a test track of Google Play.

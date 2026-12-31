@@ -38,7 +38,11 @@ Beside the shards, the job `Release build smoke` of `ci.yml` builds the release 
 hand and checked, monitoring started, the test tone arrives, stop. `release-smoke.gradle` builds
 the test APK against the release build instead of the debug build; the job signs both with the
 public debug key of the repository through the `NAPRECEIVER_KEY*` variables, so no secret is
-involved. In every other run the class is skipped. It is needed whenever the shards are, and
+involved. R8 shrinks and renames the release build, so a test APK would not find the app's classes:
+`release-tests.sh` lets R8 list what the test APK uses and keeps just that, on top of the app's own
+rules, in the build the test runs in. It also builds the APK exactly as it ships; the job checks that
+one but does not start it. What starts it is the case `update-to-minified` of the big run (block 8).
+In every other run the class is skipped. It is needed whenever the shards are, and
 "CI result" fails with it.
 
 Pull requests and the nightly run share the steps before the emulator starts (Java, Gradle, the

@@ -248,7 +248,7 @@ jobs:
           if [[ "${{ matrix.build }}" == release ]]; then
             # As the job "Release build smoke" of ci.yml: the release build of the play variant,
             # signed with the public debug key, its test APK built against it. No secret.
-            args="$args --init-script e2e/release-smoke.gradle"
+            # e2e/release-tests.sh builds it, with R8 (issue #417).
             {
               echo "NAPRECEIVER_KEYSTORE_FILE=$GITHUB_WORKSPACE/app/debug.keystore"
               echo "NAPRECEIVER_KEYSTORE_PASSWORD=android"
@@ -256,6 +256,7 @@ jobs:
               echo "NAPRECEIVER_KEY_PASSWORD=android"
               echo "APP_ID=io.github.sanieldous.napreceiver"
               echo "VARIANT=PlayRelease"
+              echo "BUILDS=$RUNNER_TEMP/release-tests"
             } >> "$GITHUB_ENV"
           else
             echo "VARIANT=FossDebug" >> "$GITHUB_ENV"
@@ -265,7 +266,19 @@ jobs:
             args="$args -PappVersion=99.0.0"
           fi
           echo "GRADLE_ARGS=$args" >> "$GITHUB_ENV"
+      - name: Build the release app and its tests
+        if: matrix.build == 'release'
+        # GRADLE_ARGS is unquoted on purpose: it holds several arguments. The job of the case
+        # update-to-minified takes the APK as it ships and needs no build for instrumented tests.
+        env:
+          RELEASE_TESTS_INSTRUMENTED: ${{ matrix.kind == 'suite' }}
+        run: |
+          bash e2e/release-tests.sh "$BUILDS" $GRADLE_ARGS
+          if [[ -f "$BUILDS/gradle-args" ]]; then
+            echo "GRADLE_ARGS=$GRADLE_ARGS --init-script e2e/release-smoke.gradle $(cat "$BUILDS/gradle-args")" >> "$GITHUB_ENV"
+          fi
       - name: Build the app and its tests
+        if: matrix.build != 'release'
         # GRADLE_ARGS is unquoted on purpose: it holds several arguments.
         run: |
           set -o pipefail  # a failed build must not end with the exit code of tee
@@ -279,7 +292,7 @@ jobs:
             sleep $((attempt * 60))
           done
       - name: Build the last release for the update case
-        if: matrix.kind == 'lifecycle' && matrix.cases == ''
+        if: matrix.kind == 'lifecycle' && matrix.cases == '' && matrix.build != 'release'
         # Block 3, case update-from-release: the debug build of the newest release tag, from its own
         # worktree, with the version of that release (e2e/big-run/lifecycle.sh installs it first).
         run: |
@@ -298,9 +311,21 @@ jobs:
           cp app/build/outputs/apk/foss/debug/app-foss-debug.apk "$RUNNER_TEMP/last-release.apk"
           ./gradlew --stop || true
           { echo "LAST_RELEASE_APK=$RUNNER_TEMP/last-release.apk"; echo "LAST_RELEASE_TAG=$tag"; } >> "$GITHUB_ENV"
+      - name: Build the last release without R8 for the update to it
+        if: matrix.kind == 'lifecycle' && matrix.build == 'release'
+        # Block 8, case update-to-minified (issue #417): the release build of the play variant of the
+        # last version before R8, signed with the public debug key like the build that replaces it.
+        run: |
+          tag=$(bash e2e/big-run/lifecycle.sh --before-r8)
+          git worktree add --detach "$RUNNER_TEMP/before-r8" "$tag"
+          cd "$RUNNER_TEMP/before-r8"
+          NAPRECEIVER_COMMIT="$tag" ./gradlew :app:assemblePlayRelease "-PappVersion=${tag#v}" --console=plain
+          cp app/build/outputs/apk/play/release/*.apk "$RUNNER_TEMP/before-r8.apk"
+          ./gradlew --stop || true
+          echo "BEFORE_R8_APK=$RUNNER_TEMP/before-r8.apk" >> "$GITHUB_ENV"
       - name: Check that the release build carries no fault of the counter-proof
         if: matrix.build == 'release'
-        run: bash e2e/big-run/check-no-faults.sh release app/build/outputs/apk/play/release/*.apk
+        run: bash e2e/big-run/check-no-faults.sh release "$BUILDS/shipped.apk" app/build/outputs/apk/play/release/*.apk
       - name: Check that the build carries its fault
         if: matrix.fault != ''
         run: bash e2e/big-run/check-no-faults.sh fault "$FAULT"

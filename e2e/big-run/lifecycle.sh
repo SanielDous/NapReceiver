@@ -32,6 +32,12 @@
 #                        names the update and has no sound (F44)
 #   update-from-release  the debug build of the last release tag (LAST_RELEASE_APK) monitors, the
 #                        current build is installed over it: camera and settings survive, resumed (F44)
+#   update-to-minified   only in block 8 (LIFECYCLE_CASES): the release build of the last version before
+#                        R8 monitors (BEFORE_R8_APK), and the release build with R8, as it ships
+#                        (BUILDS/shipped.apk), is installed over it. Everything after the update is
+#                        looked at from outside, because no test can attach to a shrunk app: cameras,
+#                        credentials and settings, the alarm in the stored time, the settings screen
+#                        and a setting written anew (issue #417)
 #   doze                 screen off, unplugged, `deviceidle force-idle` for HOLD_S seconds: still
 #                        connected, no outage (N6)
 #   wedge                playback stuck in the process (test hook) while monitoring: the alarm, then,
@@ -56,6 +62,14 @@
 # The cases are called by name ("case_$case"), which shellcheck cannot follow.
 # shellcheck disable=SC2329
 set -uo pipefail
+
+# The last release that was built without R8 (issue #417). It stays: a phone can come from it, or
+# from an older one, at any time, and `prepare` can only drive a build whose names are not changed.
+before_r8=v0.16.23
+if [[ "${1:-}" == --before-r8 ]]; then
+  echo "$before_r8"
+  exit 0
+fi
 
 runs=$1
 out=$2
@@ -675,6 +689,186 @@ case_update-from-release() {
   step expectResumed -e after update
 }
 
+# --- the update to the release build with R8 (issue #417) ---
+
+# A stored file of the app, one value per line, sorted: the order in the file is that of a hash map.
+# The root shell of the test image reads it; a release build is not debuggable.
+stored() { sh su 0 cat "/data/data/$pkg/shared_prefs/$1.xml" | grep -E '<(string|int|long|boolean|float|set) ' | sed 's/^ *//' | sort; }
+
+# How often the camera was read since the time $1 (docker's clock is the runner's). It asks for user
+# name and password, so a reader proves credentials that could be decrypted.
+readers_since() { docker logs --since "$1" "$camera" 2>&1 | grep -c "is reading from path 'cam'"; }
+host_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# A player with the usage of an alarm that has started, of the app or, as Ringtone may do it, of SystemUI.
+alarm_plays() { local dump; dump=$(sh dumpsys audio); grep -E 'AudioPlaybackConfiguration .*usage=USAGE_ALARM' <<< "$dump" | grep -q 'state:started'; }
+
+wait_for() { # wait_for <seconds> <what> <command ...>
+  local limit=$1 what=$2 started=$SECONDS
+  shift 2
+  until "$@"; do
+    ((SECONDS - started < limit)) || { evidence "timeout"; screen "timeout"; fail "timed out after $limit s waiting until $what"; return 1; }
+    sleep 1
+  done
+  note "$what: after $((SECONDS - started)) s"
+}
+
+# Taps the middle of what has this text or description, scrolling down for it. 1 if it is not there.
+tap() { # tap <text>
+  local try at
+  for try in 1 2 3 4 5 6; do
+    screen "tap"
+    at=$(python3 -I - "$dir/window-tap.xml" "$1" <<'EOF3'
+import re, sys
+import xml.etree.ElementTree as ET
+try:
+    nodes = ET.parse(sys.argv[1]).getroot().iter("node")
+except (OSError, ET.ParseError):
+    nodes = []
+for node in nodes:
+    if sys.argv[2] in (node.get("text"), node.get("content-desc")):
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+        if right > left and bottom > top:
+            print((left + right) // 2, (top + bottom) // 2)
+            break
+EOF3
+)
+    if [[ -n "$at" ]]; then
+      sh input tap "$at" > /dev/null
+      note "tapped \"$1\" at $at"
+      sleep 2
+      return 0
+    fi
+    ((try > 1)) && sh input swipe 500 1400 500 700 400 > /dev/null
+    sleep 1
+  done
+  cp "$dir/window-tap.xml" "$dir/window-not-found.xml" 2> /dev/null
+  cp "$dir/screen-tap.png" "$dir/screen-not-found.png" 2> /dev/null
+  fail "\"$1\" is not on the screen (window-not-found.xml)"
+}
+
+notice_says() { # notice_says <text>: a notification of the app has it, whatever part of it
+  local dump
+  dump=$(notifications)
+  grep -qF "$1" <<< "$dump"
+}
+camera_is_read_since() { (($(readers_since "$1") > 0)); }
+alarm_rings() { has_notification 2 && alarm_plays; }
+alarm_is_over() { ! has_notification 2 && ! alarm_plays; }
+alarm_is_silent() { ! alarm_plays; }
+no_crash() {
+  timeout 60 adb logcat -d -b crash > "$dir/crash.txt" 2>&1
+  if grep -q "$pkg" "$dir/crash.txt"; then fail "the app crashed (crash.txt): $(grep -m 3 -A 3 "$pkg" "$dir/crash.txt" | tr '\n' ' ')"; fi
+}
+
+case_update-to-minified() {
+  # The release build is another app than the debug build of the other cases.
+  pkg=io.github.sanieldous.napreceiver
+  runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+  activity=$pkg/.MainActivity
+  update_to_minified
+  local result=$?
+  no_crash
+  timeout 60 adb logcat -d > "$dir/logcat-release.txt" 2>&1
+  camera_back
+  a uninstall "$pkg.test" > /dev/null 2>&1
+  a uninstall "$pkg" > /dev/null 2>&1
+  return $result
+}
+
+update_to_minified() {
+  local shipped=${BUILDS:?}/shipped.apk
+  [[ -f "${BEFORE_R8_APK:-}" ]] || { fail "no release build of $before_r8 (BEFORE_R8_APK)"; return 1; }
+  a uninstall "$pkg" > /dev/null 2>&1
+  a install "$BEFORE_R8_APK" > "$dir/install-old.txt" 2>&1 || { fail "could not install $before_r8: $(cat "$dir/install-old.txt")"; return 1; }
+  a install -r -t "$BUILDS/plain-test.apk" > "$dir/install-test.txt" 2>&1 || { fail "could not install the test: $(cat "$dir/install-test.txt")"; return 1; }
+  grant
+  sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
+  note "installed the release build of $before_r8 ($(installed_version))"
+  # Detection 3 s and grace 10 s: an alarm after about 13 s, where the defaults give 35 s. And every
+  # setting that is stored as the name of an enum, away from its default.
+  open_app && step prepare -e grace 10 -e detection 3 -e names other || return 1
+  to_background
+  local pid cameras settings since
+  pid=$(app_pid)
+  evidence "before"
+  cameras=$(stored cameras)
+  settings=$(stored settings)
+  # The camera's address stands there without credentials, which are encrypted: nothing secret.
+  printf '%s\n' "$cameras" > "$dir/cameras-before.txt"
+  printf '%s\n' "$settings" > "$dir/settings-before.txt"
+  grep -q 'ALWAYS_MAXIMUM' <<< "$settings" && grep -q '\.password"' <<< "$cameras" ||
+    { fail "the stored files could not be read before the update; the case would prove nothing"; return 1; }
+
+  since=$(host_now)
+  sleep 1
+  a install -r "$shipped" > "$dir/install.txt" 2>&1 || { fail "adb install -r of the shipped build failed: $(cat "$dir/install.txt")"; return 1; }
+  note "installed the release build with R8 over it ($(installed_version))"
+  wait_new_process "$pid" 90 "after the update" || return 1
+  wait_for 60 "the camera is read again with its user name and password" camera_is_read_since "$since" || return 1
+  wait_for 60 "\"Monitoring runs again\" stands (F44)" has_notification 7 || return 1
+  evidence "after"
+  notice_says "$(words notice_resumed_title)" || fail "F41: the notice does not say \"$(words notice_resumed_title)\""
+  notice_says "$(words notice_after_update)" || fail "F44: the notice does not name the update"
+  ! has_notification 2 || fail "an alarm stands after the update"
+  stored cameras > "$dir/cameras-after.txt"
+  stored settings > "$dir/settings-after.txt"
+  [[ "$(cat "$dir/cameras-after.txt")" == "$cameras" ]] || fail "the stored cameras changed with the update (cameras-before.txt, cameras-after.txt)"
+  [[ "$(cat "$dir/settings-after.txt")" == "$settings" ]] || fail "the stored settings changed with the update (settings-before.txt, settings-after.txt)"
+
+  # The alarm, in the stored time.
+  local cut rang
+  camera_away || { fail "the test camera did not stop"; return 1; }
+  cut=$SECONDS
+  wait_for 60 "the alarm rings and its notification stands" alarm_rings || return 1
+  rang=$((SECONDS - cut))
+  note "the alarm rang $rang s after the camera had gone"
+  # The camera is gone up to 2 s before the clock starts (docker stop -t 2); a look takes about a second.
+  ((rang >= 9)) || fail "the alarm came after $rang s, before detection time and grace period (3 + 10 s) were over"
+  ((rang <= 25)) || fail "the alarm came after $rang s, not after the stored 3 + 10 s (the defaults are 5 + 30 s)"
+  wait_for 10 "the alarm screen is in front (F24)" alarm_screen_in_front || return 1
+  screen "alarm"
+  tap "$(words action_acknowledge)" || return 1
+  wait_for 10 "the alarm is silent once acknowledged" alarm_is_silent || return 1
+  since=$(host_now)
+  camera_back || return 1
+  wait_for 60 "the camera is read again after the outage" camera_is_read_since "$since" || return 1
+  wait_for 30 "no alarm is left" alarm_is_over || return 1
+
+  # The screens, and a setting written anew by the renamed code: all others must be written as they were.
+  sh input keyevent KEYCODE_HOME > /dev/null
+  sh am force-stop "$pkg" > /dev/null
+  open_app || return 1
+  tap "$(words action_settings)" || return 1
+  screen "settings"
+  local expected
+  for expected in "Alarm after 10 s" "$(words settings_summary_full_volume)" "$(words settings_summary_calls_quieter)" "$(words settings_summary_noise_always)"; do
+    sees "$expected" || fail "the settings do not show \"$expected\" (window-settings.xml, window-settings-2.xml)"
+  done
+  tap "$(words settings_group_display)" || return 1
+  tap "$(words setting_theme_title)" || return 1
+  sleep 2
+  stored settings > "$dir/settings-written.txt"
+  local changed
+  changed=$(diff "$dir/settings-before.txt" "$dir/settings-written.txt" | grep '^[<>]')
+  note "written anew: $(tr '\n' ' ' <<< "$changed")"
+  [[ "$(grep -c '^' <<< "$changed")" == 2 && "$(grep -c 'name="theme"' <<< "$changed")" == 2 ]] ||
+    fail "the settings written by the build with R8 differ in more than the theme (settings-before.txt, settings-written.txt)"
+  [[ "$(stored cameras)" == "$cameras" ]] || fail "the stored cameras changed"
+}
+
+# Whether the settings list has the text in some row; it is longer than the window.
+sees() { # sees <text>
+  if [[ ! -f "$dir/window-settings-2.xml" ]]; then
+    sh input swipe 500 1500 500 600 400 > /dev/null
+    sleep 1
+    screen "settings-2"
+    sh input swipe 500 600 500 1700 400 > /dev/null
+    sleep 1
+  fi
+  grep -qF -- "$1" "$dir/window-settings.xml" "$dir/window-settings-2.xml"
+}
+
 # hold_in <what> <command to enter> <command to check>: screen off, unplugged, the state for $hold s.
 hold_in() {
   local what=$1 enter=$2 check=$3 waited=0
@@ -788,8 +982,13 @@ print(f"{len(cases)} cases, {failures} failed")
 EOF
 }
 
-a install -r -t "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
-a install -r -t "$test_apk" || { echo "::error::Could not install the tests."; exit 1; }
+if [[ "${cases[*]}" == update-to-minified ]]; then
+  # Block 8 has no debug build; the case installs its own, and nothing of $app_apk is there to clean.
+  clean_app() { :; }
+else
+  a install -r -t "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
+  a install -r -t "$test_apk" || { echo "::error::Could not install the tests."; exit 1; }
+fi
 current_version=$(installed_version)
 echo "Installed the current build ($current_version)."
 bash "$here/../quiet-emulator.sh"

@@ -64,6 +64,8 @@ class Block:
     # LIFECYCLE_CASES); the versions of `apis` run every case.
     other_apis: list = field(default_factory=list)
     other_cases: str = ""
+    # Kind suite: cases of lifecycle.sh that run with the block, in a job of their own per version.
+    lifecycle_cases: str = ""
     # The shard whose job also runs the ear's probe of the real delay to the speaker, first and
     # last (EAR_CLASSES; e2e/README.md, "Images that report their play position late"); 0 for none.
     ear_shard: int = 0
@@ -130,6 +132,7 @@ BLOCKS = [
     Block(
         "release", "8", "Release build", "suite", sharded=True, build="release",
         arguments=[f"{RUNNER_ARGUMENT}.releaseSmoke=true"],
+        lifecycle_cases="update-to-minified",
     ),
 ]
 
@@ -359,6 +362,10 @@ def plan(arguments, root=HERE.parent.parent):
             jobs += [dict(item, arguments=(item["arguments"] + " " + " ".join(extra)).strip())
                      for item in suite_jobs(block, apis, shards, runs, root,
                                             tests=split(getattr(arguments, "tests", "")))]
+            # Not in a run narrowed to some tests or shards: it checks one finding.
+            if block.lifecycle_cases and not split(getattr(arguments, "tests", "")) and not split(arguments.shards):
+                jobs += [dict(job(block, api, "", [], runs, label=block.lifecycle_cases),
+                              kind="lifecycle", cases=block.lifecycle_cases) for api in apis]
 
     if "counter-proof" in chosen:
         known = faults(root)

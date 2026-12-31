@@ -15,8 +15,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
+import io.github.sanieldous.napreceiver.core.settings.OtherAudioBehavior
+import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
@@ -65,7 +70,8 @@ import java.time.ZoneId
  *
  * Arguments (`-e`): `case` names the case in the evidence; `reminder` (on/off) for `prepare`;
  * `after` (kill, crash, update) for `expectResumed`; `strict` (true/false) for `expectContinued`;
- * `grace` and `detection` (seconds) for `prepare`.
+ * `grace` and `detection` (seconds) for `prepare`; `names=other` stores every setting that is kept as
+ * the name of an enum constant away from its default (the update to the build with R8, issue #417).
  */
 @RunWith(AndroidJUnit4::class)
 class LifecycleSteps {
@@ -403,8 +409,15 @@ class LifecycleSteps {
     /** The stored camera and settings of [prepare]. */
     private fun store(url: String): Camera {
         SetupMarker(context).finished = true
+        val defaults = AppSettings()
+        val otherNames = arguments.getString("names") == "other"
         SettingsStore(context).save(
             AppSettings(
+                alarmVolume = if (otherNames) AlarmVolume.ALWAYS_MAXIMUM else defaults.alarmVolume,
+                otherAudioBehavior = if (otherNames) OtherAudioBehavior.DUCK_OTHER_AUDIO else defaults.otherAudioBehavior,
+                callBehavior = if (otherNames) CallBehavior.DUCK else defaults.callBehavior,
+                noiseVibration = if (otherNames) NoiseVibration.ALWAYS else defaults.noiseVibration,
+                theme = if (otherNames) Theme.entries.first { it != defaults.theme } else defaults.theme,
                 gracePeriodSeconds = arguments.getString("grace")?.toInt() ?: GRACE_S,
                 detectionTimeSeconds = arguments.getString("detection")?.toInt() ?: AppSettings().detectionTimeSeconds,
                 startAfterBoot = arguments.getString("reminder") == "on",

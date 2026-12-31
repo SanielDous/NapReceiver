@@ -18,7 +18,7 @@ Pull requests are squash-merged, so their titles become the commits on `main`
 1. Reads the commits since the last release tag and works out whether a new version is due
    (job **Work out the version**).
 2. If one is due, and only then: builds the `foss` release APK with that version, signs it with
-   the release key and checks it (version, valid signature, not the debug key) (job **Build and
+   the release key and checks it (version, R8 with its mapping file, valid signature, not the debug key) (job **Build and
    check the signed APK**). This build is a gate: if it or its checks fail, no tag and no release
    are created. The APK is not uploaded, neither to the release nor as a run artifact, and is
    deleted from the runner.
@@ -90,6 +90,45 @@ shared debug key (debug). The pipeline passes the version as `-PappVersion=1.4.2
 through the environment variables `NAPRECEIVER_KEYSTORE_FILE`, `NAPRECEIVER_KEYSTORE_PASSWORD`,
 `NAPRECEIVER_KEY_ALIAS` and `NAPRECEIVER_KEY_PASSWORD`. A release build never falls back to the
 debug key.
+
+## R8 and the mapping file
+
+R8 shrinks, optimises and obfuscates the release build of both variants (issue #417, spec R11). The
+project's rules, each with its reason, are in `app/proguard-rules.pro`.
+
+Every build has its own mapping file, which turns the names in a stack trace back into those of the
+source. Its id (`pg_map_id`) stands in the file's head and in the DEX files of the build;
+`.github/release/check_mapping.py` checks that both agree.
+
+| Where | Which | How long |
+|---|---|---|
+| In the App Bundle | `play`, for the crash reports in the Play Console. Nothing to upload by hand | with the version in Google Play |
+| Run of **Play: upload the app bundle**, artifact `napreceiver-mapping-play-<version>` | `play`, taken out of the very bundle; also from a dry run | 90 days |
+| Run of **Release**, artifact `napreceiver-mapping-<version>` | `foss` and `play` | 90 days (3 for a pull request) |
+
+`play-bundle.yml` stops, in a dry run too, when the bundle has no mapping file or that of another
+build. So it no longer builds a tag from before R8 (0.16.23 and older).
+
+After 90 days a mapping file can be made again from its tag, as long as the same tools build it:
+`./gradlew :app:minifyPlayReleaseWithR8 -PappVersion=<version>` on the tag writes
+`app/build/outputs/mapping/playRelease/mapping.txt`. Compare its `pg_map_id` with the one in the app.
+
+### Read a stack trace of a release
+
+The first lines of a log that a user sends name the version and the variant. With the mapping file of
+that build and `retrace` from the Android SDK command-line tools:
+
+```sh
+retrace mapping.txt stacktrace.txt
+```
+
+The log's line about the last crash (F43) holds one place in a short form, without the app's package,
+for example `IllegalStateException at playback.a.b:455`. Write it as a stack trace first:
+
+```text
+java.lang.IllegalStateException
+    at io.github.sanieldous.napreceiver.playback.a.b(SourceFile:455)
+```
 
 ## Safety: three things must be in place
 
@@ -342,7 +381,7 @@ checked twice, and why a release is a draft by default, which waits until you ro
   `gradle-9.9.4-bin.zip.sha256` on services.gradle.org and the list on gradle.org.
 - **The bundle is checked before anything leaves the runner, and again before the upload**
   (`.github/play/verify-bundle.sh`): package name `io.github.sanieldous.napreceiver`, versionName
-  and versionCode from the tag (spec R3), not debuggable, signed with exactly one certificate, no
+  and versionCode from the tag (spec R3), not debuggable, built with R8 and with its mapping file inside, signed with exactly one certificate, no
   unsigned entries, not a debug certificate, and that certificate's SHA-256 equals the repository
   variable `PLAY_UPLOAD_CERT_SHA256`.
 - **Where the bundle goes.** In a dry run it never leaves the build runner. For a real upload it is

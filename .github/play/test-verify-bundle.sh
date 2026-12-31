@@ -3,6 +3,8 @@
 #
 #   test-verify-bundle.sh <good.aab> <debuggable.aab> <other-package.aab>
 #
+# From the good one it makes two more: without the mapping file of R8, and with that of the bundle
+# of the other package, which was another build.
 # All three are unsigned play release bundles built with -PappVersion=0.4.1; the second and third
 # with test-bundle-variant.gradle, so that each is wrong in exactly one way. This script signs
 # copies with a throw-away key made here and with the public debug key of the repository, and
@@ -38,6 +40,21 @@ jarsigner -keystore app/debug.keystore -storepass android -sigalg SHA256withRSA 
 cp "$debuggable" "$work/debuggable.aab" && sign "$work/debuggable.aab" upload
 cp "$other_package" "$work/package.aab" && sign "$work/package.aab" upload
 cp "$work/test.aab" "$work/two-signers.aab" && sign "$work/two-signers.aab" second
+# Issue #417: a bundle without the mapping file of its code.
+python3 -I - "$unsigned" "$other_package" "$work/no-mapping.aab" "$work/other-mapping.aab" <<'EOF'
+import sys, zipfile
+good, other, without, wrong = sys.argv[1:]
+name = "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map"
+foreign = zipfile.ZipFile(other).read(name)
+with zipfile.ZipFile(good) as source, zipfile.ZipFile(without, "w") as a, zipfile.ZipFile(wrong, "w") as b:
+    for entry in source.infolist():
+        data = source.read(entry)
+        if entry.filename != name:
+            a.writestr(entry, data)
+        b.writestr(entry, foreign if entry.filename == name else data)
+EOF
+sign "$work/no-mapping.aab" upload
+sign "$work/other-mapping.aab" upload
 # A file added after signing: covered by no signature.
 cp "$work/test.aab" "$work/added.aab"
 python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "a").writestr("base/assets/added.txt", "not signed")' "$work/added.aab"
@@ -64,6 +81,8 @@ expect "another certificate expected"             fail "$work/test.aab" 0.4.1 "$
 expect "debug key, even when expected"            fail "$work/debug.aab" 0.4.1 "$debug_fingerprint"
 expect "debuggable"                               fail "$work/debuggable.aab" 0.4.1 "$test_fingerprint"
 expect "other package name"                       fail "$work/package.aab" 0.4.1 "$test_fingerprint"
+expect "without the mapping file of R8"           fail "$work/no-mapping.aab" 0.4.1 "$test_fingerprint"
+expect "with the mapping file of another build"   fail "$work/other-mapping.aab" 0.4.1 "$test_fingerprint"
 expect "two signers"                              fail "$work/two-signers.aab" 0.4.1 "$test_fingerprint"
 expect "entry added after signing"                fail "$work/added.aab" 0.4.1 "$test_fingerprint"
 expect "other version"                            fail "$work/test.aab" 0.4.2 "$test_fingerprint"
