@@ -344,6 +344,9 @@ issue 336: `SIGSEGV in ExoPlayer:Playb at memmove <- GetByteArrayRegion <- Direc
 SampleDataQueue.readData`, about 1 ms after `Codec reported err … actionCode 0` of a video decoder
 that fails (a race in Android's MediaCodec, androidx/media#3650). Seen once in two full runs, on API
 36 with H.265. If it shows up, add the run to issue 336 rather than opening a new one.
+Since #407 the app copies a sample into its own memory first (`StagedInput`) and into the decoder's
+buffer only when queueing. What remains is a crash with `StagedInput.fill` among the frames, far rarer,
+and red as well. The old frames in the video of monitoring would mean that this copy is bypassed.
 The signal line and the tombstone are matched by the crashed process's pid, so two crashes at once
 stay apart; a fatal signal whose tombstone is missing is red as "fatal signal in pid N, process
 unknown".
@@ -457,6 +460,18 @@ Cost: each probe takes about half a minute (the start, 15 s of settling, the hol
 two per run, so about 3 minutes for the three runs of that job on each Android version, 12 runner
 minutes a big run. The ear keeps no whole recording, only each probe's stretch of about 4 s
 (`ear/tonestop-<n>.wav`, about 140 kB) and its marks: under 1 MB per job.
+
+
+## A failing video decoder
+
+`FailedDecoderCrashE2eTest` (issue #336) runs one of its two tests in the shards. The other,
+`queueingWhileTheDecoderFails`, measures how often a failing video decoder still ends the app; it
+crashes now and then by design and runs only by hand, with these two arguments of Gradle:
+
+```
+-Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.FailedDecoderCrashE2eTest#queueingWhileTheDecoderFails
+-Pandroid.testInstrumentationRunnerArguments.decoderFailures=2000
+```
 
 ## Camera variety (block 5 of the big run)
 

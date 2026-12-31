@@ -50,9 +50,9 @@ public object DoNotDisturb {
      * whose policy leaves media out; the app reads a muted media stream as a volume of zero, and
      * Android refuses to raise it. Turning the volume up cannot help then, so the hint names the
      * mode instead (owner decisions of 23.12.2026, Issue #261; the priority case is an
-     * interpretation the owner still has to confirm). Alarms only leaves media alone; a volume at
-     * zero beside it is the user's own. [priorityAllowsMedia] is the media category of the policy
-     * in effect, consolidated over all active modes.
+     * interpretation the owner confirmed on 24.12.2026, #324). Alarms only leaves media alone; a
+     * volume at zero beside it is the user's own. [priorityAllowsMedia] is the media category of
+     * the policy in effect, consolidated over all active modes.
      */
     public fun silencesTheCamera(filter: InterruptionFilter, priorityAllowsMedia: Boolean, mediaVolumeZero: Boolean): Boolean =
         mediaVolumeZero && when (filter) {
