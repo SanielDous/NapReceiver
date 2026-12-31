@@ -14,6 +14,7 @@ import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.RestartingNotice
 
 /**
  * Issue #98 (decision of 12.12.2026): Android ends the app like a forced stop to replace it by an
@@ -47,6 +48,12 @@ class UpdateReceiver : BroadcastReceiver() {
         fun resumeIfRunning(context: Context) {
             // The channels of this version, with the alarm apart from the notices (issue #93).
             NotificationChannels.ensure(context)
+            // Issue #316: a restart the old version announced does not come; the new version
+            // resumes below, or says that monitoring ended. Before a notice that may ring, unlike
+            // in [MonitorService] after a death, which is harmless here: Android took the app's
+            // notifications away with the old version, the summary too, so nothing is left to take
+            // over. Did one stand after all, the notice would bring a new summary: one post more.
+            RestartingNotice.cancel(context)
             // A new process of the new version: nothing runs, unless a start came first.
             if (MonitorMode.state != WatchdogState.OFF) return
             val marker = MonitoringMarker(context)

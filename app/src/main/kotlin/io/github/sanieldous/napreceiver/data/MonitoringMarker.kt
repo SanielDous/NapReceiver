@@ -121,6 +121,14 @@ class MonitoringMarker(context: Context) {
         preferences.edit().putLong(KEY_HEARTBEAT, nowMs).apply()
     }
 
+    /**
+     * Issue #316: the last sign of life before the app ends its own process, so that the gap
+     * counts from now and not from up to 11 seconds earlier. commit: the process ends next.
+     */
+    fun lastHeartbeat(nowMs: Long) {
+        preferences.edit().putLong(KEY_HEARTBEAT, nowMs).commit()
+    }
+
     fun record(): RunRecord = RunRecord(
         running = wasMonitoring,
         bootCount = preferences.getInt(KEY_BOOT_COUNT, UNKNOWN).takeIf { it != UNKNOWN },
