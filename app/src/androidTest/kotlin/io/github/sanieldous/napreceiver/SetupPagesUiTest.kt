@@ -389,8 +389,9 @@ class SetupPagesUiTest {
      * statement, the long one about the network; the one that says when there is no alarm stands
      * whole above the fade. The phones are laid out without the bars of the emulator, and less high
      * by the room their own take (24 dp above, 48 dp for three buttons below), at the density of a
-     * phone, larger than the window: at the emulator's 160 dpi each line of text is rounded up to
-     * whole pixels, which adds up over a page and makes one scroll that does not on a phone.
+     * phone, larger than the window: scaled down to fit the window, each line of text is rounded up
+     * to whole pixels, which adds up over a page and makes one scroll that does not on a phone. A
+     * phone of 360 x 800 dp has room for the graphic in every language.
      */
     @Test
     fun theStatementAboutNoAlarmStandsInViewInEveryLanguage() {
@@ -417,6 +418,7 @@ class SetupPagesUiTest {
                 assertEquals("the whole phone is laid out", next.heightDp * dp, bounds(SCREEN_TAG).height, 1f)
                 val mayScroll = next.fontScale > 1f && next.heightDp <= 640 - BARS_DP
                 if (!mayScroll) assertEquals("nothing scrolls in $tag, $next", 0f, scrollMax(), 0.5f)
+                if (next == Look(360, 800 - BARS_DP, 1f)) assertEquals("a graphic in $tag, $next", 1, count("setup_graphic"))
                 // The button has 12 dp of its own above it; while more follows, 32 dp of the page fade.
                 val clear = bounds("setup_acknowledge").top - (if (scrollMax() > 0.5f) 12 + 32 else 12) * dp
                 val noAlarm = bounds("safety_note_no_alarm")
