@@ -748,7 +748,15 @@ def command_job(arguments):
                 message = "\n".join(report["tests"][name]["message"]) or key
                 print(f"::error title={SUMMARY.annotation(key + ': ' + name).replace(',', '%2C').replace(':', '%3A')}::"
                       f"{SUMMARY.annotation(message)}")
-    return 1 if report["verdict"] != "green" and not meta["fault"] else 0
+    # A fault's failed tests are its purpose, and the report judges them. A problem is not: a run that
+    # broke off shows nothing about the fault, so its own job says so and is red.
+    if meta["fault"]:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            for problem in report["problems"]:
+                print(f"::error title={SUMMARY.annotation(meta['name']).replace(',', '%2C').replace(':', '%3A')}::"
+                      f"{SUMMARY.annotation(problem)}")
+        return 1 if report["problems"] else 0
+    return 1 if report["verdict"] != "green" else 0
 
 
 # --- the whole run -----------------------------------------------------------------------------

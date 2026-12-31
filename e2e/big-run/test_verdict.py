@@ -7,10 +7,12 @@ import io
 import importlib.util
 import json
 import math
+import os
 import re
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 
@@ -598,7 +600,32 @@ with tempfile.TemporaryDirectory() as folder:
     with contextlib.redirect_stdout(io.StringIO()):
         code = verdict.main(["job", str(root), "--name", "Counter-proof x", "--scope", "counter-proof@36", "--fault", "x",
                              "--runs", "1", "--out", str(root / "out")])
-    check("a fault job exits 0 whatever its verdict (the report judges it)", code == 0)
+    check("a fault job that ends as an environment failure exits 1", code == 1)
+
+# Full run 52875686195, no-held-sound, shard 6: the adb connection dropped and the test run broke off
+# after 10 of 228 tests. The job was green and only the report said INCOMPLETE.
+def fault_job(cases):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, [cases])
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), contextlib.redirect_stdout(out):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            code = verdict.main(["job", str(root), "--name", "Counter-proof x", "--scope", "counter-proof@36", "--fault", "x",
+                                 "--runs", "1", "--out", str(root / "out")])
+        return code, out.getvalue(), json.loads((root / "out" / "verdict.json").read_text(encoding="utf-8"))
+
+
+code, text, broke_off = fault_job([A, ("B", "b", "failed"), ("android-test", "testRunFailed", "failed")])
+check("a fault job whose test run broke off exits 1 and says why", code == 1 and "::error title=Counter-proof x::run 1: the test process crashed" in text)
+code, text, whole = fault_job([A, ("B", "b", "failed")])
+check("a fault job with failed tests and no problem exits 0 (the report judges it)", code == 0 and "::error" not in text)
+code, text, _ = fault_job([A])
+check("a fault job where nothing failed exits 0 (another job of the fault may catch it)", code == 0)
+caught_elsewhere = {"no-held-sound": (["suite"], ["B.b"], "")}
+code, text = run_report([green_job, entry(whole["report"], "counter-proof@36", "no-held-sound", "one"),
+                         entry(broke_off["report"], "counter-proof@36", "no-held-sound", "two")], fault_list=caught_elsewhere)
+check("a fault caught in one job and broken off in another turns the report red", code == 1 and "| no-held-sound | **INCOMPLETE** |" in text)
 
 # S1: the ear probe. A job says how many probes measured; each Android version that ran the probe
 # needs a measured early and a measured late probe over the run.

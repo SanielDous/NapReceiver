@@ -369,7 +369,7 @@ and failed there, with the expected text in its failure message where `faults.tx
 ` | `), and the test does not fail without the fault in the same run as well. Otherwise the row is
 
 - **INCOMPLETE** when a job of the fault has a problem (no results, a run that broke off): nothing
-  was shown;
+  was shown, and that job is red itself;
 - **NOT CAUGHT** when no test failed: a finding about the tests;
 - **caught, but not as expected** when other tests failed, or the expected one failed with another
   text (the camera did not come up, the emulator broke) or has no result.
