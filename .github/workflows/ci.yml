@@ -123,6 +123,8 @@ jobs:
         run: python3 -I e2e/test_junit_summary.py
       - name: Check the check of dropped notification updates
         run: python3 -I e2e/test_shed_notifications.py
+      - name: Check the verdict on the audible sound
+        run: python3 -I e2e/test_host_ear_report.py
       - name: Check the shell scripts
         run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/watch-sheds.sh e2e/big-run/*.sh
       - name: Check the scripts of the big run
