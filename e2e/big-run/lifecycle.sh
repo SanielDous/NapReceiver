@@ -533,9 +533,11 @@ ended_by_sigkill() { # ended_by_sigkill <pid>
 case_give-up-under-alarm() {
   # Android 14+ allows the alarm screen only to apps that may use full-screen notifications (F24).
   sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
-  # Android waits longer before each restart after repeated crashes; restore_device takes this back.
-  sh am service-restart-backoff disable "$pkg" > /dev/null 2>&1
   open_app && step prepare -e grace 10 -e detection 3 || return 1
+  # Android waits longer before each restart after repeated crashes, 30 minutes after the second one;
+  # restore_device takes this back. After the step: Android drops the exception when the app is
+  # installed anew, as the step does for the shipped build (run 53024285942).
+  sh am service-restart-backoff disable "$pkg" > "$dir/restart-backoff.txt" 2>&1
   to_background
   local round pid began=$SECONDS
   for round in 1 2; do
@@ -987,7 +989,10 @@ sees() { # sees <text>
 # run of the runner; only for the build r8-tests, the debug build runs them in its shards.
 case_wedge-tests() {
   local output
+  # Left out: aQuietCameraWithAHealthyPlayerDoesNotAlarm proves by PlayerProbe that the player stood
+  # ready, and a release build has only a stub of it that knows no player (run 53024285942).
   output=$(timeout 1500 adb shell am instrument -w -r \
+    -e notClass "io.github.sanieldous.napreceiver.StuckPlayerE2eTest#aQuietCameraWithAHealthyPlayerDoesNotAlarm" \
     -e class "io.github.sanieldous.napreceiver.WedgedPlaybackE2eTest,io.github.sanieldous.napreceiver.StuckPlayerE2eTest" "$runner" 2>&1)
   output=${output//$'\r'/}
   echo "$output" > "$dir/wedge-tests.txt"

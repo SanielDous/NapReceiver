@@ -301,7 +301,15 @@ case_kill-camera-gone() {
 # --- the soak (LIFECYCLE_CASES=soak): SOAK_MINUTES with outages, measured by the root shell ---
 
 players() { sh "su 0 sh -c 'cat /proc/$1/task/*/comm'" 2> /dev/null | grep -c '^ExoPlayer:Playb'; }
-no_player() { (($(players "$(app_pid)") == 0)); }
+# Monitoring has ended: Android no longer counts the service as started, and nothing plays or is connected.
+# The service itself and its idle player stay as long as the main screen exists, which is bound to it and
+# lets go in onDestroy; from outside that screen cannot be closed without ending the process.
+monitoring_ended() {
+  local dump pid
+  dump=$(sh dumpsys activity services "$pkg")
+  pid=$(app_pid)
+  [[ -n "$pid" && -n "$dump" ]] && ! grep -q 'startRequested=true' <<< "$dump" && not_connected && ! app_plays "$pid" USAGE_MEDIA
+}
 wake_locks() { sh dumpsys power | awk '/^ *Wake Locks:/ { on = 1; next } on && !/^  / { on = 0 } on' | grep -E "uid=$uid( |\)|$)|WorkSource\{$uid"; }
 no_wake_lock() { [[ -z "$(wake_locks)" ]]; }
 
@@ -365,10 +373,11 @@ soak_stop() {
   tap_now "$(words action_stop)" || { fail "the question before the stop did not come"; return 1; }
   sleep 2
   sh input keyevent KEYCODE_HOME > /dev/null
-  wait_for 30 "no player is left" no_player || return 1
+  wait_for 30 "monitoring has ended and nothing plays" monitoring_ended || return 1
   wait_for 30 "no wake lock of the app is left" no_wake_lock || return 1
-  if service_runs; then fail "the service still runs after the stop"; return 1; fi
   sleep 10
+  # One idle player belongs to the open main screen; one more was not released.
+  (($(players "$(app_pid)") <= 1)) || { fail "$(players "$(app_pid)") players after the stop, at most one is idle for the open screen"; return 1; }
 }
 
 case_soak() {

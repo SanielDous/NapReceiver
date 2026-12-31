@@ -195,12 +195,16 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   playback thread stand still, and an app that is not debuggable ignores it. They run with
   `WedgedPlaybackE2eTest` and `StuckPlayerE2eTest` on a build with R8 and rules for what the tests use
   that is debuggable by its finished manifest alone (`LIFECYCLE_BUILD=r8-tests`, results `LifecycleR8.<case>`);
-  `isDebuggable` in the build type would switch R8's optimisation off.
+  `isDebuggable` in the build type would switch R8's optimisation off. One test of `StuckPlayerE2eTest` is
+  left out: `aQuietCameraWithAHealthyPlayerDoesNotAlarm` reads the player through `PlayerProbe`, of which
+  release builds have only a stub. It runs on the debug build.
 - **`soak`:** one hour with the screen off, an alarm or a hang of 6 s every five minutes. The root shell
   of the test image reads PSS, threads, players (by the name of their thread), open files and wake locks into
   `soak-samples.csv`. The Java heap is read after a collection asked for with SIGUSR1, and stands as "not
   measured" where ART does not log that it ran. Players and wake locks have bounds; the others
-  are recorded until bounds follow from measured runs.
+  are recorded until bounds follow from measured runs. After a stop the service and one idle player stay as
+  long as the main screen exists, which cannot be closed from outside; so "before" and "after" are both
+  measured with that screen there, and a second player is a leak.
 - **Audible sound:** `audible-sound.yml` with `build: release`, the build with rules for the tests.
 - **Counter-proof:** `shipped-alarm-stripped` builds the shipped APK with one more rule that lets R8 take
   the calls of `Ringtone.play()` out (`shipped-faults/`); `check-shipped-fault.sh` reads in the finished code that
