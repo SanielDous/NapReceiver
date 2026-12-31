@@ -75,7 +75,9 @@ line unless the major step is meant.
 
 **Version numbers.** The versions start at 0.1.0 and stay at 0.x until a pull request with `!`
 in its title declares the first stable version 1.0.0 (for example
-`feat!: first stable release`). The `versionCode` is computed from the version (spec R3):
+`feat!: first stable release`). That pull request is the one that added this sentence: since its merge the
+versions follow 1.x, a `feat` brings a minor and a `fix` a patch version, and a further `!` would
+bring 2.0.0. The `versionCode` is computed from the version (spec R3):
 `major * 10000 + minor * 100 + patch`, so 0.4.1 → 401 and 1.4.2 → 10402. It only grows as long
 as minor and patch stay below 100; the build fails rather than produce a smaller code. At
 0.99.x the next `feat` therefore fails the release build after the merge; by then it is time for
