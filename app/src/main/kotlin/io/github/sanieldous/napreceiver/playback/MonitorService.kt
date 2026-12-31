@@ -5025,7 +5025,11 @@ class MonitorService : MediaSessionService() {
         }
         if (lostRewrites >= LOST_REWRITES_MAX) return false
         lostRewrites++
-        DiagnosticLog.add(LOG_TAG, "the alarm notification stands with older words, written again ($lostRewrites)")
+        val line = "the alarm notification stands with older words, written again ($lostRewrites)"
+        DiagnosticLog.add(LOG_TAG, line)
+        // For the big run, which looks for it in logcat: outside the test that loses a rewrite on
+        // purpose, several in a row would mean that the comparison itself is wrong.
+        if (debuggable()) android.util.Log.w(LOG_TAG, line)
         return true
     }
 

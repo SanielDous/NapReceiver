@@ -328,7 +328,9 @@ class AlarmToneMissingE2eTest {
      * calls of startForeground within milliseconds, or more than about five posts a second). The
      * service looks at what Android lists and writes it again: the line comes although its first
      * rewrite was lost, and leaves although that rewrite was lost too, each time without alerting
-     * again. The log says so once for each, so nothing is written again while all is well.
+     * again. The log says so each time, at most five times in a row (a slow system may list a
+     * repair later than the next look, which then writes it once more), and nothing is written
+     * again once Android lists the words that were written.
      *
      * Fails before the fix: the line never comes; the app takes it for shown.
      */
@@ -341,6 +343,8 @@ class AlarmToneMissingE2eTest {
         val sentence = context.getString(R.string.alarm_tone_missing)
         waitForTexts("the notification of the test says the tone is missing") { texts -> texts.all { sentence in it } }
         assertEquals("the first rewrite was lost", 0, MonitorService.loseAlarmRewritesForTests)
+        val first = repairs()
+        assertTrue("the first lost rewrite was written again:\n${DiagnosticLog.text()}", first.isNotEmpty())
         assertTrue("the line was written in without alerting again", onlyAlertsOnce())
 
         MonitorService.loseAlarmRewritesForTests = 1
@@ -348,9 +352,12 @@ class AlarmToneMissingE2eTest {
         waitForTexts("the line leaves the notification") { texts -> texts.none { sentence in it } }
         assertEquals("the second rewrite was lost", 0, MonitorService.loseAlarmRewritesForTests)
         assertTrue("the line was taken out without alerting again", onlyAlertsOnce())
+        val both = repairs()
+        assertTrue("the second lost rewrite was written again:\n${DiagnosticLog.text()}", both.size > first.size)
+        assertTrue("at most five times in a row: $both", both.all { it in 1..5 })
+        // A few looks of the tick more: Android lists what was written, so nothing is written again.
         SystemClock.sleep(STAYS_GONE_MS)
-        val again = DiagnosticLog.text().split("stands with older words").size - 1
-        assertEquals("written again once for each lost rewrite:\n${DiagnosticLog.text()}", 2, again)
+        assertEquals("nothing is written again once the words agree:\n${DiagnosticLog.text()}", both, repairs())
 
         context.startService(MonitorService.acknowledgeTestIntent(context))
         Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }
@@ -508,6 +515,16 @@ class AlarmToneMissingE2eTest {
             assertTrue("the alarm notification came back: ${alarmTexts()}", alarmNotification() == null)
             SystemClock.sleep(POLL_MS)
         }
+    }
+
+    /**
+     * The repairs of the alarm notification in the app's log, each with its number in a row. Read on
+     * the main thread, where the look and its line belong together.
+     */
+    private fun repairs(): List<Int> {
+        var text = ""
+        instrumentation.runOnMainSync { text = DiagnosticLog.text() }
+        return Regex("""stands with older words, written again \((\d+)\)""").findAll(text).map { it.groupValues[1].toInt() }.toList()
     }
 
     /** The short and the long text of the alarm notification; empty while there is none. */
