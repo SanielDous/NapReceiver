@@ -37,6 +37,9 @@ package=io.github.sanieldous.napreceiver
 # than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
 # the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
 #
+# FullScreenE2eTest and RenewalUnnoticedE2eTest (20 s each) went from the catch-all to shard 1 (945 s
+# in CI 52792550334): with AlarmScreenCloseE2eTest and #392 shard 6 comes to about 1100 s.
+#
 # The lists are balanced by the run time of the classes in the JUnit XML of CI run 51316657957 of
 # #269 (December 2026, with StreamFormatsE2eTest). Its four shards had tests of 1001 / 1021 / 1064
 # / 1065 s and took 20m13 / 21m36 / 22m35 / 21m26 on the clock, about 4 to 5 minutes more than the
@@ -67,6 +70,11 @@ package=io.github.sanieldous.napreceiver
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
 # StuckPlayerE2eTest (#312, about 60 s) is named in shard 3, the shortest in CI run 51800453189 of
 # #364 (15.5 min on the clock), where the catch-all shard 6 took 28.5 min of its 30.
+# WedgedPlaybackE2eTest (#316, five tests, about 165 s) joins it: in shard 6 it ran into the job's
+# limit of 30 min (CI run 51809089535 of #367, cancelled during its second test). NavigationUiTest
+# (62 s) makes room and goes to shard 2, SilentNetworkE2eTest (#316, 62 s) to shard 1. Measured in
+# CI 52786515922 of #364 without the two new classes: 977 / 999 / 967 / 1048 / 1051 / 957 s;
+# expected with them: 1040 / 1060 / 1070 / 1050 / 1050 / 960 s.
 shard1=(
   OutageE2eTest
   AlarmRepeatE2eTest
@@ -75,8 +83,11 @@ shard1=(
   HearingAndChecksUiTest
   SystemBarsE2eTest
   RtspsE2eTest
+  FullScreenE2eTest
+  RenewalUnnoticedE2eTest
   IdlePhoneE2eTest
   ShortHoldE2eTest
+  SilentNetworkE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
@@ -88,6 +99,7 @@ shard1=(
 # in CI run 51417349133); the test waits for them now. The order stays; it costs nothing.
 shard2=(
   HomeLayoutUiTest
+  NavigationUiTest
   VideoRepairE2eTest
   SetupPicturesTest
   AlarmToneMissingE2eTest
@@ -96,9 +108,9 @@ shard2=(
 shard3=(
   CameraPicturesTest
   MonitoringE2eTest
+  WedgedPlaybackE2eTest
   BackgroundFallbackE2eTest
   PictureInPictureE2eTest
-  NavigationUiTest
   PictureInPictureLifecycleE2eTest
   ServiceNoticesE2eTest
   StuckPlayerE2eTest

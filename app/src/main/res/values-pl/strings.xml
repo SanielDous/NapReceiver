@@ -58,6 +58,8 @@
     <string name="notice_back_text">Połączenie było przerwane przez %1$s.</string>
     <string name="notice_start_failed_title">Monitorowanie nie działa</string>
     <string name="notice_start_failed_text">%1$s. Monitorowanie nie zostało włączone. Dotknij, aby otworzyć aplikację.</string>
+    <string name="cause_playback_wedged">Odtwarzanie zawiesiło się w aplikacji</string>
+    <string name="start_failed_wedged">Odtwarzanie zawiesiło się w aplikacji. Wyjdź z aplikacji na kilka sekund, otwórz ją ponownie i włącz monitorowanie.</string>
     <string name="alarm_since">Od %1$s</string>
     <string name="alarm_tone_missing">Dźwięk alarmu nie jest teraz odtwarzany. Telefon wibruje, a aplikacja ponownie uruchamia dźwięk.</string>
     <string name="alarm_tone_missing_volume_zero">Dźwięk alarmu nie jest odtwarzany, bo głośność alarmu jest ustawiona na zero. Telefon wibruje. Zwiększ głośność alarmu, a dźwięk włączy się w ciągu kilku sekund.</string>
@@ -341,6 +343,8 @@
     <string name="notice_resumed_seconds">Monitorowanie było przerwane przez około %1$d s i znowu działa.</string>
     <string name="notice_resumed_minutes">Monitorowanie było przerwane przez około %1$d min i znowu działa.</string>
     <string name="notice_after_error">Aplikacja zatrzymała się po błędzie.</string>
+    <string name="notice_restarting_title">Ponowne uruchamianie monitorowania</string>
+    <string name="notice_restarting_text">Odtwarzanie się zawiesiło, dlatego aplikacja uruchamia się ponownie. Jeśli za minutę ten komunikat nadal tu będzie, nic nie jest monitorowane: otwórz aplikację i włącz monitorowanie.</string>
     <string name="notice_ended_title">Monitorowanie nieoczekiwanie się zakończyło</string>
     <string name="notice_ended_text">W tej chwili nic nie jest monitorowane. Dotknij, aby znowu włączyć monitorowanie.</string>
     <string name="notice_ended_repeated">Aplikacja zatrzymała się kilka razy z rzędu, więc nie włącza już monitorowania samodzielnie. W tej chwili nic nie jest monitorowane. Dotknij, aby je znowu włączyć.</string>
