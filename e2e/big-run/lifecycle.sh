@@ -119,18 +119,34 @@ evidence() { # evidence <label>
 }
 
 # step <name> [-e key value ...]: a step of LifecycleSteps in the running process.
+adb_was_lost() { # adb_was_lost <step>: waits for the connection; true if the step has not begun
+  timeout 30 adb wait-for-device || return 1
+  local log
+  log=$(timeout 60 adb logcat -d -s TestRunner:I) || return 1
+  ! grep -q "started: $1(" <<< "$log" || return 1
+  note "step $1: adb had lost the emulator before the step began; starting it now"
+}
+
 step() {
   local name=$1 output file
   shift
   file="$dir/step-$(printf %02d "$step_count")-$name.txt"
   step_count=$((step_count + 1))
+  timeout 30 adb wait-for-device
   if [[ -z "$(app_pid)" ]]; then
     fail "step $name: the app's process does not run (nothing to attach to)"
     return 1
   fi
-  # waitForActivitiesToComplete=false: the runner would finish the app's activities at the end.
-  output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" \
-    -e waitForActivitiesToComplete false "$@" "$runner" 2>&1 | tr -d '\r')
+  # The connection of adb can drop for a moment ("adb: device offline", "adbd: write failed", 0.7 s in
+  # big run 52875686195). A step that has not begun, so no word of the runner and no line of it in the
+  # log, is started once the connection is back; one that has begun is never started twice.
+  local attempt
+  for attempt in 1 2; do
+    # waitForActivitiesToComplete=false: the runner would finish the app's activities at the end.
+    output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" \
+      -e waitForActivitiesToComplete false "$@" "$runner" 2>&1 | tr -d '\r')
+    ((attempt == 1)) && ! grep -q INSTRUMENTATION <<< "$output" && adb_was_lost "$name" || break
+  done
   echo "$output" > "$file"
   if grep -q '^OK (1 test)' <<< "$output"; then
     note "step $name: passed"
@@ -455,6 +471,8 @@ watch_summary() { # writes a line per look: ms, "alone", "with" or "none"; ends 
     echo "$(date +%s%3N) $(notifications | awk '
       /NotificationRecord\(/ && /groupKey=napreceiver\.notices/ { if (/ id=20 /) summary = 1; else notice = 1 }
       END { print summary ? (notice ? "with" : "alone") : "none" }')"
+    # Ten looks a second are enough for a stretch of 2 s, and leave adb room for the steps.
+    sleep 0.1
   done > "$dir/summary-looks.txt"
 }
 
