@@ -11,7 +11,8 @@ import java.nio.ByteBuffer
  * the memory may be gone, and the write ends the whole app (SIGSEGV), the sound and the alarm with
  * it. So Media3 gets this memory, and [fill] copies the sample into the decoder's buffer only when
  * it is queued, right after asking for that buffer again: a decoder that has failed answers with
- * an exception. What stays is a failure in the middle of that one copy.
+ * an exception. What stays is a failure between that answer and the end of the copy: rare, but
+ * seen in the emulator (spec section 7).
  *
  * Media3 holds one input buffer at a time, so one is enough here. The memory is kept from sample
  * to sample. Used from the playback thread only.
