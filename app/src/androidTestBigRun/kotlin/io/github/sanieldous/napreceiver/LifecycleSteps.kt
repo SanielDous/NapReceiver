@@ -27,6 +27,8 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.NotificationGroups
 import io.github.sanieldous.napreceiver.playback.RestartNotice
 import io.github.sanieldous.napreceiver.playback.RestartingNotice
 import org.junit.Assert.assertEquals
@@ -65,7 +67,7 @@ import java.time.ZoneId
  *
  * Arguments (`-e`): `case` names the case in the evidence; `reminder` (on/off) for `prepare`;
  * `after` (kill, crash, update) for `expectResumed`; `strict` (true/false) for `expectContinued`;
- * `grace` and `detection` (seconds) for `prepare`.
+ * `grace` and `detection` (seconds) for `prepare`, `grace` also for `expectResumed`.
  */
 @RunWith(AndroidJUnit4::class)
 class LifecycleSteps {
@@ -104,7 +106,11 @@ class LifecycleSteps {
         val marker = MonitoringMarker(context)
         assertTrue("the marker still says monitoring runs", marker.wasMonitoring)
         assertEquals("the run is of the stored camera", camera.id, marker.cameraId)
-        assertEquals("the stored setting survived", GRACE_S, SettingsStore(context).load().gracePeriodSeconds)
+        assertEquals(
+            "the stored setting survived",
+            arguments.getString("grace")?.toInt() ?: GRACE_S,
+            SettingsStore(context).load().gracePeriodSeconds,
+        )
         val log = DiagnosticLog.text()
         val expectedLine = if (after == "update") "started after an update of the app" else "started again by Android after the process ended"
         assertTrue("the log says how the service started: $expectedLine", expectedLine in log)
@@ -336,6 +342,81 @@ class LifecycleSteps {
         assertTrue("the service was started by Android", "started again by Android after the process ended" in log)
     }
 
+    /**
+     * F41, issue #395: the process died once too often in a row, the last time under an alarm nobody
+     * acknowledged, at `killedAt`. The process Android started now resumes nothing: it says by an alarm
+     * that monitoring ended. Only the sound is judged here; the host looks at the screen next, and
+     * [endedAlarmStands] at the notifications.
+     */
+    @Test
+    fun expectEndedAlarm() = step("expectEndedAlarm") {
+        val killedAt = checkNotNull(arguments.getString("killedAt")) { "killedAt is missing" }.toLong()
+        waitUntil("the service has decided", killedAt + ALARM_AGAIN_MS - System.currentTimeMillis()) {
+            "started again by Android after the process ended: " in DiagnosticLog.text()
+        }
+        val decided = DiagnosticLog.text().lines().first { "started again by Android after the process ended: " in it }
+        report("log: $decided")
+        assertTrue("the service gives up after these deaths, it does not resume: $decided", "GiveUp" in decided)
+        waitUntil("the alarm that monitoring ended is heard", killedAt + ALARM_AGAIN_MS - System.currentTimeMillis()) {
+            MonitorMode.alarmSounding && Phone.alarmAudibleProblem().isEmpty()
+        }
+        report("the alarm was heard at the latest ${System.currentTimeMillis() - killedAt} ms after the death")
+        assertEquals("the title of the alarm", context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
+        assertEquals("the cause of the alarm", context.getString(R.string.cause_ended_repeated), MonitorMode.causeText)
+        assertEquals("monitoring is off", WatchdogState.OFF, MonitorMode.state)
+        assertFalse("nothing was resumed", "resuming monitoring" in DiagnosticLog.text())
+    }
+
+    /**
+     * The alarm of [expectEndedAlarm] at every look over [ENDED_WATCH_MS], past the 3 s after which
+     * Android 16 bundles: exactly one notification of an alarm, under the id of this one, neither
+     * bundled nor made silent; beside it the notice, quiet and without an alarm screen of its own.
+     */
+    @Test
+    fun endedAlarmStands() = step("endedAlarmStands") {
+        val until = SystemClock.elapsedRealtime() + ENDED_WATCH_MS
+        var looks = 0
+        while (SystemClock.elapsedRealtime() < until) {
+            looks++
+            val shown = AppGroups.shown(notifications)
+            val alarms = notifications.activeNotifications.filter { it.notification.channelId == NotificationChannels.ALARM }
+            assertEquals("one notification of an alarm stands:\n$shown", 1, alarms.size)
+            val alarm = alarms.single()
+            assertTrue("it is the one of this alarm:\n$shown", AppGroups.isTheEndedAlarm(alarm))
+            assertEquals("its title", MonitorMode.alarmTitle, alarm.notification.extras.getString(Notification.EXTRA_TITLE))
+            assertNotNull("it has the alarm screen", alarm.notification.fullScreenIntent)
+            assertEquals("Android did not make it silent:\n$shown", 0, alarm.notification.flags and FLAG_SILENT)
+            assertTrue("Android bundled nothing:\n$shown", AppGroups.autoGrouped(notifications).isEmpty())
+            val notice = notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification
+                ?: throw AssertionError("the notice that monitoring ended stands beside the alarm:\n$shown")
+            assertEquals("the notice is quiet", Notification.GROUP_ALERT_SUMMARY, notice.groupAlertBehavior)
+            assertTrue("the notice has no alarm screen", notice.fullScreenIntent == null)
+            assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+            SystemClock.sleep(LOOK_MS)
+        }
+        report("$looks looks, one notification of the alarm (11) and the quiet notice (7) at each")
+        assertEquals("the alarm is audible", "", Phone.alarmAudibleProblem())
+    }
+
+    /** "Acknowledge" ends the alarm of [expectEndedAlarm]; the notice stays, monitoring stays off. */
+    @Test
+    fun acknowledgeEnded() = step("acknowledgeEnded") {
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is silent", 10_000) { !MonitorMode.alarmSounding && Phone.alarmPlayers().none { Phone.started(it) } }
+        waitUntil("no notification of an alarm stands", ALARM_GONE_MS) {
+            notifications.activeNotifications.none { it.notification.channelId == NotificationChannels.ALARM }
+        }
+        val until = SystemClock.elapsedRealtime() + ALARM_STAYS_AWAY_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            val shown = AppGroups.shown(notifications)
+            assertFalse("the alarm stays acknowledged", MonitorMode.alarmSounding)
+            assertTrue("only the notice and its summary stand:\n$shown", notifications.activeNotifications.all { it.id in setOf(Interruption.NOTIFICATION_ID, NotificationGroups.SUMMARY_ID) })
+            assertTrue("the notice stays:\n$shown", notifications.activeNotifications.any { it.id == Interruption.NOTIFICATION_ID })
+            SystemClock.sleep(LOOK_MS)
+        }
+        assertEquals("monitoring stays off", WatchdogState.OFF, MonitorMode.state)
+    }
+
     private fun alarmStarts(): List<String> = DiagnosticLog.text().lines().filter { "Watchdog: alarm, cause" in it }
 
     private fun processStartedAt(): Long =
@@ -545,6 +626,12 @@ class LifecycleSteps {
         const val ALARM_WATCH_MS = 6_000L
         const val ALARM_GONE_MS = 2_000L
         const val ALARM_STAYS_AWAY_MS = 4_000L
+
+        /** Past the 3 s after a post when Android 16 looks for something to bundle, with room. */
+        const val ENDED_WATCH_MS = 6_000L
+
+        /** Hidden: `Notification.FLAG_SILENT`. */
+        const val FLAG_SILENT = 0x20000
         const val LOOK_MS = 100L
         const val DAY_MS = 86_400_000L
 
