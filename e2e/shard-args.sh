@@ -33,6 +33,7 @@ package=io.github.sanieldous.napreceiver
 # shard 6. Expected then: shard 5 about 1045 s, shard 6 about 1000 s, and 1115 s with
 # AlarmScreenCloseE2eTest and BasicSignInE2eTest. LeaveHintE2eTest (24 s) went from shard 2 to 3:
 # with the longer ResumeAfterDeathTest shard 2 had 1066 s in CI 52787097942, shard 3 872 s.
+# FailedDecoderCrashE2eTest (#336, about 30 s) went to shard 4, the shortest.
 # Budget: e2e/junit-summary.py --budget fails a shard of the pull requests whose tests take more
 # than 1140 s (19 minutes, about 23 on the clock), so that a shard is rebalanced before it reaches
 # the limit of its job. e2e/test_shard_args.py checks that every class runs in exactly one shard.
@@ -113,6 +114,7 @@ shard4=(
   NotificationPictureE2eTest
   AlarmToneE2eTest
   SoundLagE2eTest
+  FailedDecoderCrashE2eTest
 )
 shard5=(
   CameraSetupUiTest

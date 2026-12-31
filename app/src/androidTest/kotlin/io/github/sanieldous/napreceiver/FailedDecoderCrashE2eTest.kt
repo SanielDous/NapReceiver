@@ -81,8 +81,11 @@ class FailedDecoderCrashE2eTest {
                 } finally {
                     adapter.release()
                 }
-                // Only the emulator images whose decoder fails by itself can show anything.
-                if (round == 1) assumeTrue("the H.265 decoder of this image decodes: ${decoder.name}", outcome != null)
+                // Only a decoder that fails by itself can show anything. The image of API 37.2 decodes
+                // H.265; on the older ones a decoder that does not fail is a finding, no skip.
+                if (round == 1 && Build.VERSION.SDK_INT >= ANDROID_17) {
+                    assumeTrue("the H.265 decoder of this image decodes: ${decoder.name}", outcome != null)
+                }
                 errors.merge(outcome ?: "no failure", 1, Int::plus)
                 if (round % LOG_EVERY == 0 || round <= FIRST_ROUNDS) {
                     Log.i(TAG, "$mode: survived $round decoder failures, $writes writes, ${SystemClock.elapsedRealtime() - startedAt} ms, $errors")

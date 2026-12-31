@@ -7,3 +7,4 @@ SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission exists fr
 StoreScreenshotsTest.*                                   the store screenshots are taken by store-screenshots.yml only
 ReleaseSmokeTest.*                                       runs only in the release smoke job of ci.yml (argument releaseSmoke=true)
 AudibleSoundE2eTest.*                                    runs only in audible-sound.yml (argument audibleSound=true), with the host ear
+FailedDecoderCrashE2eTest.*                              the image of API 37.2 decodes H.265, so no decoder fails there; pull requests run API 36
