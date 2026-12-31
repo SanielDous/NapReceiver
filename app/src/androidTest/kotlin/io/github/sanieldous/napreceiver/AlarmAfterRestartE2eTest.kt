@@ -404,6 +404,9 @@ class AlarmAfterRestartE2eTest {
         // Each restart from a calm rate of posts, whatever run ended just before: the end of one run
         // and the resume of the next with its alarm are more posts at once than Android takes, and
         // it dropped an update of the ongoing notification (CI 52787097942, 6 posts a second).
+        // A real death does not need this calm: planning the restart, Android itself removes the
+        // service's ongoing notification, so that the new process posts it as a new one, which is
+        // never dropped, and about a second passes until then. The death simulated here lacks both.
         SystemClock.sleep(RATE_FALLS_MS)
         notifications.notify(
             ALARM_ID,
