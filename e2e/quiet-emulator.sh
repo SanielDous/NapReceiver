@@ -12,6 +12,25 @@
 # not harmless: see "Wi-Fi scans" below.
 set -uo pipefail
 
+# Android's measurement of janky animations. By default it is on only in debuggable builds, as the
+# images are, and on Android 16 it can end SystemUI: "decStrong() called on ... too many times" in
+# SurfaceControl.nativeSurfaceFlushJankData, called by FrameTracker on the thread of the window
+# animations (big run 52875686195). SystemUI then drops the lock screen and the notifications it showed,
+# in the middle of a test. The switch is the one of InteractionJankMonitor. Alone it did not last:
+# SystemUI measured again minutes later (trials 477, 479 and 480), so the sync of such flags from
+# outside is switched off first. The big run counts what SystemUI still measures (jank.txt, verdict.py).
+# Before anything here changes the screen: a measurement that has begun goes on for up to 10 s (trial
+# 52925927831: one of the screen going off below ran out 8 s after the switch).
+adb shell device_config set_sync_disabled_for_tests persistent > /dev/null 2>&1
+echo "Sync of Android's flags: $(adb shell device_config get_sync_disabled_for_tests 2>&1 | tr -d '\r' | head -1)"
+adb shell device_config put interaction_jank_monitor enabled false > /dev/null 2>&1
+jank="$(adb shell device_config get interaction_jank_monitor enabled 2>&1 | tr -d '\r')"
+if [ "$jank" = "false" ]; then
+  echo "Measurement of janky animations: switched off"
+else
+  echo "::warning::Could not switch off the measurement of janky animations: $jank"
+fi
+
 for package in com.google.android.googlequicksearchbox com.google.android.settings.intelligence; do
   if result="$(adb shell pm disable-user --user 0 "$package" 2>&1)"; then
     echo "$result"
@@ -76,23 +95,6 @@ if result="$(adb shell cmd notification set_dnd off 2>&1)"; then
   echo "Do not disturb off${result:+: $result}"
 else
   echo "::warning::Could not switch off Do not disturb: $result"
-fi
-
-# Android's measurement of janky animations. By default it is on only in debuggable builds, as the
-# images are, and on Android 16 it can end SystemUI: "decStrong() called on ... too many times" in
-# SurfaceControl.nativeSurfaceFlushJankData, called by FrameTracker on the thread of the window
-# animations (big run 52875686195). SystemUI then drops the lock screen and the notifications it showed,
-# in the middle of a test. The switch is the one of InteractionJankMonitor. Alone it did not last:
-# SystemUI measured again minutes later (trials 477, 479 and 480), so the sync of such flags from
-# outside is switched off first. The big run counts what SystemUI still measures (jank.txt, verdict.py).
-adb shell device_config set_sync_disabled_for_tests persistent > /dev/null 2>&1
-echo "Sync of Android's flags: $(adb shell device_config get_sync_disabled_for_tests 2>&1 | tr -d '\r' | head -1)"
-adb shell device_config put interaction_jank_monitor enabled false > /dev/null 2>&1
-jank="$(adb shell device_config get interaction_jank_monitor enabled 2>&1 | tr -d '\r')"
-if [ "$jank" = "false" ]; then
-  echo "Measurement of janky animations: switched off"
-else
-  echo "::warning::Could not switch off the measurement of janky animations: $jank"
 fi
 
 # A freshly created emulator has no default alarm tone until its first media scan, which starts
