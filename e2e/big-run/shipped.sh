@@ -18,13 +18,16 @@
 # ended" (big run 53046673016) or, worse, as "no alarm stands". Such a look is taken again, at most twice, and
 # noted; without an answer the case is red. Only looks: nothing that does something is ever repeated.
 sh() {
+  # The clean-up after the last case looks too, outside any case.
+  local where=${dir:-$out}
   case "$*" in
+    "dumpsys battery "*) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
     "dumpsys "* | "pidof "* | "su 0 cat "* | "su 0 ls "* | "su 0 sh -c 'cat "*) ;;
     *) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
   esac
   local answer code try
   for try in 1 2 3; do
-    answer=$(timeout 120 adb shell "$*; code=\$?; echo; echo \"end-of-look \$code\"" 2> "$dir/look-error.txt")
+    answer=$(timeout 120 adb shell "$*; code=\$?; echo; echo \"end-of-look \$code\"" 2> "$where/look-error.txt")
     code=$?
     answer=${answer//$'\r'/}
     if [[ "${answer##*$'\n'}" =~ ^end-of-look\ ([0-9]+)$ ]]; then
@@ -35,12 +38,12 @@ sh() {
     fi
     # A look that ran into its time limit is no lost connection: it may be the phone that hangs.
     ((code != 124)) || break
-    echo "adb gave no whole answer to \"$*\" (try $try, exit $code): $(head -n 1 "$dir/look-error.txt")" >> "$dir/system-out.txt"
+    echo "adb gave no whole answer to \"$*\" (try $try, exit $code): $(head -n 1 "$where/look-error.txt")" >> "$where/system-out.txt"
     timeout 30 adb wait-for-device
   done
   # Not by `fail`: its words would become the answer.
-  echo "FAILED: adb gave no whole answer to \"$*\" (exit $code)" >> "$dir/system-out.txt"
-  [[ -s "$dir/failure.txt" ]] || echo "adb gave no whole answer to \"$*\" (exit $code)" > "$dir/failure.txt"
+  echo "FAILED: adb gave no whole answer to \"$*\" (exit $code)" >> "$where/system-out.txt"
+  [[ -s "$where/failure.txt" ]] || echo "adb gave no whole answer to \"$*\" (exit $code)" > "$where/failure.txt"
   return 1
 }
 

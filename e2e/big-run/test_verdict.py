@@ -567,13 +567,13 @@ eval "$*"
 """
 
 
-def look(command, lost=0, pids="4738", half=""):
+def look(command, lost=0, pids="4738", half="", folder_of="dir"):
     """What `sh <command>` of shipped.sh answers: the answer, the exit code, the calls of adb, the failure."""
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "adb").write_text(FAKE_ADB, encoding="utf-8", newline="\n")
         Path(folder, "adb").chmod(0o755)
         guard = re.search(r"^sh\(\) \{\n.*?^\}\n", (HERE / "shipped.sh").read_text(encoding="utf-8"), re.M | re.S).group(0)
-        Path(folder, "look.sh").write_text(f"set -o pipefail\nPATH=$PWD:$PATH\ndir=.\n{guard}sh {command}\n", encoding="utf-8", newline="\n")
+        Path(folder, "look.sh").write_text(f"set -uo pipefail\nPATH=$PWD:$PATH\n{folder_of}=.\n{guard}sh {command}\n", encoding="utf-8", newline="\n")
         done = subprocess.run(["bash", "look.sh"], cwd=folder, capture_output=True, text=True,
                               env={**os.environ, "LOST": str(lost), "PIDS": pids, "HALF": half})
         failure = Path(folder, "failure.txt")
@@ -591,7 +591,8 @@ check("a look is taken again when adb lost the emulator, also in the middle of t
 check("a process that died or was replaced during the loss is seen",
       look("pidof app", lost=1, pids="none") == ("", 1, 2, "") and look("pidof app", lost=1, pids="9999") == ("9999", 0, 2, ""))
 check("no answer at all is a failure, not \"none\"", (lambda a: a[:3] == ("", 1, 3) and "no whole answer" in a[3])(look("dumpsys notification", lost=9)))
-check("what is no look is never repeated", look("input tap 1 1", lost=1) == ("", 1, 1, ""))
+check("what is no look is never repeated", all(look(command, lost=1) == ("", 1, 1, "") for command in ("input tap 1 1", "dumpsys battery reset")))
+check("the clean-up after the last case looks too, outside any case", look("dumpsys power", lost=1, folder_of="out") == ("one\ntwo", 0, 2, ""))
 check("the counter-proof of the shipped APK is a job on it",
       [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
       == [("release", "shipped", "kill-under-alarm")])
