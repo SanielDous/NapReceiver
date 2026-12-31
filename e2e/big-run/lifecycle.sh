@@ -773,7 +773,7 @@ case_update-to-minified() {
   camera_back
   a uninstall "$pkg.test" > /dev/null 2>&1
   a uninstall "$pkg" > /dev/null 2>&1
-  return $result
+  return "$result"
 }
 
 update_to_minified() {
@@ -797,8 +797,10 @@ update_to_minified() {
   # The camera's address stands there without credentials, which are encrypted: nothing secret.
   printf '%s\n' "$cameras" > "$dir/cameras-before.txt"
   printf '%s\n' "$settings" > "$dir/settings-before.txt"
-  grep -q 'ALWAYS_MAXIMUM' <<< "$settings" && grep -q '\.password"' <<< "$cameras" ||
-    { fail "the stored files could not be read before the update; the case would prove nothing"; return 1; }
+  if ! grep -q 'ALWAYS_MAXIMUM' <<< "$settings" || ! grep -q '\.password"' <<< "$cameras"; then
+    fail "the stored files could not be read before the update; the case would prove nothing"
+    return 1
+  fi
 
   since=$(host_now)
   sleep 1
