@@ -214,7 +214,8 @@ class LicencesUiTest {
         compose.setContent { Host("en") }
         compose.onNodeWithTag("settings_search").performClick()
         compose.onNodeWithTag("settings_search_field").performTextInput("licence")
-        compose.onNodeWithTag("settings_search_result_licences").assertTextContains("Licences").performClick()
+        compose.onNodeWithTag("settings_search_result_licences").assertTextContains("Licences")
+        compose.tapWhenAtRest("settings_search_result_licences")
         compose.onNodeWithTag("settings_licences").assertIsDisplayed()
     }
 

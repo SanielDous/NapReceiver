@@ -31,3 +31,6 @@ Thumbs.db
 
 # Release tooling (.github/release)
 node_modules/
+
+# Python
+__pycache__/

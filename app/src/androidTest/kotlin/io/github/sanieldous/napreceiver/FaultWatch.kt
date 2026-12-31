@@ -105,6 +105,19 @@ class FaultWatch(
     private fun stateAt(atMs: Long, initial: WatchdogState): WatchdogState =
         changes.lastOrNull { it.atMs <= atMs }?.to ?: initial
 
+    /**
+     * Whether the sound or the data had been missing for the detection time and came back only just
+     * before [atMs]: the app decides at its tick and publishes the state after it, so the first buffer
+     * after a gap can arrive between the decision and the poll that sees it. In big run 52834706310
+     * the app logged "no sound played for 3051 ms" and the sound came back in that same poll.
+     */
+    private fun missingUntilJustBefore(atMs: Long): Boolean {
+        val longEnough = detectionMs - EARLY_TOLERANCE_MS
+        val justBefore = atMs - EARLY_TOLERANCE_MS
+        return gaps.any { it.ms >= longEnough && it.toMs in justBefore..atMs } ||
+            dataGapsOver?.invoke(longEnough, justBefore, atMs).orEmpty().any { it[1] in justBefore..atMs }
+    }
+
     /** What broke the rules of the class, up to now; empty when nothing did. */
     fun problems(initial: WatchdogState = WatchdogState.CONNECTED): List<String> {
         val now = SystemClock.elapsedRealtime()
@@ -116,6 +129,7 @@ class FaultWatch(
             if (sessionEndsAllowed || change.silentForMs >= detectionMs - EARLY_TOLERANCE_MS) continue
             val noDataForMs = dataSilentForMs?.invoke(change.atMs)
             if (noDataForMs != null && noDataForMs >= detectionMs - EARLY_TOLERANCE_MS) continue
+            if (missingUntilJustBefore(change.atMs)) continue
             found += "F19: ${change.from} -> ${change.to} after only ${change.silentForMs} ms without decoded sound " +
                 (noDataForMs?.let { "and $it ms without data " } ?: "") +
                 "(detection time $detectionMs ms), ${change.atMs - startedAtMs} ms into the watch"
@@ -179,7 +193,7 @@ class FaultWatch(
         /** Shorter breaks are the rhythm of the decoder, not a gap. */
         const val MIN_GAP_MS = 100L
 
-        /** The poll of this watch and the thread that publishes the state. */
+        /** The poll of this watch and the thread that publishes the state; also for what came back in between. */
         const val EARLY_TOLERANCE_MS = 300L
 
         /**

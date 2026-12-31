@@ -147,7 +147,7 @@ class PictureInPictureLifecycleE2eTest {
             val decoders = firstFrames()
             val buffers = meter.totalBuffers
             val frames = MonitorService.shownVideoFrames
-            val sound = SoundWatch(meter)
+            val sound = SoundWatch(meter, relay())
 
             // Paused, as in the small window, for longer than the delay of the change to the background.
             scenario().moveToState(Lifecycle.State.STARTED)

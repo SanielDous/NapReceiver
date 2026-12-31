@@ -19,7 +19,8 @@ import kotlin.math.sin
  * The ear at the emulator's speaker (review of the tests, G1): `e2e/host-ear.py` on the runner
  * records what the emulator plays into PulseAudio, behind Android's mixer and its volumes, and
  * answers over a plain TCP connection. The emulator reaches the runner as 10.0.2.2. Only the
- * workflow `audible-sound.yml` starts it; see `e2e/host-ear-setup.sh`.
+ * workflow `audible-sound.yml` starts it (see `e2e/host-ear-setup.sh`), and the big run for its
+ * probe of the real delay to the speaker (`EarDelayProbeTest`, started by `e2e/big-run/suite.sh`).
  */
 internal object HostEar {
 
@@ -86,6 +87,32 @@ internal object HostEar {
     fun mark(text: String) {
         Log.i(TAG, "mark: $text")
         ask("mark ${text.replace('\n', ' ')}", ANSWER_MARGIN_MS)
+    }
+
+    /** Like [mark], and returns the mark's place in the recording (s since the ear started). */
+    fun markAt(text: String): Double {
+        Log.i(TAG, "mark: $text")
+        val answer = ask("mark ${text.replace('\n', ' ')}", ANSWER_MARGIN_MS)
+        return answer.removePrefix("ok ").toDoubleOrNull() ?: error("the ear answered the mark with \"$answer\"")
+    }
+
+    /** When the camera's 1000 Hz tone stopped after a mark; see "tonestop" in host-ear.py. */
+    data class ToneStop(val toneBeforeDbfs: Double, val controlBeforeDbfs: Double, val stopMs: Long?, val file: String) {
+        /** The camera's tone was heard in the 500 ms before the mark, by the limits of [Heard.toneHeard]. */
+        val toneBefore: Boolean
+            get() = toneBeforeDbfs >= TONE_AUDIBLE_DBFS && toneBeforeDbfs - controlBeforeDbfs >= TONE_OVER_CONTROL_DB
+    }
+
+    /** Waits until the recording reaches [fromS] + [withinMs] and tells when the camera's tone stopped after [fromS]. */
+    fun toneStop(fromS: Double, withinMs: Long): ToneStop {
+        val answer = JSONObject(ask("tonestop $fromS $withinMs", withinMs + ANSWER_MARGIN_MS))
+        check(!answer.has("error")) { "the ear answered: ${answer.getString("error")}" }
+        return ToneStop(
+            toneBeforeDbfs = answer.getDouble("toneBeforeDbfs"),
+            controlBeforeDbfs = answer.getDouble("controlBeforeDbfs"),
+            stopMs = if (answer.isNull("stopMs")) null else answer.getLong("stopMs"),
+            file = answer.getString("file"),
+        ).also { Log.i(TAG, "tone stop after $fromS s: $it") }
     }
 
     /**
@@ -180,8 +207,17 @@ internal object HostEar {
      * driver fails now and then for half a minute ("pcm_writei failed", the speaker silent): the
      * runs of #272 failed only then, in their first round. Measuring starts once the instrument
      * works; if it never does, the failure says so, and no test blames the app.
+     *
+     * [whilePlaying] runs once the speaker is steady, while the test's tone still plays, so that
+     * the output stream stays open into what it starts (the ear probe starts the app's player
+     * there): a stream that closes and opens again can find the driver failed anew.
      */
-    fun waitUntilTheSpeakerIsSteady(context: Context, seconds: Int = STEADY_SECONDS, settleMs: Long = SETTLE_MS) {
+    fun waitUntilTheSpeakerIsSteady(
+        context: Context,
+        seconds: Int = STEADY_SECONDS,
+        settleMs: Long = SETTLE_MS,
+        whilePlaying: () -> Unit = {},
+    ) {
         val audio = context.getSystemService(AudioManager::class.java)
         val volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
@@ -210,6 +246,7 @@ internal object HostEar {
                     track.play()
                 }
             }
+            if (steady >= seconds) whilePlaying()
         } finally {
             track.stop()
             track.release()
