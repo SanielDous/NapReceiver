@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Debug
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
@@ -13,6 +14,8 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -46,6 +49,11 @@ import java.io.File
  * Each one must end in the state the spec names, within its limit, and between them the state
  * must stay CONNECTED: any other state outside an outage is a false alarm or a stuck state.
  *
+ * Every alarm wakes the phone, as it should; the script then switches the screen off again, as
+ * somebody does who goes back to bed, and every sample checks that it is off and that no screen
+ * of the app is visible. Until issue #416 the screen stayed on after the first alarm, with the
+ * picture in the small window over the home screen, for the rest of the two hours.
+ *
  * Bounds, from the first measured runs (README of e2e/big-run, "Soak bounds"): each sample is
  * taken once a minute; the baseline is the sample after the first [WARM_UP_MS], once everything
  * that is created once exists. The test writes all samples to soak-samples.csv for the artifact.
@@ -69,6 +77,7 @@ class SoakE2eTest {
     private val samples = File(folder, "soak-samples.csv")
     private val events = File(folder, "soak-events.txt")
     private val fdFile = File(folder, "soak-fds.txt")
+    private val fdMinutes = File(folder, "soak-fds-by-minute.txt")
 
     /** Every state seen while polling, with the time; a stuck or false state shows here. */
     private val transitions = mutableListOf<Pair<Long, WatchdogState>>()
@@ -91,6 +100,7 @@ class SoakE2eTest {
         samples.writeText("minute,state,pss_kb,heap_kb,threads,players,fds,app_wake_locks\n")
         events.writeText("")
         fdFile.writeText("")
+        fdMinutes.writeText("")
     }
 
     @After
@@ -137,9 +147,7 @@ class SoakE2eTest {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitFor("monitoring connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Scenario 14: in the background, with the screen off.
-        shell("input keyevent KEYCODE_HOME")
-        SystemClock.sleep(SETTLE_MS)
-        shell("input keyevent KEYCODE_SLEEP")
+        toBackgroundWithScreenOff()
         // The change to the background stream (F10) may take a moment; after it, only CONNECTED counts.
         val settledBy = SystemClock.elapsedRealtime() + BACKGROUND_SETTLE_MS
         while (SystemClock.elapsedRealtime() < settledBy) {
@@ -161,14 +169,18 @@ class SoakE2eTest {
             if (now >= nextSampleAt) {
                 val sample = sample()
                 taken += sample
+                fdKinds("minute ${sample.minute}, after $round rounds", fdMinutes)
+                assertBackgroundWithScreenOff()
                 roundsAt += round
                 if (baseline == null && now - startedAt >= WARM_UP_MS) baseline = sample
                 assertHeldWakeLock(sample)
                 nextSampleAt += MINUTE_MS
             }
             if (now >= nextEventAt && endAt - now > LONGEST_EVENT_MS) {
-                OUTAGES[round % OUTAGES.size].let { outage -> play(outage, round) }
+                val outage = OUTAGES[round % OUTAGES.size]
+                play(outage, round)
                 round++
+                if (outage.alarm) toBackgroundWithScreenOff()
                 nextEventAt = SystemClock.elapsedRealtime() + eventEveryMs
             } else {
                 steady()
@@ -181,7 +193,8 @@ class SoakE2eTest {
         note("end of monitoring: $end")
         fdChange("the soak (from after the first alarm to the end of monitoring)", afterAlarm, fdKinds("end of monitoring"))
         // Even a short run (the counter-proof) is held to the bounds against its first sample.
-        assertBounds(baseline ?: taken.first(), end, fdsPerCycle(taken, roundsAt, round))
+        // A broken bound is reported at the end, so that the run still says what is left after it.
+        val bounds = runCatching { assertBounds(baseline ?: taken.first(), end, fdsPerCycle(taken, roundsAt, round)) }
 
         // After the end: no player, no wake lock and no socket of the run is left.
         shell("input keyevent KEYCODE_WAKEUP")
@@ -202,6 +215,37 @@ class SoakE2eTest {
             "threads after the end: ${after.threads}, after the warm-up: ${before.threads} (bound +$THREADS_AFTER_END)",
             after.threads <= before.threads + THREADS_AFTER_END,
         )
+        bounds.getOrThrow()
+    }
+
+    /** Back to the home screen and the screen off, at the start and after every alarm, which wakes the phone. */
+    private fun toBackgroundWithScreenOff() {
+        shell("input keyevent KEYCODE_HOME")
+        SystemClock.sleep(SETTLE_MS)
+        shell("input keyevent KEYCODE_SLEEP")
+        waitFor("the screen is off and no screen of the app is visible", UI_MS) { !screenOn() && visibleActivities().isEmpty() }
+    }
+
+    /** Scenario 14: what is measured is monitoring in the background with the screen off. */
+    private fun assertBackgroundWithScreenOff() {
+        val visible = visibleActivities()
+        if (screenOn() || visible.isNotEmpty()) {
+            throw AssertionError("not in the background with the screen off: screen on ${screenOn()}, visible: $visible\n${history()}")
+        }
+    }
+
+    private fun screenOn(): Boolean = context.getSystemService(PowerManager::class.java).isInteractive
+
+    /** The app's activities not stopped; one in the small window (picture-in-picture) is PAUSED. */
+    private fun visibleActivities(): List<String> {
+        val found = mutableListOf<String>()
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            listOf(Stage.STARTED, Stage.RESUMED, Stage.PAUSED).forEach { stage ->
+                monitor.getActivitiesInStage(stage).forEach { found += "${it.javaClass.simpleName} $stage" }
+            }
+        }
+        return found
     }
 
     /** Between the outages: monitoring must stay connected, nothing else. */
@@ -383,18 +427,18 @@ class SoakE2eTest {
     }
 
     /**
-     * The open files of the process by kind, written to soak-fds.txt: sockets, pipes, the kinds of
+     * The open files of the process by kind, written to [file] (soak-fds.txt): sockets, pipes, the kinds of
      * anon_inode (eventfd, sync_file, dmabuf, ...), memfd by name, device nodes by path, other
      * files by their first two path parts. The test runs in the app's process, so these are the
      * app's files (plus the test runner's, which do not change during the soak).
      */
-    private fun fdKinds(label: String): Map<String, Int> {
+    private fun fdKinds(label: String, file: File = fdFile): Map<String, Int> {
         val kinds = (File("/proc/self/fd").list() ?: emptyArray())
             .mapNotNull { runCatching { Os.readlink("/proc/self/fd/$it") }.getOrNull() }
             .groupingBy { fdKind(it) }
             .eachCount()
             .toSortedMap()
-        fdFile.appendText(
+        file.appendText(
             "open files, $label: ${kinds.values.sum()}\n" + kinds.entries.joinToString("") { "  ${it.value}\t${it.key}\n" } + "\n",
         )
         return kinds

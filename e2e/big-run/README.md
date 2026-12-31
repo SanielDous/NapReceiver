@@ -402,16 +402,23 @@ for the app. The warm-up before the soak includes an alarm and its end: the firs
 process opens about 125 files that stay (trial 12, run 51376690700: 167 to 292 at the first alarm,
 never above 295 in the two hours after). The baseline is the sample after the first ten minutes,
 once everything that is created once exists; heap, PSS and threads at the end are compared with
-it. Open files swing with the kind of the last outage (246 to 295 within one cycle of the script),
+it. Open files swung with the kind of the last outage (246 to 295 within one cycle of the script,
+measured while the screen still stayed on after the first alarm, issue #416),
 so for them the highest count of the first full cycle (every kind of outage once) is compared with
 the highest of the last full cycle; a run shorter than two cycles (the counter-proof's short soak)
 does not judge them while monitoring, only after the end. What the open files are is listed by kind
 (sockets, pipes, anon_inode kinds, memfd names, device nodes, files by path) before and after the
 first alarm, at the end of monitoring and after it, in `soak-fds.txt` and the job summary, with the
-changes in `soak-events.txt`: files that should close with the alarm show there. While monitoring,
+changes in `soak-events.txt` and the list of every sample in `soak-fds-by-minute.txt`: files that should close with the alarm show there. While monitoring,
 the monitor's wake lock
 `napreceiver:monitor` must be held at every sample. After the end, no player and no wake lock of the
 app may be left, and threads and open files must be back near the sample before the start.
+
+Every alarm wakes the phone. The script then goes back to the home screen and switches the screen
+off, and every sample checks both (issue #416): otherwise the picture plays on in the small window
+for the rest of the run, which is not scenario 14. So no sample has a video decoder. Where one runs,
+its input buffer counts about 6 MB in the Java heap (#407), room a real leak would then not have
+under the heap bound.
 
 The bounds (constants at the end of the class) are the growth measured over the first full runs,
 doubled and rounded up, so that a run that leaks shows while normal variation does not.
