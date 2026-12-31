@@ -9,6 +9,7 @@ import android.media.AudioPlaybackConfiguration
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -127,6 +128,7 @@ internal object Phone {
         waitFor("the lock screen is gone", SCREEN_MS) {
             val locked = keyguardLocked()
             if (locked && SystemClock.elapsedRealtime() - askedAt >= UNLOCK_AGAIN_MS) {
+                if (askedAt != 0L) Log.w("Phone", "the lock screen stayed, asking again for it to go")
                 shell("wm dismiss-keyguard")
                 askedAt = SystemClock.elapsedRealtime()
             }

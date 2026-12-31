@@ -793,6 +793,38 @@ check("a problem beside it stands under other failures, so the job is not restar
 code, text = run_report([green_job])
 check("a run without such a failure has no restart section", "May be restarted" not in text)
 
+# The measurement of janky animations: SystemUI's lines count, those of the app and the launcher do not.
+def jank_report(states, lines, steps=""):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        runs(root, [[A]])
+        (root / "rep-1" / "jank.txt").write_text(states, encoding="utf-8")
+        if steps:
+            (root / "rep-1" / "restarted-steps.txt").write_text(steps, encoding="utf-8")
+        (root / "rep-1" / "logcat.txt").write_text(
+            "".join(f"12-31 06:52:02.199  {pid}  1153 E FrameTracker: force finish cuj\n" for pid in lines), encoding="utf-8")
+        return verdict.judge_job(verdict.read_runs(root, 1), "versions@36", [], [])
+
+
+OFF = "systemui=1017 enabled=false\n"
+quiet = jank_report(OFF + OFF, [4572, 1265])
+text = "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, quiet))
+check("lines of other processes are no measurement of SystemUI", quiet["jank_measured"] == [[1, 0, "false"]] and "stayed off in SystemUI" in text)
+ran = jank_report(OFF + "systemui=2044 enabled=false\n", [1017, 2044, 4572])
+check("lines of SystemUI count, also of one that was started anew", ran["jank_measured"] == [[1, 2, "false"]] and ran["verdict"] == "green")
+turned = jank_report(OFF + "systemui=1017 enabled=true\n", [])
+code, text = run_report([entry(quiet, name="held"), entry(ran, name="ran"), entry(turned, name="turned")])
+check("the report names the jobs where it did not stay off, and stays green",
+      code == 0 and "stayed off in 1 of 3 jobs" in text and "- ran: **" in text and "- turned: **" in text and "- held:" not in text)
+check("without jank.txt nothing is said", log_report([])["jank_measured"] == [])
+
+# Repeat 52917252981: a step started once more, and the report said plain green.
+again = jank_report(OFF, [], steps="wedge-open: step wedge\n")
+code, text = run_report([entry(again, name="3 Real lifecycle, API 36")])
+check("a step that was started once more stands in the job's summary and in a green report",
+      code == 0 and "- 3 Real lifecycle, API 36: run 1, wedge-open: step wedge" in text
+      and "run 1, wedge-open: step wedge" in "\n".join(verdict.job_markdown({"name": "x", "runs": 1}, again)))
+
 # The ear's "tonestop" (e2e/host-ear.py), on a made-up recording: the camera's tone, which stops
 # 800 ms after the mark and comes back 1.5 s later.
 spec = importlib.util.spec_from_file_location("host_ear", HERE.parent / "host-ear.py")

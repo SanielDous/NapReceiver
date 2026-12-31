@@ -10,6 +10,7 @@
 #   <out>/rep-<k>/logcat.txt.gz  the whole logcat of the device during the run
 #   <out>/rep-<k>/recordings/    the screen, in pieces of 3 minutes, only of a run with a failure
 #   <out>/rep-<k>/connectivity.txt  the networks of the device before the run
+#   <out>/rep-<k>/jank.txt          SystemUI's process and Android's measurement of janky animations
 #   <out>/rep-<k>/wifi-path.txt     whether the Wi-Fi reached the host before the run (emulator.sh wifi-path)
 #
 # Usage: suite.sh <runs> <out> <Gradle task> [Gradle argument ...]
@@ -40,6 +41,12 @@ record() {
     adb shell rm -f "/sdcard/bigrun-rec-$(printf %04d $((piece - 8))).mp4" > /dev/null 2>&1 || true
     piece=$((piece + 1))
   done
+}
+
+# Before and after a run: the switch of quiet-emulator.sh, and the process whose lines in the log tell
+# verdict.py whether it held (it can end SystemUI in the middle of a test).
+jank_state() {
+  echo "systemui=$(adb shell pidof com.android.systemui 2> /dev/null | tr -d '\r') enabled=$(adb shell device_config get interaction_jank_monitor enabled 2>&1 | tr -d '\r' | head -1)"
 }
 
 # An image listed in images.txt as reporting its play position late gets the argument the lag tests
@@ -85,6 +92,7 @@ for k in $(seq 1 "$runs"); do
   # verdict.py names a failure with ENETUNREACH in a run without that path after the environment.
   bash "$(dirname "$0")/emulator.sh" wifi-path > "$run/wifi-path.txt" 2>&1 || true
   adb shell rm -rf /sdcard/bigrun-rec-\*.mp4 "$evidence_dir" > /dev/null 2>&1 || true
+  jank_state > "$run/jank.txt"
   adb logcat -c || true
   echo on > "$recording_flag"
   record &
@@ -98,6 +106,7 @@ for k in $(seq 1 "$runs"); do
     "${late_position[@]}" "$@"
   code=$?
   echo "$code" > "$run/status"
+  jank_state >> "$run/jank.txt"
   # The same after the run, and the path once more: did it die during the run?
   {
     adb shell dumpsys connectivity

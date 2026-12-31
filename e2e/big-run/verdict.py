@@ -172,6 +172,31 @@ def wifi_scans(run):
     return [seconds(*match.groups()) for match in map(SCAN_READY.match, logcat_lines(run)) if match]
 
 
+# Android's measurement of janky animations, which e2e/quiet-emulator.sh switches off because it can end
+# SystemUI. The switch once did not last, unseen: so the lines SystemUI writes while it measures are
+# counted. Other processes write them too, so SystemUI's process is needed (jank.txt of suite.sh).
+FRAME_TRACKER = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+ [A-Z] FrameTracker\s*:")
+
+
+def jank_measured(run):
+    """None without jank.txt, else [lines of SystemUI's measurement, the switch at the end of the run]."""
+    path = run / "jank.txt"
+    if not path.is_file():
+        return None
+    states = re.findall(r"^systemui=([\d ]*) enabled=(.*)$", path.read_text(encoding="utf-8", errors="replace"), re.M)
+    pids = {pid for found, _ in states for pid in found.split()}
+    if not pids:
+        return None
+    count = sum(1 for match in map(FRAME_TRACKER.match, logcat_lines(run)) if match and match.group(1) in pids)
+    return [count, states[-1][1].strip()]
+
+
+def restarted_steps(run):
+    """The steps lifecycle.sh started once more, because adb had lost the emulator before they began."""
+    path = run / "restarted-steps.txt"
+    return path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []
+
+
 def log_begins_late(run):
     """Whether the run's log names tests and has lost the start of the run: what is looked for in it
     (crashes, dropped notifications, scans) was then looked for in a part only."""
@@ -544,6 +569,7 @@ def read_runs(directory, runs):
                      "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run),
                      "native_crashes": native_crashes(run), "systemui_crashes": systemui_crashes(run),
                      "shed_notifications": shed_notifications(run), "wifi_scans": wifi_scans(run),
+                     "jank_measured": jank_measured(run), "restarted_steps": restarted_steps(run),
                      "log_begins_late": log_begins_late(run), "network": network_state(run),
                      "wifi_path": wifi_path(run), "unreachable": unreachable_tests(run),
                      "own_texts": {name: own_texts(run, name) for name, (outcome, _) in cases.items() if outcome == "failed"}}
@@ -559,7 +585,7 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
               "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {},
               "wifi_not_validated": [], "wifi_no_path": [], "no_path_failures": [], "lost_connection_failures": [], "lost_at_scan": [], "wifi_scans": [],
-              "shed_reported": [], "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
+              "shed_reported": [], "jank_measured": [], "restarted_steps": [], "boots": list(boot_lines), "reboots": max(len(boot_lines) - 1, 0),
               "environment_failure": environment_failure}
     if environment_failure:
         # emulator.sh found no Wi-Fi path to the host in any boot and ran no test: a red of its own.
@@ -595,6 +621,9 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
                                       "so crashes and dropped notifications were looked for in a part of it only")
         if run["cases"]:
             report["wifi_scans"].append(len(run.get("wifi_scans", [])))
+        report["restarted_steps"] += [f"run {k}, {step}" for step in run.get("restarted_steps", [])]
+        if run.get("jank_measured") is not None:
+            report["jank_measured"].append([k, *run["jank_measured"]])
         for crash in run.get("systemui_crashes", []):
             report["problems"].append(f"run {k}: {SYSTEMUI_CRASH} during {crash}")
         shed = run.get("shed_notifications") or {}
@@ -679,6 +708,20 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
     return report
 
 
+RESTARTED = "Started once more, because adb had lost the emulator before the step began"
+
+
+def jank_held(measured):
+    return all(count == 0 and switch == "false" for _, count, switch in measured)
+
+
+def jank_line(measured):
+    if jank_held(measured):
+        return "Android's measurement of janky animations stayed off in SystemUI."
+    runs = "; ".join(f"run {k}: {count} line(s) of FrameTracker, switch at the end: {switch}" for k, count, switch in measured)
+    return f"**Android's measurement of janky animations ran in SystemUI**, though quiet-emulator.sh switches it off (reported only): {runs}."
+
+
 def job_markdown(meta, report):
     lines = [f"### {meta['name']}: {report['verdict']}", ""]
     counts = {key: len(report[key]) for key in ("failed", "flaky", "skipped", "incomplete", "known", "known_passing")}
@@ -694,6 +737,10 @@ def job_markdown(meta, report):
                      f"{report['reboots']} time(s): " + "; ".join(report.get("boots", [])))
     if any(report.get("wifi_scans", [])):
         lines.append(f"- Wi-Fi scans completed in the guest, per run: {', '.join(map(str, report['wifi_scans']))} (reported only).")
+    if report.get("restarted_steps"):
+        lines.append(f"- {RESTARTED}: {'; '.join(report['restarted_steps'])}.")
+    if report.get("jank_measured"):
+        lines.append(f"- {jank_line(report['jank_measured'])}")
     if report.get("wifi_no_path"):
         lines.append(f"- No Wi-Fi path to the host before {', '.join(report['wifi_no_path'])}: a socket bound to "
                      "the Wi-Fi did not reach the host.")
@@ -962,6 +1009,22 @@ def command_report(arguments):
                   f"{', '.join(f'`{name}`' for name in job['report'].get('no_path_failures', [])) or 'none'} |"
                   for job in without]
         lines.append("")
+
+    # What was done twice, or was not as the set-up says, stands in the report of a green run as well.
+    restarted = [f"- {job['meta']['name']}: {'; '.join(job['report']['restarted_steps'])}"
+                 for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("restarted_steps")]
+    if restarted:
+        lines += ["### Lifecycle steps started once more", "",
+                  f"{RESTARTED}. adb said so itself, the app's process was the same and the step had not begun.", "",
+                  *restarted, ""]
+    judged = [job for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("jank_measured")]
+    if judged:
+        ran = [job for job in judged if not jank_held(job["report"]["jank_measured"])]
+        lines += ["### Android's measurement of janky animations", "",
+                  "It can end SystemUI in the middle of a test, so quiet-emulator.sh switches it off. Reported only. "
+                  f"It stayed off in {len(judged) - len(ran)} of {len(judged)} jobs.", ""]
+        lines += [f"- {job['meta']['name']}: {jank_line(job['report']['jank_measured'])}" for job in ran]
+        lines += [""] if ran else []
 
     # Jobs with a failure that carries the label of a connection lost inside the emulator: by the
     # owner's decision (issue #361) such a job may be restarted once by hand where it has no other

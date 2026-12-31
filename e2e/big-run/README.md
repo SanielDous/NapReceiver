@@ -8,7 +8,10 @@ once with all blocks.
 
 Robustness comes before breadth: each test runs several times, a test with mixed results is
 **flaky** and turns the run red, a test that is skipped without being allowed turns it red, and
-nothing is retried. A red run is a finding to fix, not to start again.
+no test is retried. Two things are done twice, and the report names each: the class of the audible
+sound once on a fresh emulator when only the emulator's audio failed (block 7, decided in issue
+#264), and a step of block 3 that never began because adb had lost the emulator (`adb_was_lost` in
+`lifecycle.sh`). A red run is a finding to fix, not to start again.
 
 ## Start it on a branch
 
