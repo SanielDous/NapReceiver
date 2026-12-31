@@ -151,7 +151,10 @@ class WifiLossE2eTest {
     }
 
     private fun wifiOffReachesNothing(cause: String, way: String) {
-        assumeOnPhonesRequireOnThePipeline("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+        assumeOnPhonesRequireOnThePipeline(
+            "the emulator has validated mobile data beside the Wi-Fi; networks: ${networks()}",
+            hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+        )
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         var failure: Throwable? = null
@@ -190,6 +193,12 @@ class WifiLossE2eTest {
             it.hasTransport(transport) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         } == true
     }
+
+    /** Every network with its capabilities, for the message of a skip. */
+    @Suppress("DEPRECATION") // allNetworks: every network, not only the default one.
+    private fun networks(): String = connectivity.allNetworks.joinToString("; ") { network ->
+        "$network ${connectivity.getNetworkCapabilities(network)}"
+    }.ifEmpty { "none" }
 
     private fun switchWifiOn() {
         shell("cmd wifi set-wifi-enabled enabled")

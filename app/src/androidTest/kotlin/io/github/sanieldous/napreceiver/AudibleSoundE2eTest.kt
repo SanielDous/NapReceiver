@@ -364,8 +364,8 @@ class AudibleSoundE2eTest {
 
         /**
          * How long a new alarm volume may take until it is heard. 10 s because of Android's
-         * looping player, which changes the level only at its next loop; with the alarm on the
-         * app's own track (issue #292) tighten it to 1_000.
+         * looping player, which changes the level only at its next loop: a known limit of the
+         * platform player, which the alarm keeps by the owner's decision (issue #292).
          */
         private const val VOLUME_EFFECT_MS = 10_000L
         private const val AUDIO_FLINGER_LINES = 80
