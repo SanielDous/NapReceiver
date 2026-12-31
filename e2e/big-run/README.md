@@ -362,6 +362,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `alarm-guard-off` | only that look is off: a notification of the alarm that Android dropped does not come back (PR #392) |
 | `connect-not-reported` | a connect to the camera is not told to the watch for a wedged playback: a silent network ends the process (F41, issue #316) |
 | `restarting-notice-first` | after a restart "monitoring is restarting" (10) is cancelled before the service has decided and not after: the summary goes with it and is posted again in front of the ring (issue #370) |
+| `ended-alarm-same-id` | the alarm that says monitoring ended is posted under the id of monitoring's alarm, over the one a dead process left: Android then opens no alarm screen for it (F41, issue #395) |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so

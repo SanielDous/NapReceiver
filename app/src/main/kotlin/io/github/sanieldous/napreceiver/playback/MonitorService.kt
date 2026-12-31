@@ -3936,8 +3936,9 @@ class MonitorService : MediaSessionService() {
         if (ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         }
-        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
-        val inFront = goInFront(NOTIFICATION_ENDED_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))
+        if (!Faults.endedAlarmSameId) NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        val id = if (Faults.endedAlarmSameId) NOTIFICATION_ALARM else NOTIFICATION_ENDED_ALARM
+        val inFront = goInFront(id, buildAlarmNotification(title, cause, outageSinceMs = null))
         if (!ringFirst) {
             Interruption.notifyEnded(this, ended, afterError, ringing = !inFront, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         }
