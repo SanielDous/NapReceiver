@@ -117,10 +117,7 @@ class AlarmScreenE2eTest {
                     relay?.close()
                 } finally {
                     try {
-                        Phone.finishAll(AlarmActivity::class.java)
-                        scenario?.close()
-                        // "Open app" may have opened the app anew, beside the scenario's.
-                        Phone.finishAll(MainActivity::class.java)
+                        Cleanup.closeScreens(scenario)
                         if (fullScreenAllowedByTest) {
                             Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP default")
                         }

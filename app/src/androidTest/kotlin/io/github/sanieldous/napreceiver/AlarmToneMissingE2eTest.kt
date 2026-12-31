@@ -126,8 +126,7 @@ class AlarmToneMissingE2eTest {
             } finally {
                 try {
                     relay?.close()
-                    Phone.finishAll(AlarmActivity::class.java)
-                    scenario?.close()
+                    Cleanup.closeScreens(scenario)
                     if (fullScreenAllowedByTest) Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP default")
                 } finally {
                     Cleanup.clearStores(context)

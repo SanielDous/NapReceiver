@@ -72,8 +72,7 @@ class CameraSoundE2eTest {
             try {
                 relay?.close()
             } finally {
-                Phone.finishAll(AlarmActivity::class.java)
-                scenario?.close()
+                Cleanup.closeScreens(scenario)
                 Cleanup.clearStores(context)
                 notifications.cancelAll()
                 MonitorMode.notice = ""

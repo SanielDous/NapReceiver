@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.test.core.app.ActivityScenario
+import androidx.test.runner.lifecycle.Stage
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
@@ -40,6 +42,22 @@ internal object Cleanup {
         waitFor("the service is gone") {
             activities.getRunningServices(Int.MAX_VALUE).none { it.service.className == MonitorService::class.java.name }
         }
+    }
+
+    /**
+     * Finishes the alarm screen and every main screen (also one that "Open app" opened beside the
+     * scenario's), then closes [scenario]. Without the alarm screen the main screen under it comes
+     * back, and [ActivityScenario.close] throws if it looks in the few milliseconds between its
+     * restart and its start, a stage it knows no state for ("Current state was null unexpectedly.
+     * Last stage = RESTARTED", CI run 52993885712). So the main screen is gone before it looks.
+     */
+    fun closeScreens(scenario: ActivityScenario<*>?) {
+        Phone.finishAll(AlarmActivity::class.java)
+        Phone.finishAll(MainActivity::class.java)
+        waitFor("the main screen is gone") {
+            Stage.values().filter { it != Stage.DESTROYED }.none { stage -> Phone.activitiesIn(stage).any { it is MainActivity } }
+        }
+        scenario?.close()
     }
 
     /**
