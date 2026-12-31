@@ -70,7 +70,8 @@
 
     <div class="note" role="note">
       <p><strong>Important:</strong> NapReceiver is not a medical device and does not replace
-        supervision. The camera's stream travels unencrypted through your home network. Android
+        supervision. The camera's stream travels unencrypted through your home network,
+        unless the camera offers <code>rtsps://</code> and you enter its address that way. Android
         may stop any app without warning, and an app that was stopped cannot warn you.</p>
     </div>
 
@@ -138,8 +139,9 @@
         you block it and the time in the picture is wrong, allow the camera to reach a time server
         (NTP); see <a href="camera-clock-without-internet.html">Camera without internet: keep the
         clock right</a>.</li>
-      <li><strong>The stream is unencrypted.</strong> In your home network it is protected only by
-        your Wi-Fi and the camera's password. Use a strong password of its own for the camera and
+      <li><strong>The stream is unencrypted</strong>, unless the camera offers
+        <code>rtsps://</code> and you enter its address that way. Otherwise it is protected in your home network
+        only by your Wi-Fi and the camera's password. Use a strong password of its own for the camera and
         never make the camera reachable from the internet.</li>
     </ul>
 

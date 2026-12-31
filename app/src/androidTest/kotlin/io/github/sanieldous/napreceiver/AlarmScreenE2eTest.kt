@@ -175,7 +175,7 @@ class AlarmScreenE2eTest {
         assertTrue("Android grouped the app's notifications itself during the alarm:\n${shown()}", autoGrouped().isEmpty())
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         AppGroups.assertTheAlarmIsNoGroupMember(notifications)
-        val alarm = notifications.activeNotifications.single { AppGroups.isTheAlarm(it) }.notification
+        val alarm = notifications.activeNotifications.single { AppGroups.isTheMonitoringAlarm(it) }.notification
         assertTrue("the alarm notification has its full screen intent", alarm.fullScreenIntent != null)
         // From the alarm's line in the log, written just before the post, to the alarm screen.
         val toScreenMs = msBetween(alarmLineTime(), checkNotNull(created.get()) { "the alarm screen was created" })
@@ -249,7 +249,7 @@ class AlarmScreenE2eTest {
 
         relay().cut()
         waitUntil("the alarm sounds", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.alarmSounding }
-        waitUntil("the alarm is posted", UI_MS) { notifications.activeNotifications.any { AppGroups.isTheAlarm(it) } }
+        waitUntil("the alarm is posted", UI_MS) { notifications.activeNotifications.any { AppGroups.isTheMonitoringAlarm(it) } }
         AppGroups.assertTheAlarmIsNoGroupMember(notifications)
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         val warning = checkNotNull(batteryWarning())
@@ -269,7 +269,7 @@ class AlarmScreenE2eTest {
         assertTrue("Android grouped the alarm and the battery warning:\n${shown()}", autoGrouped().isEmpty())
         AppGroups.assertTheAlarmIsNoGroupMember(notifications)
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
-        val alarm = notifications.activeNotifications.single { AppGroups.isTheAlarm(it) }.notification
+        val alarm = notifications.activeNotifications.single { AppGroups.isTheMonitoringAlarm(it) }.notification
         assertTrue("the alarm is not marked silent:\n${shown()}", alarm.flags and FLAG_SILENT == 0)
         assertTrue("the alarm notification has its full screen intent", alarm.fullScreenIntent != null)
         assertTrue("the alarm still sounds", MonitorMode.alarmSounding)

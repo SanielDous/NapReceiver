@@ -20,7 +20,7 @@ L'app non rileva il pianto né il movimento, non registra, non permette di parla
 <b>Importante:</b>
 - NapReceiver non è un dispositivo medico e non sostituisce la supervisione.
 - L'allarme segnala che la connessione con la telecamera si è persa. Non dice nulla sul tuo bambino.
-- Immagine e audio viaggiano non cifrati nella tua rete domestica (RTSP). Proteggi la tua rete Wi-Fi con una buona password e dai alla telecamera una password propria e robusta.
+- Immagine e audio viaggiano non cifrati nella tua rete domestica (RTSP), tranne se inserisci la telecamera con rtsps:// e questa lo offre. Proteggi la tua rete Wi-Fi con una buona password e dai alla telecamera una password propria e robusta.
 - Un microfono silenziato o la modalità privacy di una telecamera, all'ascolto, sembrano una stanza silenziosa.
 - Se Android chiude l'app, o il telefono si riavvia o si spegne, non c'è nessun allarme.
 - Prova l'allarme una volta, dopo la configurazione: stacca la spina della telecamera e aspetta finché l'allarme non suona.

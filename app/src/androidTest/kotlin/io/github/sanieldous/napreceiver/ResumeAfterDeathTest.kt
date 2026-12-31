@@ -463,7 +463,10 @@ class ResumeAfterDeathTest {
         val ended = notice()
         assertTrue("the notice rings: flags ${ended.flags}", ended.flags and Notification.FLAG_INSISTENT != 0)
         assertTrue("the notice has the alarm screen", ended.fullScreenIntent != null)
-        assertNull("the alarm notification of the dead process is gone", alarmNotification())
+        assertTrue(
+            "no alarm notification stands, neither that of the dead process nor a new one:\n${AppGroups.shown(notifications)}",
+            notifications.activeNotifications.none { it.notification.channelId == NotificationChannels.ALARM },
+        )
         // Android 16 marks a notification it bundles silent, which takes its sound and alarm screen.
         assertTrue("the notice is not made silent: flags ${ended.flags}", ended.flags and FLAG_SILENT == 0)
         // Posted once, ringing: no quiet post before it that would make the ringing one an update.
@@ -489,7 +492,7 @@ class ResumeAfterDeathTest {
         assertTrue(notice().flags and Notification.FLAG_INSISTENT != 0)
         // The ringing notice beside the alarm: the notice in the group of the notices, the alarm in none,
         // so the two are never the two notifications without a group that Android groups itself.
-        waitUntil("the alarm is posted", 10_000) { notifications.activeNotifications.any { AppGroups.isTheAlarm(it) } }
+        waitUntil("the alarm is posted", 10_000) { notifications.activeNotifications.any { AppGroups.isTheEndedAlarm(it) } }
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }

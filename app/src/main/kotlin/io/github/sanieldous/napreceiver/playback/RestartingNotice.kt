@@ -33,7 +33,7 @@ import io.github.sanieldous.napreceiver.R
  */
 object RestartingNotice {
 
-    /** The service uses 1 to 5, 8 and 9; [RestartNotice] 6, [Interruption] 7, [NotificationGroups] 20. */
+    /** The service uses 1 to 5, 8, 9 and 11; [RestartNotice] 6, [Interruption] 7, [NotificationGroups] 20. */
     const val NOTIFICATION_ID = 10
 
     private const val CHANNEL = NotificationChannels.NOTICES

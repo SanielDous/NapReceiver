@@ -20,7 +20,7 @@ Aplikacja nie wykrywa płaczu ani ruchu, nie nagrywa, nie pozwala mówić przez 
 <b>Ważne:</b>
 - NapReceiver nie jest wyrobem medycznym i nie zastępuje nadzoru.
 - Alarm informuje o utracie połączenia z kamerą. Nie mówi nic o twoim dziecku.
-- Obraz i dźwięk są przesyłane przez twoją sieć domową bez szyfrowania (RTSP). Chroń swoją sieć Wi-Fi dobrym hasłem i nadaj kamerze osobne, silne hasło.
+- Obraz i dźwięk są przesyłane przez twoją sieć domową bez szyfrowania (RTSP), chyba że wpiszesz adres kamery z rtsps:// i kamera to obsługuje. Chroń swoją sieć Wi-Fi dobrym hasłem i nadaj kamerze osobne, silne hasło.
 - Wyciszony mikrofon lub tryb prywatności kamery brzmi jak cichy pokój.
 - Jeśli Android zamknie aplikację albo telefon uruchomi się ponownie lub wyłączy, nie będzie alarmu.
 - Po konfiguracji raz wypróbuj alarm: wyjmij wtyczkę kamery z gniazdka i poczekaj, aż alarm zabrzmi.

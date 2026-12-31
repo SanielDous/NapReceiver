@@ -74,11 +74,13 @@ calls it, and a step in "Report" that judges its results with `verdict.py job`.
 ### Runners
 
 GitHub runs 20 jobs of a public repository at once, for all workflows together, and the pull
-requests need theirs: a pull request's CI holds 8 at its widest (seven shards and the release smoke
-test). So the matrix runs at most 11 jobs at once by default (input `parallel`, 1 to 16; it sets
-`max-parallel`), and block 7 one more: 12, which leaves 8 for one pull request. With 7 at once the
-full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 and fewer
-shards about 5 to 6. Start one run of the big run at a time, and cancel a run you no longer need; while
+requests need theirs: a pull request's CI holds 9 at its widest (eight shards and the release smoke
+test). So the matrix runs at most 10 jobs at once by default (input `parallel`, 1 to 16; it sets
+`max-parallel`), and block 7 one more: 11, which leaves 9 for one pull request. With 7 at once the
+full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 and
+seven shards five and a half (run 52875686195: 147 jobs); expect about 6 with 11 and eight shards. Each
+shard more is one job per Android version, one for the release build and one per fault of the
+counter-proof that runs the suite, each with about 5 minutes of its own beside the tests. Start one run of the big run at a time, and cancel a run you no longer need; while
 it runs, start the CI of one pull request at a time.
 
 Block 8 runs only the classes that need no switch of debug builds: the release build is not
@@ -121,6 +123,7 @@ case is a test case `Lifecycle.<case>` in `<out>/rep-<k>/results/TEST-lifecycle.
 | `crash` | `am crash` | the same, and the notice says "after an error", the log has the last crash (F41, F43) |
 | `takeover` | `kill -9`, resumed, and `kill -9` again while "Monitoring runs again" (7) and the summary of its group (20) stand | the first new process, which finds neither, posts 20 before 7; the second new process posts the notice anew and takes the summary over: no post of 20 with its pid in the event log; both stand once at the end (issue #370) |
 | `kill-under-alarm` | the test camera is stopped until the alarm sounds, the screen is switched off, then `kill -9` under the unacknowledged alarm | the outage keeps its clock: one alarm is heard again by itself within 30 s of the kill (the time is recorded); from 4 s after its start its notification, posted anew by the new process, and its screen stand at every look (100 ms) of at least 6 s; "acknowledge" ends the sound, the notification stays away for 4 s and monitoring goes on; only then the camera is started again, and it connects (F41, issue #370) |
+| `give-up-under-alarm` | three `am crash` in a row, each less than 3 minutes after the start of the run, the third under the unacknowledged alarm of a stopped camera with the screen off; then the screen off again and `kill -9`. Android's growing wait before a restart is switched off for the app (`am service-restart-backoff disable`) | after each of the two last ends the app resumes nothing: the alarm "monitoring ended" is heard, the alarm screen opens within 5 s although the old alarm's notification stood, and for 6 s exactly one notification of an alarm stands (11), neither bundled nor silent, beside the quiet notice (7); "acknowledge" leaves only the notice, the service ends and nothing starts again (F41, issue #395) |
 | `wedge` | a test hook holds the playback thread for good while monitoring; the alarm that follows is acknowledged | the app ends its own process for real (Android records signal 9 as the reason), announces the restart, Android starts the service again; the alarm sounds again and ends with the camera's sound, the notice says "after an error" (F41, issue #316). The summary of the notices (20) never stands alone for longer than the app's own 2 s, looked at throughout (issue #370) |
 | `wedge-open` | the same with the app open in front from the beginning | the same |
 | `wedge-off` | the same hook at a start, then Home | the start fails without an alarm; the process stays while the app is in front and ends once it is left; nothing restarts or is announced; the next start connects (F41, issue #316) |
@@ -361,6 +364,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `alarm-guard-off` | only that look is off: a notification of the alarm that Android dropped does not come back (PR #392) |
 | `connect-not-reported` | a connect to the camera is not told to the watch for a wedged playback: a silent network ends the process (F41, issue #316) |
 | `restarting-notice-first` | after a restart "monitoring is restarting" (10) is cancelled before the service has decided and not after: the summary goes with it and is posted again in front of the ring (issue #370) |
+| `ended-alarm-same-id` | the alarm that says monitoring ended is posted under the id of monitoring's alarm, over the one a dead process left: Android then opens no alarm screen for it (F41, issue #395) |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so
