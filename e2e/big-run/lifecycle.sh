@@ -118,13 +118,16 @@ evidence() { # evidence <label>
   notifications > "$dir/notifications-$1.txt" 2>&1
 }
 
-# Whether adb lost the emulator before a step began: adb itself says so, or the emulator's adbd wrote
+# Whether adb lost the emulator before a step began. The try ended within ten seconds: a drop at the
+# start ends it at once (0.3 s in the drops seen), and one later on may hide a step that hung, which a
+# second try could turn green. And adb itself says so, or the emulator's adbd wrote
 # since the step's start that the connection ended (the step then has no output at all, big run
 # 52875686195). Not a step that ran into its time limit, exit 124, and not one that was only silent.
 # The app's process is still the same, and neither the output nor the log has a word of the runner
 # about the step.
-adb_was_lost() { # adb_was_lost <step> <exit code> <output> <pid before> <time of the device at the start>
+adb_was_lost() { # adb_was_lost <step> <exit code> <output> <pid before> <time of the device at the start> <seconds it took>
   (($2 != 124)) || return 1
+  (($6 < 10)) || return 1
   ! grep -q INSTRUMENTATION <<< "$3" || return 1
   timeout 30 adb wait-for-device || return 1
   local why
@@ -142,6 +145,8 @@ adb_was_lost() { # adb_was_lost <step> <exit code> <output> <pid before> <time o
   echo "$case: step $1" >> "$dir/../../restarted-steps.txt"
 }
 
+clock() { echo "$SECONDS"; }
+
 # step <name> [-e key value ...]: a step of LifecycleSteps in the running process.
 step() {
   local name=$1 output file code pid since
@@ -157,15 +162,16 @@ step() {
   # The connection of adb can drop for a moment ("adb: device offline", "adbd: write failed", 0.7 s in
   # big run 52875686195). A step that adb could not begin is started once more, and only then
   # (adb_was_lost).
-  local attempt
+  local attempt began
   for attempt in 1 2; do
     since=$(sh date "'+%m-%d %H:%M:%S.000'")
+    began=$(clock)
     # waitForActivitiesToComplete=false: the runner would finish the app's activities at the end.
     output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" \
       -e waitForActivitiesToComplete false "$@" "$runner" 2>&1)
     code=$?
     output=${output//$'\r'/}
-    if ((attempt == 2)) || ! adb_was_lost "$name" "$code" "$output" "$pid" "$since"; then break; fi
+    if ((attempt == 2)) || ! adb_was_lost "$name" "$code" "$output" "$pid" "$since" "$(($(clock) - began))"; then break; fi
   done
   echo "$output" > "$file"
   if grep -q '^OK (1 test)' <<< "$output"; then

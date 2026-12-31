@@ -532,7 +532,9 @@ check("no class run against the release build names a switch for tests",
       [name for name in runnable if switch.search(plan.code_of(plan.test_classes(root / "app/src/androidTest")[name]))] == [])
 Arguments.blocks = "2"
 chosen, jobs = plan.plan(Arguments())
-check("a block by number", chosen == ["soak"] and len(jobs) == 1 and "soakMinutes=120" in jobs[0]["arguments"])
+check("a block by number", chosen == ["soak"] and len(jobs) == 2 and "soakMinutes=120" in jobs[0]["arguments"])
+check("the soak in the small window is a job of its own, an hour long",
+      "SmallWindow" in jobs[1]["arguments"] and "soakMinutes=60" in jobs[1]["arguments"] and "120" not in jobs[1]["arguments"])
 json.dumps(jobs)
 
 # Review of #275, round 4, S4: what only the run report and the job's exit code decide. A helper

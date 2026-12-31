@@ -1032,7 +1032,7 @@ def command_report(arguments):
                  for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("restarted_steps")]
     if restarted:
         lines += ["### Lifecycle steps started once more", "",
-                  f"{RESTARTED}. adb said so itself, the app's process was the same and the step had not begun.", "",
+                  f"{RESTARTED}. adb or the emulator's adbd said so within ten seconds of the start, the app's process was the same and the step had not begun.", "",
                   *restarted, ""]
     dropped = [job for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("adb_drops")]
     if dropped:

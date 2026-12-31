@@ -16,6 +16,7 @@ ear = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ear)
 
 PASSED = '<testsuite><testcase name="a"/></testsuite>'
+SKIPPED = '<testsuite><testcase name="a"><skipped/></testcase></testsuite>'
 FAILED = '<testsuite><testcase name="a"><failure message="AssertionError: silent">at a</failure></testcase></testsuite>'
 HOST = '<testsuite><testcase name="a"><failure message="HostAudioBroken: Host audio broken: x"/></testcase></testsuite>'
 
@@ -48,6 +49,12 @@ class Verdict(unittest.TestCase):
     def test_a_run_without_results_is_not_green(self):
         self.assertEqual("app", self.verdict(PASSED, None))
         self.assertEqual("app", self.verdict("<testsuite/>"))
+
+    def test_a_run_of_skipped_tests_only_is_not_green(self):
+        self.assertEqual("app", self.verdict(PASSED, SKIPPED))
+
+    def test_a_skipped_test_beside_one_that_ran(self):
+        self.assertEqual("green", self.verdict(PASSED.replace("<testcase", '<testcase name="b"><skipped/></testcase><testcase', 1)))
 
     def test_a_run_without_results_is_not_repeated_as_the_environments(self):
         self.assertEqual("app", self.verdict(HOST, None))
