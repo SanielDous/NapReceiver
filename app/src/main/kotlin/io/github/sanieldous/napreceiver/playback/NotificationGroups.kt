@@ -21,8 +21,8 @@ import java.util.concurrent.TimeUnit
  *   0.2 s later (535 ms instead of 277 to 356 ms from the alarm to its screen, API 36).
  * - The notification of monitoring (id 1) stands in a group of its own, without a summary.
  * - Every notice (start failure 3, battery 4, camera moved 5, restart 6, interruption 7, connection
- *   back 8, "Bitte nicht stören" 9) stands in the one group [NOTICES], under a summary of the app
- *   ([SUMMARY_ID]). Post and cancel them only through [post] and [cancel].
+ *   back 8, "Bitte nicht stören" 9, restarting 10) stands in the one group [NOTICES], under a
+ *   summary of the app ([SUMMARY_ID]). Post and cancel them only through [post] and [cancel].
  *
  * Why, by Android's source and seen in the emulator:
  * - Android 13 to 15 group an app's notifications under a summary of their own as soon as two are

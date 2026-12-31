@@ -71,6 +71,12 @@ reported as not ready before it.
 - A failure lists every wait with its renderers and the audio device's stall lines in logcat
   during the span.
 
+## A test run that ends with "Process crashed"
+
+One cause is the app itself: when Android's decoders get stuck in the process (issue #316), the app
+ends its own process once monitoring is off and the app is left, and the instrumentation with it.
+Before, the tests after it failed one by one. The app's log says "playback wedged".
+
 ## The emulator's audio path
 
 Every emulator of the tests (the shards and the release smoke test in `ci.yml`, the audible-sound
