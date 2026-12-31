@@ -208,6 +208,60 @@ else
   failures=$((failures + 1))
 fi
 
+# expect_step "<case>" <expected starts> <passed|failed> <output of the first start> <its exit code> \
+#             <pid after it> <log of the runner>
+# step of e2e/big-run/lifecycle.sh on a fake adb: started once more only when adb had lost the
+# emulator before the step began. The second start always passes.
+# shellcheck disable=SC2034,SC2317,SC2329  # used by the functions taken from lifecycle.sh
+expect_step() {
+  local name=$1 want="$2 $3" first=$4 first_code=$5 pid_after=$6 runner_log=$7 work got result named
+  work=$(mktemp -d)
+  mkdir -p "$work/evidence/wedge-open"
+  : > "$work/starts"
+  result=$(
+    case=wedge-open dir=$work/evidence/wedge-open step_count=1 steps=Steps runner=Runner
+    timeout() { shift; "$@"; }
+    adb() {
+      case "$*" in
+        *"am instrument"*)
+          echo x >> "$work/starts"
+          if (($(wc -l < "$work/starts") == 1)); then printf '%s\n' "$first"; return "$first_code"; fi
+          printf 'INSTRUMENTATION_STATUS: numtests=1\r\nOK (1 test)\r\n' ;;
+        logcat*) echo "$runner_log" ;;
+      esac
+    }
+    app_pid() { if [[ -s "$work/starts" ]]; then echo "$pid_after"; else echo 8802; fi; }
+    screen() { :; }
+    note() { :; }
+    fail() { return 1; }
+    eval "$(sed -n '/^adb_was_lost() {/,/^}/p; /^step() {/,/^}/p' "$here/../../e2e/big-run/lifecycle.sh")"
+    if step wedge; then echo passed; else echo failed; fi
+  )
+  got="$(wc -l < "$work/starts" | tr -d ' ') $result"
+  named=$(cat "$work/restarted-steps.txt" 2> /dev/null)
+  if [[ "$got" == "$want" ]] && { [[ "$2" == 1 && -z "$named" ]] || [[ "$2" == 2 && "$named" == "wedge-open: step wedge" ]]; }; then
+    echo "ok    step: $name"
+  else
+    echo "FAIL  step: $name: '$got' ('$named'), expected '$want'"
+    failures=$((failures + 1))
+  fi
+  rm -rf "$work"
+}
+
+begun="12-31 06:51:56.226  8802  8948 I TestRunner: started: wedge(io.example.LifecycleSteps)"
+before="12-31 06:51:53.858  8802  8875 I TestRunner: started: prepare(io.example.LifecycleSteps)"
+expect_step "passed at once"                          1 passed $'INSTRUMENTATION_STATUS: numtests=1\r\nOK (1 test)\r' 0 8802 "$begun"
+expect_step "adb lost the emulator before the step"   2 passed "adb: device offline" 1 8802 "$before"
+expect_step "adb found no emulator"                   2 passed "adb: no devices/emulators found" 1 8802 "$before"
+expect_step "the step hung until its time limit"      1 failed "" 124 8802 "$before"
+expect_step "time limit, and adb complained as well"  1 failed "adb: device offline" 124 8802 "$before"
+expect_step "silent, without a word of adb"           1 failed "" 1 8802 "$before"
+expect_step "adb lost it after the step began"        1 failed "adb: device offline" 1 8802 "$begun"
+expect_step "the runner had spoken"                   1 failed $'INSTRUMENTATION_STATUS: numtests=1\nadb: device offline' 1 8802 "$before"
+expect_step "the app's process is another one"        1 failed "adb: device offline" 1 9001 "$before"
+expect_step "the app's process is gone"               1 failed "adb: device offline" 1 "" "$before"
+expect_step "the step failed"                         1 failed $'INSTRUMENTATION_STATUS: stack=boom\nFAILURES!!!' 0 8802 "$begun"
+
 if ((failures > 0)); then
   echo "$failures case(s) failed."
   exit 1
