@@ -192,6 +192,18 @@ public data class LocalInterface(
     val multicast: Boolean = true,
 )
 
+/** One network Android has for the phone, for telling the phone's own hotspot from the others. */
+public data class PhoneNetwork(
+    /** Empty if Android did not tell them. */
+    val transports: Set<Transport>,
+    /**
+     * Android says the phone serves this network itself instead of being a device in it
+     * (`NET_CAPABILITY_LOCAL_NETWORK`).
+     */
+    val local: Boolean,
+    val interfaceName: String?,
+)
+
 /** A home network the rule may choose: its IPv4 link addresses, and whether it is the default network. */
 public data class HomeCandidate<N>(
     val network: N,
@@ -253,8 +265,31 @@ public object HomeNetworkRule {
      * A home network: Wi-Fi or a network cable, and no VPN, even one that runs over the Wi-Fi. An
      * allow-list, so that a kind of network that is new or rare (Bluetooth, USB, satellite) is
      * never used by accident.
+     *
+     * Never a [local] network, one the phone serves itself: from Android 16 QPR2 on Android has a
+     * network for the phone's own hotspot, over Wi-Fi as well (issue #426). Counted as a home
+     * network it would hide the loss of the real Wi-Fi (F21); its way is the hotspot's
+     * ([ownHotspot], [hotspotAddress]).
      */
-    public fun reachesCamera(transports: Set<Transport>): Boolean =
+    public fun reachesCamera(transports: Set<Transport>, local: Boolean = false): Boolean = !local && overWifiOrCable(transports)
+
+    /**
+     * Whether [network] is the phone's own hotspot, where Android has a network for it: one the
+     * phone serves itself, over Wi-Fi or a cable. The same allow-list as for a home network, so
+     * that other networks of the phone's own (Thread, USB, Bluetooth) give no way.
+     */
+    public fun ownHotspot(network: PhoneNetwork): Boolean = network.local && overWifiOrCable(network.transports)
+
+    /**
+     * The interfaces that can never be the phone's own hotspot, for [hotspotAddress]: those of
+     * every network but [ownHotspot]. Up to Android 16 the hotspot is usually no network at all,
+     * and these are the interfaces of all networks. An interface that another network names as
+     * well stays in.
+     */
+    public fun foreignInterfaces(networks: Collection<PhoneNetwork>): Set<String> =
+        networks.filterNot(::ownHotspot).mapNotNull { it.interfaceName }.toSet()
+
+    private fun overWifiOrCable(transports: Set<Transport>): Boolean =
         Transport.VPN !in transports &&
             Transport.CELLULAR !in transports &&
             (Transport.WIFI in transports || Transport.ETHERNET in transports)
@@ -282,7 +317,8 @@ public object HomeNetworkRule {
      * @param camera the address of the camera as given, an IPv4 literal or a name; null if unknown.
      * @param interfaces the IPv4 addresses of the phone's interfaces, for the hotspot.
      * @param networkInterfaces the names of the interfaces Android has a network for (mobile data,
-     *   VPN, Wi-Fi, ...). Never used for the hotspot: those are the ways a leak would take.
+     *   VPN, Wi-Fi, ...), without the phone's own hotspot ([foreignInterfaces]). Never used for the
+     *   hotspot: those are the ways a leak would take.
      * @param homeLinks own address and prefix length of each IPv4 link of the chosen home network.
      *   A camera in one of them is reached through the home network, never the hotspot; one that is
      *   in none of them but in the phone's own hotspot is reached there, also beside a Wi-Fi.
@@ -345,8 +381,8 @@ public object HomeNetworkRule {
      * looked for, never a name: a name would have to be looked up somewhere.
      *
      * What keeps mobile data out is that Android has a network for it: every interface named by a
-     * network ([networkInterfaces]: mobile data, VPN, Wi-Fi) is left out. The flags only add to
-     * that. Down and loopback interfaces are left out, and so are interfaces without multicast and
+     * network ([networkInterfaces]: mobile data, VPN, Wi-Fi) is left out, unless Android calls that
+     * network one the phone serves itself ([foreignInterfaces]). The flags only add to that. Down and loopback interfaces are left out, and so are interfaces without multicast and
      * point-to-point ones: a tunnel is point-to-point, but the mobile data interfaces of Qualcomm
      * (`rmnet_data*`) carry raw IP without that flag; they have no multicast. The hotspot must also
      * have a private address (RFC 1918) and serve a network of some size (/16 to /30), as a

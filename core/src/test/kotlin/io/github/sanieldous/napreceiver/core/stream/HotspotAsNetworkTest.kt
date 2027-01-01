@@ -1,0 +1,178 @@
+package io.github.sanieldous.napreceiver.core.stream
+
+import io.github.sanieldous.napreceiver.core.stream.HomeNetworks.Change
+import io.github.sanieldous.napreceiver.core.stream.Transport.CELLULAR
+import io.github.sanieldous.napreceiver.core.stream.Transport.ETHERNET
+import io.github.sanieldous.napreceiver.core.stream.Transport.OTHER
+import io.github.sanieldous.napreceiver.core.stream.Transport.VPN
+import io.github.sanieldous.napreceiver.core.stream.Transport.WIFI
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Issue #426: from Android 16 QPR2 on Android has a network for the phone's own hotspot, over Wi-Fi
+ * and marked as one the phone serves itself. It is the hotspot (N4a), never a home network (F21).
+ * The tests where the hotspot is no network, as on Android 13 to 16, are in [HomeNetworkRuleTest].
+ */
+class HotspotAsNetworkTest {
+
+    /** A network as Android reports it, with its IPv4 address. */
+    private class Net(val name: String, val transports: Set<Transport>, val local: Boolean, val address: String, val multicast: Boolean = true) {
+        val home get() = HomeNetworkRule.reachesCamera(transports, local)
+        val phoneNetwork get() = PhoneNetwork(transports, local, name)
+        val localInterface get() = LocalInterface(name, address, 24, multicast = multicast)
+        val candidate get() = HomeCandidate(name, listOf(address to 24), isDefault = true)
+    }
+
+    private val wifi = Net("wlan0", setOf(WIFI), local = false, address = "192.168.1.20")
+    private val hotspot = Net("wlan1", setOf(WIFI), local = true, address = "192.168.43.1")
+    private val mobile = Net("rmnet0", setOf(CELLULAR), local = false, address = "192.168.43.77")
+
+    private val cameraInHotspot = "192.168.43.10"
+    private val cameraInWifi = "192.168.1.10"
+
+    /** The way as the app asks for it: home networks, interfaces and the chosen network's links from [networks]. */
+    private fun route(camera: String, vararg networks: Net, default: Set<Transport>? = setOf(CELLULAR), refused: Boolean = false): CameraRoute {
+        val candidates = networks.filter { it.home }.map { it.candidate }
+        val chosen = HomeNetworkRule.choose(candidates, camera)
+        return HomeNetworkRule.route(
+            homeNetwork = chosen != null,
+            bindRefused = refused,
+            defaultTransports = default,
+            camera = camera,
+            interfaces = networks.map { it.localInterface },
+            networkInterfaces = HomeNetworkRule.foreignInterfaces(networks.map { it.phoneNetwork }),
+            homeLinks = candidates.firstOrNull { it.network == chosen }?.links.orEmpty(),
+        )
+    }
+
+    @Test
+    fun `a network the phone serves itself is never a home network`() {
+        assertFalse(HomeNetworkRule.reachesCamera(setOf(WIFI), local = true))
+        assertFalse(HomeNetworkRule.reachesCamera(setOf(ETHERNET), local = true))
+        assertTrue(HomeNetworkRule.reachesCamera(setOf(WIFI), local = false))
+    }
+
+    @Test
+    fun `the hotspot alone is the way to a camera in it`() {
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route(cameraInHotspot, mobile, hotspot))
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route(cameraInHotspot, hotspot, default = null))
+        // A camera that is not in it has no way: the hotspot is no home network to bind to.
+        assertEquals(CameraRoute.NoNetwork, route(cameraInWifi, mobile, hotspot))
+        assertEquals(CameraRoute.NoNetwork, route("camera.example", mobile, hotspot))
+    }
+
+    @Test
+    fun `beside a real Wi-Fi a camera in the hotspot is reached through the hotspot`() {
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route(cameraInHotspot, mobile, wifi, hotspot, default = setOf(WIFI)))
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route(cameraInHotspot, hotspot, wifi, default = setOf(WIFI)))
+        // A Wi-Fi refusing the binding changes nothing for the hotspot.
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route(cameraInHotspot, wifi, hotspot, default = setOf(VPN, WIFI), refused = true))
+    }
+
+    @Test
+    fun `beside a real Wi-Fi a camera in the Wi-Fi is reached through the Wi-Fi`() {
+        assertEquals(CameraRoute.Home, route(cameraInWifi, mobile, wifi, hotspot, default = setOf(WIFI)))
+        // In neither, behind a router of the Wi-Fi, and by name: the Wi-Fi as well.
+        assertEquals(CameraRoute.Home, route("192.168.7.7", wifi, hotspot, default = setOf(WIFI)))
+        assertEquals(CameraRoute.Home, route("camera.example", wifi, hotspot, default = setOf(WIFI)))
+        // Both have the same addresses: the Wi-Fi, as where the hotspot is no network.
+        val sameAddresses = Net("wlan0", setOf(WIFI), local = false, address = "192.168.43.20")
+        assertEquals(CameraRoute.Home, route(cameraInHotspot, sameAddresses, hotspot, default = setOf(WIFI)))
+    }
+
+    @Test
+    fun `only the hotspot's own network frees its interface for the hotspot rule`() {
+        fun foreign(vararg networks: PhoneNetwork) = HomeNetworkRule.foreignInterfaces(networks.toList())
+        assertEquals(setOf("wlan0", "rmnet0"), foreign(wifi.phoneNetwork, mobile.phoneNetwork, hotspot.phoneNetwork))
+        // Without a network for the hotspot, as up to Android 16: every network's interface.
+        assertEquals(setOf("wlan0", "rmnet0"), foreign(wifi.phoneNetwork, mobile.phoneNetwork))
+        // Marked as the phone's own, but not over Wi-Fi or a cable, or over mobile data or a VPN too.
+        for (transports in listOf(setOf(OTHER), setOf(CELLULAR), setOf(WIFI, CELLULAR), setOf(WIFI, VPN), emptySet())) {
+            assertEquals(setOf("x0"), foreign(PhoneNetwork(transports, local = true, "x0")), "$transports")
+        }
+        // Another network names the same interface: it stays out of the hotspot rule.
+        assertEquals(setOf("wlan1"), foreign(hotspot.phoneNetwork, PhoneNetwork(setOf(CELLULAR), local = false, "wlan1")))
+        assertEquals(emptySet(), foreign(PhoneNetwork(setOf(WIFI), local = false, null)))
+        // Mobile data with a private address that would hold the camera is still no way.
+        assertEquals(CameraRoute.NoNetwork, route(cameraInHotspot, mobile))
+    }
+
+    private val networks = HomeNetworks<Net>()
+
+    /** Android reports a network that came: available, and its capabilities right after. */
+    private fun came(network: Net): Change {
+        networks.available(network)
+        return networks.capabilities(network, network.home)
+    }
+
+    /** F21: whether [change] ends the stream that goes [overHotspot] or the home way. */
+    private fun ends(change: Change, overHotspot: Boolean): Boolean =
+        change is Change.Went && NetworkLoss.fromHomeNetworks(change.left, overHotspot)
+
+    @Test
+    fun `the Wi-Fi going while the hotspot stays is the loss of the last home network`() {
+        networks.reset(listOf(wifi))
+        assertEquals(Change.Came, came(wifi))
+        assertEquals(Change.None, came(hotspot))
+        assertEquals(listOf(wifi), networks.all())
+        // The hotspot's capabilities change while the Wi-Fi is there, and after it went: nothing.
+        assertEquals(Change.None, networks.capabilities(hotspot, hotspot.home))
+        val wifiWent = networks.lost(wifi)
+        assertEquals(Change.Went(left = 0), wifiWent)
+        assertTrue(ends(wifiWent, overHotspot = false))
+        assertEquals(Change.None, networks.capabilities(hotspot, hotspot.home))
+        assertEquals(emptyList(), networks.all())
+        // The next attempt has no way, so its cause is "no Wi-Fi".
+        assertEquals(CameraRoute.NoNetwork, route(cameraInWifi, mobile, hotspot))
+    }
+
+    @Test
+    fun `the hotspot switched on and off beside the Wi-Fi ends nothing`() {
+        networks.reset(listOf(wifi))
+        came(wifi)
+        assertEquals(Change.None, came(hotspot))
+        assertEquals(Change.None, networks.lost(hotspot))
+        assertEquals(listOf(wifi), networks.all())
+    }
+
+    @Test
+    fun `the hotspot going while it was the way is no loss of a home network`() {
+        // Without a Wi-Fi: the missing data show it (F21).
+        networks.reset()
+        assertEquals(Change.None, came(hotspot))
+        assertEquals(Change.None, networks.lost(hotspot))
+        // Then there is no way, and nothing goes anywhere else.
+        assertEquals(CameraRoute.NoNetwork, route(cameraInHotspot, mobile))
+        // Beside a Wi-Fi as well, and the Wi-Fi going ends no stream over the hotspot.
+        came(wifi)
+        came(hotspot)
+        assertFalse(ends(networks.lost(wifi), overHotspot = true))
+        assertEquals(Change.None, networks.lost(hotspot))
+    }
+
+    @Test
+    fun `home networks count from their capabilities, the newest last`() {
+        val cable = Net("eth0", setOf(ETHERNET), local = false, address = "192.168.2.20")
+        networks.reset(listOf(wifi, cable))
+        networks.available(wifi)
+        assertEquals(listOf(wifi, cable), networks.all())
+        assertEquals(Change.Came, networks.capabilities(wifi, home = true))
+        assertEquals(listOf(cable, wifi), networks.all())
+        // Later changes of its capabilities are no arrival and leave the order.
+        assertEquals(Change.None, networks.capabilities(cable, home = true))
+        assertEquals(listOf(cable, wifi), networks.all())
+        // One that is no home network any more has gone, once.
+        assertEquals(Change.Went(left = 1), networks.capabilities(wifi, home = false))
+        assertEquals(Change.None, networks.lost(wifi))
+        assertEquals(Change.Went(left = 0), networks.lost(cable))
+        // Gone before its capabilities came: it never counted.
+        networks.available(wifi)
+        assertEquals(Change.None, networks.lost(wifi))
+        assertEquals(Change.None, networks.capabilities(wifi, home = true))
+        networks.reset()
+        assertEquals(emptyList(), networks.all())
+    }
+}
