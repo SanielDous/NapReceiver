@@ -285,6 +285,7 @@ expect_logs() {
 case "\$*" in
   wait-for-device) exit $wait_code ;;
   logcat*) echo "$dropped" ;;
+  *"date "*) echo "12-31 06:51:50.123456789" ;;
   *uptime) echo "939.10 12.00" ;;
   *"pidof system_server") echo 657 ;;
   *"pidof adbd") echo 531 ;;
@@ -308,8 +309,33 @@ FAKE
 
 expect_logs "the emulator's log names the drop"      device logcat.txt.gz "host-17: connection terminated"
 expect_logs "the emulator ran on"                    device device.txt $'uptime=939.10 12.00\nsystem_server=657\nadbd=531'
+expect_logs "the emulator's clock"                   device device.txt "device_clock=12-31 06:51:50.123"
+expect_logs "the emulator's state before a run"      before device-before.txt "adbd=531"
 expect_logs "the emulator stays away"                device device.txt "no device" 124
 expect_logs "the log of the adb server"              host adb.log "emulator-5554: connection terminated: read failed"
+# expect_drop "<case>" <device clock before the run> <yes|no: the drop of 06:51:55.376 is named>
+expect_drop() {
+  local name=$1 before=$2 want=$3 work said got=no
+  work=$(mktemp -d)
+  mkdir -p "$work/bin" "$work/out"
+  printf '#!/usr/bin/env bash\n[[ "$*" == logcat* ]] && echo "%s"\nexit 0\n' "$dropped" > "$work/bin/adb"
+  chmod +x "$work/bin/adb"
+  [[ -n "$before" ]] && echo "device_clock=$before" > "$work/out/device-before.txt"
+  said=$(PATH="$work/bin:$PATH" bash "$here/../../e2e/keep-connection-logs.sh" device "$work/out")
+  [[ "$said" == *"during this run"*host-17* ]] && got=yes
+  if [[ "$got" == "$want" ]]; then
+    echo "ok    logs: $name"
+  else
+    echo "FAIL  logs: $name: named: $got, expected $want"
+    failures=$((failures + 1))
+  fi
+  rm -rf "$work"
+}
+
+expect_drop "a drop during the run is named"         "12-31 06:51:50.123" yes
+expect_drop "an earlier drop is not the reason"      "12-31 06:55:00.000" no
+expect_drop "without the start nothing is claimed"   "" no
+expect_logs "the end of the kernel's log"            host memory.txt "== the end of the kernel's log"
 expect_logs "the kernel killed the emulator"         host memory.txt "Killed process 3377 (qemu-system-x86)"
 
 if ((failures > 0)); then
