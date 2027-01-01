@@ -558,6 +558,16 @@ changes only by hand.
 `python3 -I e2e/test_junit_summary.py` checks the summary script on sample results; the nightly
 run starts with it. The nightly summary fails on an unexpected skip as well.
 
+"Test run failed to complete" with `adb: device offline` in the log means that the run lost the
+emulator (issue #413). The artifact then says which part went (`keep-connection-logs.sh`): in
+`rep-k` the emulator's log after the failed run, and `device-before.txt` and `device.txt` (the same
+process ids in both: the emulator ran on; both also compare the emulator's clock with the machine's),
+and beside the runs the log of the adb server (`adb.log`), the load and memory of the machine every
+second (`load.txt`) and `memory.txt` (what its kernel killed for want of memory, and the end of its log). The output of the emulator itself
+is in the log of the job. The difference
+between the two clocks is not constant (0.53 to 0.87 s within one job), so the logs tell which side
+lost the connection first only if the corrected times differ by clearly more than about 0.3 s.
+
 Every shard of a pull request, the release smoke and every nightly shard fail when Android dropped
 an update of one of the app's notifications (`shed-notifications.py`, issue #370). Android drops
 updates of a package that posts more than five notifications a second and logs "Package enqueue
