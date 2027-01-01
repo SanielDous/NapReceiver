@@ -4618,6 +4618,7 @@ class MonitorService : MediaSessionService() {
         // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
         // refused to tell about home networks before, it is asked again now.
         followHomeNetworks()
+        cameraRoutes.newAttempt()
         // Issue #140: Media3 would lose the packet after sequence number 65535. Settings, Diagnose,
         // Erweitert can turn the guard off, should it ever do harm; a change shows here.
         val guardRtp = MonitorMode.rtpWrapGuard

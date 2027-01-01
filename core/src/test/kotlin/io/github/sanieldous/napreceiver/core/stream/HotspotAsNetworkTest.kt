@@ -73,6 +73,26 @@ class HotspotAsNetworkTest {
         assertEquals(CameraRoute.Hotspot("192.168.43.1"), route(cameraInHotspot, wifi, hotspot, default = setOf(VPN, WIFI), refused = true))
     }
 
+    /**
+     * The owner's second log: in a Wi-Fi, the hotspot on, the camera in the hotspot. The first
+     * attempt and every check knew only the Wi-Fi and were bound to it, 5 s without an answer; only
+     * the callback then brought the hotspot's network.
+     */
+    @Test
+    fun `with the Wi-Fi first and the hotspot second the first attempt goes to the hotspot`() {
+        val atTheStart = HomeNetworks<Net>().apply { reset(listOf(wifi, hotspot).filter { it.home }) }
+        assertEquals(listOf(wifi), atTheStart.all())
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route(cameraInHotspot, wifi, hotspot, mobile, default = setOf(WIFI)))
+        // Bound to the hotspot's network, not to the Wi-Fi.
+        assertEquals("wlan1", HomeNetworkRule.hotspotNetwork("192.168.43.1", listOf(wifi, hotspot, mobile).map { it.phoneNetwork }))
+        // After the callback it is the same way, and the home networks are the same.
+        for (network in listOf(wifi, hotspot)) {
+            atTheStart.available(network)
+            atTheStart.capabilities(network, network.home, network.own)
+        }
+        assertEquals(listOf(wifi), atTheStart.all())
+    }
+
     @Test
     fun `beside a real Wi-Fi a camera in the Wi-Fi is reached through the Wi-Fi`() {
         assertEquals(CameraRoute.Home, route(cameraInWifi, mobile, wifi, hotspot, default = setOf(WIFI)))

@@ -141,6 +141,15 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
     }
 
     /**
+     * A new attempt begins: its way is logged also when it is the one of the attempt before, so that
+     * every attempt in the log says which way it took (issue #426). Further sockets of the same
+     * attempt add no line. Any thread.
+     */
+    fun newAttempt() {
+        lastRoute = ""
+    }
+
+    /**
      * The way to the camera at [host] for one attempt. Null if there is none (no Wi-Fi, no cable,
      * no hotspot with the camera in it, and no VPN the settings allow); throws a
      * [VpnBlocksHomeNetworkException] if a VPN blocks the way into the home network.
