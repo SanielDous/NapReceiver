@@ -67,6 +67,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from a release without R8 to the APK as it ships | 36 | one per shard, and one |
 | 9 | `shipped` | the APK of the `play` variant exactly as it ships, judged from outside: the cases of `lifecycle.sh` and a soak of one hour; and on builds with R8 and rules for the tests the wedge, the alarm whose tone does not play and the audible sound (see "Block 9, the shipped APK") | 36; the deaths under an alarm also 33 and 35; the audible sound 37.2 | four on 36, one each |
 | 10 | `switches` | the tests that block 8 leaves out because they need a switch for tests or the empty activity, on a build with R8 that is debuggable by its finished manifest alone (see "Block 10, the tests with switches on a build with R8"); each once | 33, 36, 37.2 | one per version and shard |
+| 11 | `hotspot` | `HotspotE2eTest` (`app/src/androidTestBigRun`, #426): a camera in the phone's own hotspot, its loss and its return, on an emulator of its own | 37.2 | one |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
 A block that needs a runner set up differently can be a workflow of its own with

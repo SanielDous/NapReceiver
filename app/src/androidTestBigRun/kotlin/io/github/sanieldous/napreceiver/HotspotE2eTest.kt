@@ -1,0 +1,232 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.playback.ConnectionTester
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Issue #426, N4a (3), F17, F21: the camera in the phone's own hotspot, where Android has a
+ * network for it. The emulator opens a real hotspot over its one Wi-Fi interface, so its Wi-Fi is
+ * gone meanwhile and mobile data is the default network. That needs root (`su`, on the images of the pipeline)
+ * and Android 17: the image of API 36 starts the access point but gives it no address
+ * (trial run 53128737920).
+ *
+ * No other device can join that hotspot. The camera is therefore an address of the hotspot's own
+ * range that the phone itself holds on its loopback interface, where a relay leads to the test
+ * camera. So the test shows which way the app chooses, that Android lets it bind and connect there,
+ * and what the app does when the hotspot goes and comes. It does not show packets going over the
+ * air to a device in the hotspot, nor a phone in a Wi-Fi and a hotspot at once: device tests (13.5).
+ */
+@RunWith(AndroidJUnit4::class)
+class HotspotE2eTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private var relay: TcpRelay? = null
+    private var camera: String? = null
+    private var opened = false
+
+    @Before
+    fun setUp() {
+        assumeTrue("Android has a network for the hotspot from Android 17 on, on the images of the pipeline", Build.VERSION.SDK_INT >= ANDROID_17)
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        Cleanup.clearStores(context)
+        SettingsStore(context).save(SLOW_DETECTION)
+        SetupMarker(context).finished = true
+        MonitorMode.notice = ""
+        DiagnosticLog.clear()
+    }
+
+    @After
+    fun tearDown() {
+        if (!opened) return
+        try {
+            Cleanup.stopMonitoring(context)
+        } finally {
+            try {
+                relay?.close()
+                camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
+                closeHotspot()
+                Phone.shell("su 0 svc wifi enable")
+                // What comes after must not run over mobile data.
+                waitFor("the Wi-Fi is back and the default network", NETWORK_MS) { wifi().let { it != null && it == connectivity.activeNetwork } }
+                waitFor("the test camera answers over the Wi-Fi", NETWORK_MS) { cameraAnswers() }
+            } finally {
+                Cleanup.closeScreens(scenario)
+                Cleanup.clearStores(context)
+                MonitorMode.notice = ""
+            }
+        }
+        Cleanup.waitUntilServiceIsGone(context)
+    }
+
+    /**
+     * F21, F17: monitoring connects over the hotspot at its first attempt. The hotspot going is a
+     * network loss at once, not after the detection time (15 s here), and the alarm comes after the
+     * grace period. The hotspot coming back starts an attempt at once.
+     */
+    @Test
+    fun monitoringRunsOverTheHotspotAndTellsItsLossAtOnce() {
+        val url = cameraInTheHotspot()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, url, ""))
+        waitFor("monitoring is connected over the hotspot", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        val start = DiagnosticLog.text()
+        assertTrue("the way is the hotspot, bound to its network\n$start", WAY in start)
+        assertFalse("connected at the first attempt\n$start", "reconnect attempt" in start || "NoHomeNetworkException" in start)
+
+        closeHotspot()
+        val goneAt = SystemClock.elapsedRealtime()
+        waitFor("the loss of the hotspot is told as a network loss", AT_ONCE_MS) { lines(NETWORK_LOST) == 1 }
+        waitFor("monitoring is interrupted", AT_ONCE_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        waitFor("the cause is the lost network", AT_ONCE_MS) { MonitorMode.causeText == context.getString(R.string.cause_network_lost) }
+        waitFor("the alarm after the grace period", GRACE_MS + AT_ONCE_MS) { MonitorMode.alarmSounding }
+        Log.i(TAG, "alarm ${SystemClock.elapsedRealtime() - goneAt} ms after the hotspot went")
+        assertEquals("the loss is told once\n${log()}", 1, lines(NETWORK_LOST))
+
+        openHotspot()
+        waitFor("an attempt at once when the hotspot is back", AT_ONCE_MS) { lines(AVAILABLE) >= 1 }
+    }
+
+    /** F3: the connection test reaches the camera in the hotspot the first time. */
+    @Test
+    fun theConnectionTestReachesACameraInTheHotspot() {
+        val url = cameraInTheHotspot()
+        val result = runBlocking { withContext(Dispatchers.Main) { ConnectionTester(context).test(url) } }
+        assertTrue("the connection test: $result\n${networks()}\n${log()}", result is ConnectionTestResult.Reachable)
+        assertTrue("the way is the hotspot, bound to its network\n${log()}", WAY in DiagnosticLog.text())
+    }
+
+    /** Opens the hotspot and puts the test camera at an address in it. Returns the camera's URL there. */
+    private fun cameraInTheHotspot(): String {
+        opened = true
+        openHotspot()
+        waitFor("the emulator's Wi-Fi made room for the hotspot", NETWORK_MS) { wifi() == null }
+        // Otherwise it comes back by itself seconds after the hotspot went, and with it the camera
+        // (trial run 53130760312). The hotspot stays.
+        Phone.shell("su 0 svc wifi disable")
+        val own = checkNotNull(hotspotAddress())
+        val last = own.substringAfterLast('.').toInt()
+        val address = own.substringBeforeLast('.') + "." + if (last == CAMERA_LAST) CAMERA_LAST + 1 else CAMERA_LAST
+        camera = address
+        Phone.shell("su 0 ip addr add $address/32 dev lo")
+        val port = TcpRelay(UPSTREAM_HOST, UPSTREAM_PORT, listenAddress = address).also { relay = it }.port
+        Log.i(TAG, "set up: ${networks()}")
+        return "rtsp://tester:secret@$address:$port/cam"
+    }
+
+    private fun openHotspot() {
+        Phone.shell("su 0 cmd wifi start-softap $NAME wpa2 $NAME -b 2")
+        waitFor("the hotspot is open and Android has a network for it", NETWORK_MS) { hotspotAddress() != null }
+    }
+
+    private fun closeHotspot() {
+        Phone.shell("su 0 cmd wifi stop-softap")
+        waitFor("the hotspot is gone", NETWORK_MS) { hotspot() == null }
+    }
+
+    private fun cameraAnswers(): Boolean = runCatching {
+        Socket().use { socket ->
+            checkNotNull(wifi()).bindSocket(socket)
+            socket.connect(InetSocketAddress(UPSTREAM_HOST, UPSTREAM_PORT), ANSWER_MS)
+            socket.soTimeout = ANSWER_MS
+            socket.getOutputStream().write("OPTIONS rtsp://$UPSTREAM_HOST:$UPSTREAM_PORT/cam RTSP/1.0\r\nCSeq: 1\r\n\r\n".toByteArray())
+            socket.getInputStream().bufferedReader().readLine().startsWith("RTSP/1.0")
+        }
+    }.getOrDefault(false)
+
+    private fun hotspotAddress(): String? = hotspot()?.let { connectivity.getLinkProperties(it) }?.linkAddresses.orEmpty()
+        .firstNotNullOfOrNull { (it.address as? Inet4Address)?.hostAddress }
+
+    private fun hotspot(): Network? = wifiNetwork(local = true)
+
+    private fun wifi(): Network? = wifiNetwork(local = false)
+
+    @Suppress("DEPRECATION") // allNetworks: every network, also one in the background.
+    private fun wifiNetwork(local: Boolean): Network? = connectivity.allNetworks.firstOrNull { network ->
+        val capabilities = connectivity.getNetworkCapabilities(network)
+        capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK) == local
+    }
+
+    @Suppress("DEPRECATION")
+    private fun networks(): String = "default ${connectivity.activeNetwork}; " +
+        connectivity.allNetworks.joinToString("; ") { "$it: ${connectivity.getNetworkCapabilities(it)}" }
+
+    /** How many lines of the log end with [text]. */
+    private fun lines(text: String): Int = DiagnosticLog.text().lines().count { it.endsWith(text) }
+
+    private fun log(): String = DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n")
+
+    private fun waitFor(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (!condition()) {
+            if (SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("timed out after $timeoutMs ms waiting until: $what\n${networks()}\n${log()}")
+            }
+            SystemClock.sleep(POLL_MS)
+        }
+    }
+
+    private companion object {
+        const val TAG = "HotspotE2e"
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val UPSTREAM_HOST = "10.0.2.2"
+        const val UPSTREAM_PORT = 8554
+        const val CAMERA_LAST = 213
+
+        /** Name and password of the hotspot. */
+        const val NAME = "naptest123"
+
+        const val WAY = "way to the camera: from the phone's own hotspot, bound to its network"
+        const val NETWORK_LOST = " network lost"
+        const val AVAILABLE = "network available, reconnecting at once"
+
+        /** The longest detection time, so that what comes at once is told from what the missing data show. */
+        val SLOW_DETECTION = AppSettings(detectionTimeSeconds = 15, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
+        const val GRACE_MS = 10_000L
+        const val ANSWER_MS = 3_000
+        const val AT_ONCE_MS = 3_000L
+        const val CONNECT_MS = 30_000L
+        const val NETWORK_MS = 60_000L
+        const val POLL_MS = 50L
+        const val LOG_LINES = 40
+    }
+}
