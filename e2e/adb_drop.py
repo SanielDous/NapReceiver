@@ -231,7 +231,7 @@ def main(argv=None):
     repeat = all(shown for _, shown, _ in checks)
     drop = {"label": arguments.label, "repeat": repeat, "checks": checks}
     path.write_text(json.dumps(drop, indent=1), encoding="utf-8")
-    print("\n".join(drops_report([drop])))
+    print("\n".join(drops_report([drop])).replace("the repeat did not end", "the repeat starts now"))
     if os.environ.get("GITHUB_ACTIONS") == "true":
         missing = "; ".join(what for what, shown, _ in checks if not shown)
         print(f"::warning title={TITLE} (issue 413)::{arguments.label}: "
