@@ -278,6 +278,7 @@ jobs:
           RELEASE_FAULT: ${{ matrix.fault && format('e2e/big-run/shipped-faults/{0}.pro', matrix.fault) || '' }}
         run: |
           bash e2e/release-tests.sh "$BUILDS" $GRADLE_ARGS
+          mkdir -p "$BIG_RUN_OUT/build"
           bash e2e/big-run/check-shipped-fault.sh "${FAULT:-none}" "$BUILDS/shipped.apk"
           if [[ "$RELEASE_TESTS_INSTRUMENTED" == true ]]; then
             cp "$BUILDS/tests-mapping.txt" "$BIG_RUN_OUT/build/"
@@ -285,7 +286,6 @@ jobs:
           fi
           # What a reader of the evidence needs of the build: which it was, its resources, its names.
           # The app itself stays on the runner (spec 12.3 and R4).
-          mkdir -p "$BIG_RUN_OUT/build"
           (cd "$BUILDS" && sha256sum shipped.apk) > "$BIG_RUN_OUT/build/shipped.sha256"
           cp "$BUILDS/shipped-resources.txt" "$BUILDS/shipped-mapping.txt" "$BIG_RUN_OUT/build/"
           if [[ -f "$BUILDS/gradle-args" ]]; then
