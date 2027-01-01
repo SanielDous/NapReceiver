@@ -67,6 +67,11 @@ jobs:
           python3 -I e2e/test_shard_args.py --classes ${{ matrix.shard }} > "$RUNNER_TEMP/shard-classes.txt"
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
+      # The adb server with a log of what happens to its connections (issue #413): with its usual log it
+      # names the end of a connection, not the cause. Only the server gets the variable, and it writes
+      # to its own log, so the output of every other adb command stays as it is.
+      - name: Start the adb server with a detailed log
+        run: ADB_TRACE=transport "$ANDROID_HOME/platform-tools/adb" start-server
       # --offline as in ci.yml: the preparation downloaded everything the test runs need.
       # A run that only lost adb's connection is repeated once by itself, and reported (issue #413).
       - name: Run the tests in the emulator, ${{ env.RUNS }} times

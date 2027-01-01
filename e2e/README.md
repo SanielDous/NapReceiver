@@ -551,9 +551,10 @@ run starts with it. The nightly summary fails on an unexpected skip as well.
 
 "Test run failed to complete" with `adb: device offline` in the log means that the run lost the
 emulator (issue #413). The artifact then says which part went (`keep-connection-logs.sh`): in
-`rep-k` the emulator's whole log after the failed run and `device.txt` (the same process ids as
-before: the emulator ran on), and beside the runs the log of the adb server (`adb.log`) and
-`memory.txt` (what the machine's kernel killed for want of memory). The output of the emulator itself
+`rep-k` the emulator's log after the failed run, and `device-before.txt` and `device.txt` (the same
+process ids in both: the emulator ran on; both also compare the emulator's clock with the machine's),
+and beside the runs the log of the adb server (`adb.log`), the load and memory of the machine every
+second (`load.txt`) and `memory.txt` (what its kernel killed for want of memory, and the end of its log). The output of the emulator itself
 is in the log of the job.
 
 The shards of a pull request, the nightly run and the Gradle runs of the big run (not the soak)
