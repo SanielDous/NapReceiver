@@ -15,12 +15,13 @@
 #
 # Usage: release-tests.sh <out> [Gradle argument ...]
 # Leaves <out>/shipped.apk, <out>/shipped-mapping.txt, <out>/plain.apk, <out>/plain-test.apk and
-# <out>/test-keep-rules.pro, and build 3 in app/build. The Gradle arguments a later
+# <out>/test-keep-rules.pro, and build 3 in app/build, its names in <out>/tests-mapping.txt. The Gradle arguments a later
 # connectedPlayReleaseAndroidTest needs are the same ones plus those in <out>/gradle-args.
 # With RELEASE_TESTS_INSTRUMENTED=false it stops after build 2.
 # With RELEASE_TESTS_DEBUGGABLE=true build 3 is debuggable by its manifest alone, so that the app's
-# switches for tests work in it (the wedge and the alarm tone, block 9 of the big run).
-# With RELEASE_FAULT=<file> build 2 gets rules that break it on purpose (counter-proof of the big run).
+# switches for tests work in it (block 10 of the big run; the wedge and the alarm tone in block 9).
+# With RELEASE_FAULT=<file> builds 2 and 3 get rules that break them on purpose (counter-proof of the
+# big run).
 set -euo pipefail
 
 out=$1
@@ -72,11 +73,13 @@ gradle :app:traceTestReferences -PreleaseWithoutR8=true "-PtraceTest=$out/plain-
 # another package loses its access to a kept class that is visible only in its own (the app then
 # crashed at its start, run 53002686932).
 sed -i 's/^-keep /-keep,allowaccessmodification /' "$out/test-keep-rules.pro"
-echo "-PreleaseTestKeepRules=$out/test-keep-rules.pro" > "$out/gradle-args"
-debuggable=()
-if [[ "${RELEASE_TESTS_DEBUGGABLE:-}" == true ]]; then debuggable=(-PreleaseTestDebuggable=true); fi
+arguments=("-PreleaseTestKeepRules=$out/test-keep-rules.pro" "${fault[@]}")
+if [[ "${RELEASE_TESTS_DEBUGGABLE:-}" == true ]]; then arguments+=(-PreleaseTestDebuggable=true); fi
+# A later build without one of them would make another app.
+echo "${arguments[*]}" > "$out/gradle-args"
 gradle :app:assemblePlayRelease :app:assemblePlayReleaseAndroidTest :app:resolveTestPlatform \
-  "$(cat "$out/gradle-args")" "${debuggable[@]}" "$@"
+  "${arguments[@]}" "$@"
 echo "::endgroup::"
+cp app/build/outputs/mapping/playRelease/mapping.txt "$out/tests-mapping.txt"
 python3 -I .github/release/check_access.py "$apks/play/release/"*.apk
 echo "Rules for the tests: $(grep -c '^-keep' "$out/test-keep-rules.pro")"

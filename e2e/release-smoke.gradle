@@ -12,7 +12,9 @@
 //   -PreleaseTestKeepRules=<file>   R8 on, with these rules on top of the app's own
 //   -PreleaseTestDebuggable=true    debuggable by the finished manifest alone: the app's switches for
 //                                   tests work, and R8 still optimises (`debuggable` of the build type
-//                                   would turn that off)
+//                                   would turn that off). The manifest then also has the empty activity
+//                                   in which a test shows a single screen, which debug builds get from
+//                                   Compose's ui-test-manifest (app/build.gradle.kts)
 //   -PreleaseFault=<file>           R8 on, with rules that break the app on purpose, for the
 //                                   counter-proof (e2e/big-run/shipped-faults)
 // and the task :app:traceTestReferences, which writes such rules: it lists what the test APK uses of
@@ -62,7 +64,7 @@ abstract class AppClassesJar extends DefaultTask {
     }
 }
 
-/** Writes android:debuggable="true" into the merged manifest. */
+/** Writes android:debuggable="true" and the empty activity of the tests into the merged manifest. */
 abstract class DebuggableManifest extends DefaultTask {
     @InputFile
     abstract RegularFileProperty getMergedManifest()
@@ -76,7 +78,15 @@ abstract class DebuggableManifest extends DefaultTask {
         if (text.contains('android:debuggable')) throw new GradleException('The manifest already says whether the app is debuggable')
         def parts = text.split('<application(?=\\s)', -1)
         if (parts.length != 2) throw new GradleException('Expected one <application> in the merged manifest')
-        debuggableManifest.get().asFile.setText(parts.join('<application android:debuggable="true"'), 'UTF-8')
+        // As ui-test-manifest writes it. As a dependency it would be a library of the release build, which
+        // the list of licences does not know (checkLicences).
+        if (text.contains('"androidx.activity.ComponentActivity"')) throw new GradleException('The manifest already has the empty activity')
+        def activity = '<activity android:name="androidx.activity.ComponentActivity" android:exported="true"' +
+            ' android:theme="@android:style/Theme.Material.Light.NoActionBar" />\n    '
+        def ends = parts[1].split('</application>', -1)
+        if (ends.length != 2) throw new GradleException('Expected one </application> in the merged manifest')
+        debuggableManifest.get().asFile.setText(
+            parts[0] + '<application android:debuggable="true"' + ends.join(activity + '</application>'), 'UTF-8')
     }
 }
 

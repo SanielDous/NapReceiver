@@ -468,7 +468,7 @@ root = HERE.parent.parent
 debug = (root / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
 release = (root / "app/src/release/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
 for fault in faults:
-    if faults[fault][0] == ["shipped"]:
+    if faults[fault][0][0] in plan.RULES:
         check(f"the rules for R8 of {fault} exist", (HERE / "shipped-faults" / f"{fault}.pro").is_file())
     else:
         check(f"the debug Faults.kt knows {fault}", f'"counterproof:{fault}"' in debug)
@@ -626,6 +626,16 @@ check("a value that was not measured is no pass",
 check("the counter-proof of the shipped APK is a job on it",
       [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
       == [("release", "shipped", "kill-under-alarm")])
+Arguments.blocks = "10"
+_, jobs = plan.plan(Arguments())
+of_block = {api: [name for job in jobs if job["api"] == api for name in verdict.planned_classes(job["arguments"])] for api in ("33", "36", "37.2")}
+check("block 10 runs each class that block 8 leaves out, once, on a build that is debuggable by its manifest (issue #423)",
+      all(sorted(names) == sorted(set(left_out) - {"StoreScreenshotsTest"}) for names in of_block.values())
+      and all((job["kind"], job["build"], job["lifecycle_build"], job["runs"]) == ("suite", "release", "r8-tests", 1) for job in jobs))
+check("the counter-proof of block 10 is a job on its build",
+      [(job["build"], job["lifecycle_build"], verdict.planned_classes(job["arguments"])) for job in
+       plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "tone-check-blind"})())[1]]
+      == [("release", "r8-tests", {"AlarmPlayerTest"})])
 Arguments.blocks = "2"
 chosen, jobs = plan.plan(Arguments())
 check("a block by number", chosen == ["soak"] and len(jobs) == 2 and "soakMinutes=120" in jobs[0]["arguments"])
