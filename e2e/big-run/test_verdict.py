@@ -967,6 +967,16 @@ check("the report names a run that lost adb, with its evidence and how the repea
       "run 1: repeated once, the repeat passed (issue 413). shown: the same boot (adbd 536)" in text
       and "run 2: not repeated, stays red (issue 413). NOT shown: the same boot" in text)
 
+# One repeat is set-up noise, many are a finding (review of #439): more than two jobs make the run red.
+check("the verdict of a job says that it repeated a run", kept.get("adb_repeated") is True)
+code, text = run_report([entry(kept, name=f"suite {n}") for n in range(2)])
+check("two jobs that repeated a run are counted and named", "2 job(s) repeated" in text and "suite 0, suite 1" in text and "too often" not in text)
+two = code
+code, text = run_report([entry(kept, name=f"suite {n}") for n in range(3)])
+check("three jobs that repeated a run make the big run red", two == 0 and code == 1 and "too often" in text)
+code, text = run_report([entry(dict(kept, adb_repeated=False), name=f"suite {n}") for n in range(3)])
+check("drops that were not repeated do not count as repeats", code == 0 and "job(s) repeated" not in text)
+
 # Repeat 52917252981: a step started once more, and the report said plain green.
 again = jank_report(OFF, [], steps="wedge-open: step wedge\n")
 code, text = run_report([entry(again, name="3 Real lifecycle, API 36")])

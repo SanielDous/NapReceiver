@@ -31,14 +31,19 @@ keep=false
 for argument in "$@"; do [[ "$argument" == "$stay" ]] && keep=true; done
 $keep || set -- "$@" "$stay"
 
+on_device() { timeout 20 adb shell "$@" 2> /dev/null | tr -d '\r'; }
+
+# With its data, permissions and app ops. Left behind, they would be there in the next run.
 remove_app() {
-  $keep && return 0
-  timeout 60 adb uninstall "$app_id.test" > /dev/null 2>&1
-  timeout 60 adb uninstall "$app_id" > /dev/null 2>&1
+  local package said
+  for package in "$app_id.test" "$app_id"; do
+    said=$(timeout 60 adb uninstall "$package" 2>&1)
+    [[ -n "$(on_device pm path "$package")" ]] && echo "::warning::$package could not be removed, the next run starts with its data: ${said:0:200}"
+  done
   return 0
 }
 
-on_device() { timeout 20 adb shell "$@" 2> /dev/null | tr -d '\r'; }
+done_with_app() { $keep || remove_app; }
 
 # What must be the same before and after a drop: the emulator's process on this machine, and on the
 # device the processes that a new boot or a new adbd would change.
@@ -57,19 +62,20 @@ gradle() {
 
 # The log must reach back to the start of the run, or it proves nothing. The line of this script shows
 # for the buffer "main" that it does; for "system" the start of the instrumentation does.
-adb logcat -G 64M > /dev/null 2>&1 || echo "::warning::Could not enlarge the log buffer."
+bash "$here/reset-phone.sh" save "$work/phone.txt"
+timeout 20 adb logcat -G 64M > /dev/null 2>&1 || echo "::warning::Could not enlarge the log buffer."
 on_device log -t RunShard "begins $token" > /dev/null
 state > "$work/before.txt"
 server_log_size=$(stat -c %s "$adb_server_log" 2> /dev/null || echo 0)
 
 gradle "$@"
 code=$?
-[[ "$code" == 0 ]] && { remove_app; rm -rf "$work"; exit 0; }
+[[ "$code" == 0 ]] && { done_with_app; rm -rf "$work"; exit 0; }
 
 # Only the host's view so far: a failed run without a sign of a lost connection is over here.
 tail -c "+$((server_log_size + 1))" "$adb_server_log" > "$work/adb.log" 2> /dev/null || true
 if ! python3 -I "$here/adb_drop.py" suspected "$work" "$results"; then
-  remove_app
+  done_with_app
   rm -rf "$work"
   exit "$code"
 fi
@@ -89,7 +95,7 @@ mv "$work" "$drop"
 
 if ! python3 -I "$here/adb_drop.py" judge "$drop" "$results" --app "$app_id" --label "${RUN_LABEL:-the run}"; then
   cp -R "$results" "$drop/results" 2> /dev/null || true
-  remove_app
+  done_with_app
   exit "$code"
 fi
 
@@ -97,12 +103,12 @@ fi
 mv "$results" "$drop/results"
 rm -rf app/build/reports/androidTests app/build/outputs/connected_android_test_additional_output
 work=$(mktemp -d)
+# The test that was cut off did not clean up. Here the app goes in the big run as well.
 remove_app
-# WifiLossE2eTest switches the Wi-Fi off; the broken-off run may have left it so.
-adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+bash "$here/reset-phone.sh" restore "$drop/phone.txt"
 gradle "$@"
 code=$?
-remove_app
+done_with_app
 rm -rf "$work"
 python3 -I "$here/adb_drop.py" repeated "$drop" "$code"
 exit "$code"

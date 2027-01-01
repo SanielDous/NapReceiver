@@ -4,6 +4,8 @@
   adb_drop.py suspected <work> <results>           exit 0 if the host's side shows a lost connection
   adb_drop.py judge <drop> <results> [...]         exit 0 if the run may be repeated; writes drop.json
   adb_drop.py repeated <drop> <exit code>          notes how the repeat ended
+  adb_drop.py frequency <dir> [--limit N]          in how many jobs of a whole run a run was repeated;
+                                                   exit 1 if in more than N
 
 The rule (the owner's decision in issue #413, after the one in issue #361 that a fault of the set-up is
 explained and the measurement taken again): a run is repeated once, by itself, only if ALL of this is
@@ -17,10 +19,13 @@ shown. Anything that cannot be read counts as not shown.
   5. The emulator's log reaches back to the start of the run, and adbd names the end of the connection.
   6. That log has no crash, native crash, ANR or kill of a process of the app, and no failed test.
   7. The process that ran the tests was still alive after the drop.
-  8. No run of this job was repeated before.
+  8. The running test was not hanging: the log's last start or end of a test lies at most
+     LONGEST_TEST_SECONDS before the drop.
+  9. No run of this job was repeated before.
 """
 
 import argparse
+import datetime
 import gzip
 import json
 import os
@@ -35,6 +40,11 @@ BROKE_OFF = re.compile(r"Test run failed to complete\. Expected \d+ tests, recei
 RUNNING_TEST = "Test failed with status -1"
 LINE = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+\d+ \w ([^:]*?)\s*: (.*)")
 TITLE = "adb lost the emulator"
+# A test that hangs is a finding, and a drop during the hang must not repeat it away.
+# The slowest of about 10,500 passed tests (nights and big runs of December 2026) took 130 s.
+LONGEST_TEST_SECONDS = 180
+# More jobs than this with a repeat in one night or one big run are a finding about the set-up.
+REPEATED_JOBS = 2
 
 
 def read_state(path):
@@ -109,9 +119,18 @@ def crash_of_the_app(tag, text, package, test_pid):
     return None
 
 
+def seconds_between(earlier, later):
+    """Between two times of the emulator's log, which name no year."""
+    try:
+        first, second = (datetime.datetime.strptime("2000-" + time, "%Y-%m-%d %H:%M:%S.%f") for time in (earlier, later))
+    except ValueError:
+        return None
+    return (second - first).total_seconds()
+
+
 def read_log(directory, package, token):
     """What the emulator's log says: {"begins", "dropped", "crashes", "failed", "pids"}."""
-    log = {"begins": False, "dropped": None, "crashes": [], "failed": [], "pids": []}
+    log = {"begins": False, "dropped": None, "since": None, "last": None, "crashes": [], "failed": [], "pids": []}
     try:
         with gzip.open(directory / "logcat.txt.gz", "rt", encoding="utf-8", errors="replace") as file:
             matches = [match for match in map(LINE.match, file) if match]
@@ -128,9 +147,13 @@ def read_log(directory, package, token):
     window = [match.groups() for match in matches[start[-1] + 1:]]
     log["pids"] = sorted({pid for _, pid, tag, text in window if tag == "TestRunner" and text.startswith("started: ")})
     test_pid = log["pids"][0] if len(log["pids"]) == 1 else ""
+    moved = None  # the last start or end of a test so far
     for time, _, tag, text in window:
         if tag == "adbd" and "connection terminated" in text:
             log["dropped"] = f"{time} {text.strip()}"
+            log["since"], log["last"] = (seconds_between(moved[0], time), moved[1]) if moved else (None, None)
+        elif tag == "TestRunner" and re.match(r"(started|finished): ", text):
+            moved = time, text.strip()
         elif tag == "TestRunner" and text.startswith("failed: "):
             log["failed"].append(text.strip())
         else:
@@ -172,6 +195,8 @@ def judge(directory, results, package, repeated_before):
         ["no crash, ANR or kill of the app, no failed test", log["begins"] and not trouble,
          "; ".join(trouble[:5]) or ("none in the log" if log["begins"] else "unknown")],
         ["the test process lived on", alive, f"process {', '.join(log['pids']) or '?'}, after the drop {after.get('app') or 'none'}"],
+        [f"no test was hanging (at most {LONGEST_TEST_SECONDS} s)", log["since"] is not None and 0 <= log["since"] <= LONGEST_TEST_SECONDS,
+         f"{log['since']:.1f} s from \"{log['last']}\" to the drop" if log["since"] is not None else "no start of a test before the drop in the log"],
         ["the first repeat of this job", not repeated_before, "a run was repeated already" if repeated_before else "none before"],
     ]
 
@@ -181,11 +206,38 @@ def all_drops(directory):
     directory = Path(directory)
     found = []
     for path in sorted(directory.glob("*/drop.json") if directory.name == "adb-drops" else directory.rglob("adb-drops/*/drop.json")):
-        try:
-            found.append(json.loads(path.read_text(encoding="utf-8")))
-        except ValueError:
-            found.append({"label": str(path), "repeat": False, "checks": [["drop.json can be read", False, "it cannot"]]})
+        drop = read_drop(path)
+        # Over several jobs (the night) each drop says whose it was.
+        above = path.parent.parent.parent
+        if directory.name != "adb-drops" and above != directory:
+            drop["label"] = f"{above.name}, {drop['label']}"
+        found.append(drop)
     return found
+
+
+def read_drop(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return {"label": str(path), "repeat": False, "checks": [["drop.json can be read", False, "it cannot"]]}
+
+
+def repeated_jobs(directory):
+    """The jobs below a directory that repeated a run: <job>/adb-drops/<n>/drop.json, or <job>/<n>/drop.json."""
+    jobs = set()
+    for path in Path(directory).rglob("drop.json"):
+        top = path.parent.parent
+        if read_drop(path)["repeat"]:
+            jobs.add(top.parent.name if top.name == "adb-drops" else top.name)
+    return sorted(jobs)
+
+
+def frequency_line(jobs, limit=REPEATED_JOBS):
+    """How often runs were repeated, as one line of a report; "" without a repeat."""
+    if not jobs:
+        return ""
+    line = f"{len(jobs)} job(s) repeated a run because {TITLE} (issue #413): {', '.join(jobs)}."
+    return line + (f" **More than {limit}: too often. This run is red, so that the cause is looked for.**" if len(jobs) > limit else "")
 
 
 def outcome(drop):
@@ -210,12 +262,26 @@ def drops_report(drops):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["suspected", "judge", "repeated"])
+    parser.add_argument("command", choices=["suspected", "judge", "repeated", "frequency"])
     parser.add_argument("directory", type=Path)
-    parser.add_argument("argument", help="the directory of the results, or the exit code of the repeat")
+    parser.add_argument("argument", nargs="?", help="the directory of the results, or the exit code of the repeat")
     parser.add_argument("--app", default="io.github.sanieldous.napreceiver.debug")
     parser.add_argument("--label", default="the run")
+    parser.add_argument("--limit", type=int, default=None, help="frequency: exit 1 if more jobs than this repeated a run")
+    parser.add_argument("--out", type=Path, help="frequency: also append the line to this file")
     arguments = parser.parse_args(argv)
+    if arguments.command == "frequency":
+        jobs = repeated_jobs(arguments.directory)
+        # Without a limit (a pull request) it is only said.
+        line = frequency_line(jobs, len(jobs) if arguments.limit is None else arguments.limit)
+        if line:
+            print(line)
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print(f"::warning title={TITLE} (issue 413)::{line}")
+            if arguments.out:
+                with open(arguments.out, "a", encoding="utf-8") as out:
+                    out.write(line + "\n\n")
+        return 1 if arguments.limit is not None and len(jobs) > arguments.limit else 0
     path = arguments.directory / "drop.json"
 
     if arguments.command == "suspected":

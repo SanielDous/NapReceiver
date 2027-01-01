@@ -803,6 +803,7 @@ def command_job(arguments):
     report["adb_repeats"] = [f"- {SUMMARY.ADB_DROP.TITLE}, {drop['label']}: {SUMMARY.ADB_DROP.outcome(drop)} (issue 413). "
                              + "; ".join(f"{'shown' if shown else 'NOT shown'}: {what} ({evidence})" for what, shown, evidence in drop["checks"])
                              for drop in drops]
+    report["adb_repeated"] = any(drop["repeat"] for drop in drops)
     out = Path(arguments.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}, indent=1), encoding="utf-8")
@@ -1063,6 +1064,10 @@ def command_report(arguments):
         lines += ["### Test runs that adb's lost connection broke off", "",
                   "Repeated once per job, and only with the evidence that nothing but the connection broke (the owner's rule of "
                   "issue 361). Not a retry of a failed test: the results of the broken-off run are not counted.", ""]
+        again = [job["meta"]["name"] for job in repeated if job["report"].get("adb_repeated")]
+        if again:
+            lines += [SUMMARY.ADB_DROP.frequency_line(again).replace("#413", "413"), ""]
+            red = red or len(again) > SUMMARY.ADB_DROP.REPEATED_JOBS
         for job in repeated:
             lines += [f"- **{job['meta']['name']}** ({job['report']['verdict']})", *[f"  {line}" for line in job["report"]["adb_repeats"]]]
         lines.append("")

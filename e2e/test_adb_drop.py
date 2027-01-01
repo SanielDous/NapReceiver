@@ -28,6 +28,7 @@ START = f"01-01 14:48:38.493   624  1315 I ActivityManager: Force stopping {APP}
 TEST = "01-01 14:48:55.903  3823  3841 I TestRunner: started: theTest(io.github.sanieldous.napreceiver.FlowTest)"
 LOST = "01-01 14:48:59.051   536   573 I adbd    : host-17: connection terminated: read failed"
 LOG = [BEGIN, START, TEST, LOST]
+HUNG = f"no test was hanging (at most {DROP.LONGEST_TEST_SECONDS} s)"
 OFFLINE = "Failed to uninstall package. Output:\n Error Output: adb: device offline\n"
 
 
@@ -158,24 +159,103 @@ class Judge(unittest.TestCase):
                 self.assertEqual(self.judge(after=changed), ["the same boot"])
 
     def test_nothing_read_is_nothing_shown(self):
-        self.assertEqual(len(self.judge(before="", after="", log=[], host="", xml="")), 7)
+        self.assertEqual(len(self.judge(before="", after="", log=[], host="", xml="")), 8)
 
     def test_the_log_lost_its_start(self):
-        names = ["the emulator's log covers the run and names the drop", "no crash, ANR or kill of the app, no failed test", "the test process lived on"]
+        names = ["the emulator's log covers the run and names the drop", "no crash, ANR or kill of the app, no failed test", "the test process lived on", HUNG]
         self.assertEqual(self.judge(log=LOG[1:]), names)
         self.setUp()
         self.assertEqual(self.judge(log=[BEGIN, TEST, LOST]), names)
 
     def test_adbd_names_no_drop(self):
-        self.assertEqual(self.judge(log=LOG[:-1]), ["the emulator's log covers the run and names the drop"])
+        self.assertEqual(self.judge(log=LOG[:-1]), ["the emulator's log covers the run and names the drop", HUNG])
+
+    def at(self, text, clock):
+        return text[:6] + clock + text[18:]
+
+    def test_a_hanging_test_is_not_repeated_away(self):
+        drop = self.at(LOST, "15:00:00.000")
+        limit = DROP.LONGEST_TEST_SECONDS
+        for started, missing in ((limit + 1, [HUNG]), (limit - 1, []), (660, [HUNG])):
+            with self.subTest(started=started):
+                self.setUp()
+                clock = f"14:{(3600 - started) // 60:02}:{(3600 - started) % 60:02}.000"
+                start, test = self.at(START, clock), self.at(TEST, clock)
+                self.assertEqual(self.judge(log=[BEGIN.replace("14:48", "14:40"), start, test, drop]), missing)
+
+    def test_a_hang_between_two_tests_counts_as_well(self):
+        ended = self.at(TEST, "14:48:56.000").replace("started:", "finished:")
+        self.assertEqual(self.judge(log=[BEGIN, START, TEST, ended, self.at(LOST, "15:00:00.000")], xml=results_xml(running=False)), [HUNG])
+
+    def test_without_the_start_of_a_test_nothing_is_repeated(self):
+        # Without it the process of the tests is not known either.
+        self.assertEqual(self.judge(log=[BEGIN, START, LOST]), ["the test process lived on", HUNG])
+        self.setUp()
+        # A start after the drop says nothing about the test before it.
+        self.assertEqual(self.judge(log=[BEGIN, START, LOST, self.at(TEST, "14:48:59.500")]), [HUNG])
+
+    def test_a_time_that_runs_backwards_shows_nothing(self):
+        self.assertEqual(self.judge(log=[BEGIN, START, TEST, self.at(LOST, "14:48:50.000")]), [HUNG])
 
     def test_no_word_from_the_host(self):
         self.assertEqual(self.judge(host="BUILD FAILED"), ["the host lost the connection"])
 
 
+class Frequency(unittest.TestCase):
+    def frequency(self, names, limit=2, layout="{}/adb-drops/1", repeat=True):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        for name in names:
+            (root / layout.format(name)).mkdir(parents=True)
+            (root / layout.format(name) / "drop.json").write_text(json.dumps({"label": "run 1", "repeat": repeat, "checks": []}), encoding="utf-8")
+        out = root / "report.md"
+        with open(os.devnull, "w", encoding="utf-8") as quiet:
+            stdout, sys.stdout = sys.stdout, quiet
+            try:
+                code = DROP.main(["frequency", str(root), "--out", str(out)] + ([] if limit is None else ["--limit", str(limit)]))
+            finally:
+                sys.stdout = stdout
+        return code, out.read_text(encoding="utf-8") if out.is_file() else "", root
+
+    def test_up_to_two_jobs_are_named(self):
+        code, text, root = self.frequency(["night-shard-1", "night-shard-7"])
+        self.assertEqual(code, 0)
+        self.assertIn("2 job(s) repeated", text)
+        self.assertIn("night-shard-1, night-shard-7", text)
+        self.assertNotIn("too often", text)
+        # Each line of the night's report says whose drop it was (review of #439, S3).
+        self.assertEqual([drop["label"] for drop in DROP.all_drops(root)], ["night-shard-1, run 1", "night-shard-7, run 1"])
+
+    def test_more_are_red(self):
+        code, text, _ = self.frequency(["a", "b", "c"])
+        self.assertEqual(code, 1)
+        self.assertIn("too often", text)
+
+    def test_a_drop_that_was_not_repeated_is_red_by_itself(self):
+        self.assertEqual(self.frequency(["a", "b", "c"], repeat=False)[:2], (0, ""))
+
+    def test_nothing_is_said_without_a_drop(self):
+        self.assertEqual(self.frequency([])[:2], (0, ""))
+
+    def test_a_pull_request_only_says_it(self):
+        code, text, _ = self.frequency(["adb-drops-shard-1", "adb-drops-shard-2", "adb-drops-shard-3"], limit=None, layout="{}/1")
+        self.assertEqual(code, 0)
+        self.assertIn("3 job(s) repeated", text)
+        self.assertIn("adb-drops-shard-2", text)
+        self.assertNotIn("too often", text)
+
+
 FAKE_ADB = r"""#!/usr/bin/env bash
 case "$*" in
   *"log -t RunShard begins"*) echo "01-01 14:48:27.100  3800  3800 I RunShard: ${!#}" > "$FAKE/marker" ;;
+  *"settings get global animator_duration_scale") echo 0.0 ;;
+  *"settings get system screen_off_timeout") echo 2147483647 ;;
+  *"settings get secure wifi_apm_state") echo null ;;
+  *"settings get system alarm_alert") echo content://tone ;;
+  *"volume --stream "*"--get") echo "volume is 5 in range [0..7]" ;;
+  *"pm path "*) [[ -n "${STUCK:-}" ]] && echo package:/data/app ;;
+  *"airplane-mode disable"|*"set_dnd off"|*"settings put"*|*"settings delete"*|*"--set "*|*"set-wifi-enabled enabled"|*"battery reset"|*"deviceidle unforce")
+    echo "$*" >> "$FAKE/reset" ;;
   *"pidof system_server") echo 624 ;;
   *"pidof adbd") echo 536 ;;
   *"pidof "*) echo "$APP_PID" ;;
@@ -200,7 +280,7 @@ echo "<testsuite><testcase name='whole' classname='a.FlowTest'/></testsuite>" > 
 
 
 class RunShard(unittest.TestCase):
-    def run_shard(self, breaks="", fails="", app_pid="3823", times=1, arguments="task"):
+    def run_shard(self, breaks="", fails="", app_pid="3823", times=1, arguments="task", stuck=""):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         tools = root / "bin"
@@ -208,17 +288,18 @@ class RunShard(unittest.TestCase):
         python = Path(sys.executable).as_posix()
         for path, text in ((tools / "adb", FAKE_ADB), (root / "gradlew", FAKE_GRADLE),
                            (tools / "python3", f'#!/usr/bin/env bash\nexec "{python}" "$@"\n'),
+                           (tools / "sleep", "#!/usr/bin/env bash\nexit 0\n"),
                            (tools / "pgrep", "#!/usr/bin/env bash\necho 3421\n"),
                            (tools / "ps", "#!/usr/bin/env bash\necho ' 3421 Fri Jan  1 14:46:45 2027'\n")):
             path.write_text(text, encoding="utf-8", newline="\n")
             path.chmod(0o755)
         (root / "log").write_text("\n".join(LOG[1:]) + "\n", encoding="utf-8", newline="\n")
         (root / "broken.xml").write_text(results_xml(), encoding="utf-8")
-        environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid}
+        environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid, "STUCK": stuck}
         environment.pop("GITHUB_ACTIONS", None)
         script = f'PATH="$(cd "$FAKE/bin" && pwd):$PATH"; export PATH; bash "{(HERE / "run-shard.sh").as_posix()}" adb-drops {arguments}'
-        codes = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdout=subprocess.DEVNULL).returncode
-                 for _ in range(times)]
+        ended = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdout=subprocess.PIPE) for _ in range(times)]
+        codes, self.said = [run.returncode for run in ended], b"".join(run.stdout for run in ended).decode("utf-8", "replace")
         runs = len((root / "runs").read_text().splitlines())
         return codes, runs, DROP.all_drops(root), root
 
@@ -227,12 +308,18 @@ class RunShard(unittest.TestCase):
 
     def test_gradle_leaves_the_app_and_the_script_removes_it(self):
         stay = "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"
-        for arguments, breaks, fails, removals in (("task", "", "", 1), ("task", "", "1", 1), ("task", "1", "", 2), (f"task {stay}", "1", "", 0)):
+        for arguments, breaks, fails, removals in (("task", "", "", 1), ("task", "", "1", 1), ("task", "1", "", 2), (f"task {stay}", "", "", 0), (f"task {stay}", "1", "", 1)):
             with self.subTest(arguments=arguments, breaks=breaks, fails=fails):
                 root = self.run_shard(breaks=breaks, fails=fails, arguments=arguments)[3]
                 self.assertEqual({line.count(stay) for line in (root / "runs").read_text().splitlines()}, {1})
                 removed = (root / "removed").read_text().split() if (root / "removed").is_file() else []
                 self.assertEqual(removed, [f"{APP}.test", APP] * removals)
+
+    def test_an_app_that_stays_behind_is_said(self):
+        self.run_shard(stuck="yes")
+        self.assertIn(f"::warning::{APP} could not be removed", self.said)
+        self.run_shard()
+        self.assertNotIn("could not be removed", self.said)
 
     def test_a_failed_test_is_not_repeated(self):
         self.assertEqual(self.run_shard(fails="1")[:3], ([1], 1, []))
@@ -245,6 +332,16 @@ class RunShard(unittest.TestCase):
         report = "\n".join(DROP.drops_report(drops))
         self.assertIn("1 time(s) (issue #413)", report)
         self.assertIn("repeated once, the repeat passed", report)
+
+    def test_the_phone_is_put_back_before_the_repeat(self):
+        root = self.run_shard(breaks="1")[3]
+        reset = (root / "reset").read_text()
+        for command in ("cmd connectivity airplane-mode disable", "cmd notification set_dnd off", "cmd wifi set-wifi-enabled enabled",
+                        "dumpsys battery reset", "dumpsys deviceidle unforce", "settings put global animator_duration_scale 0.0",
+                        "settings put system screen_off_timeout 2147483647", "settings delete secure wifi_apm_state",
+                        "cmd media_session volume --stream 4 --set 5"):
+            self.assertIn(command, reset)
+        self.assertFalse((self.run_shard(fails="1")[3] / "reset").is_file())
 
     def test_a_repeat_that_fails_is_red(self):
         codes, runs, drops, _ = self.run_shard(breaks="1", fails="2")
