@@ -81,7 +81,7 @@ test). So the matrix runs at most 10 jobs at once by default (input `parallel`, 
 `max-parallel`), and block 7 one more: 11, which leaves 9 for one pull request (block 9's audible sound takes a twelfth for about an hour). With 7 at once the
 full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 and
 seven shards five and a half (run 52875686195: 147 jobs); expect about 6 with 11 and eight shards. Each
-shard more is one job per Android version, one for the release build and one per fault of the
+shard more is one job per Android version, one for block 8, one per Android version of block 10 and one per fault of the
 counter-proof that runs the suite, each with about 5 minutes of its own beside the tests. Start one run of the big run at a time, and cancel a run you no longer need; while
 it runs, start the CI of one pull request at a time.
 
@@ -236,6 +236,7 @@ renamed code. Like block 8 it cannot see that R8 removed something the tests use
 
 - **Once, not three times:** R8 makes the same code in every run. What is red only now and then shows in
   the three runs of block 1.
+- **Cost:** 24 jobs of 13 to 26 minutes, 45 minutes with 12 at once (run 53081624590).
 - **Android 33, 36 and 37.2:** R8 also works on code that runs only on old or only on new versions.
 - **Not here:** `StoreScreenshotsTest`, which runs in its own workflow.
 - **Skipped:** a test that needs what only the debug build has in its code (`PlayerProbe`, the sentence

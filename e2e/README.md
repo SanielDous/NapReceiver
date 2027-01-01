@@ -328,9 +328,10 @@ on any branch, in blocks: 1 `versions` (the whole suite on Android 13, 15, 16 an
 (two hours), 3 `lifecycle` (real process death, reboot, update, Doze), 4 `network` (every network
 fault), 5 `cameras` (formats, rtsps, several cameras, the camera variety), 6 `screens` (every screen
 in every language, font scale and window), 7 `audible` (the sound heard), 8 `release` (the suite
-against the release build), and `counter-proof` (builds broken on purpose). The table of
+against the release build, as far as it needs no switch for tests), 9 `shipped` (the APK as it ships,
+from outside), 10 `switches` (the rest of the suite on a build with R8), and `counter-proof` (builds broken on purpose). The table of
 [big-run/README.md](big-run/README.md) says which test classes each block runs. Each test runs
-three times (the soak and the counter-proof once); a flaky or unexpectedly skipped test fails it. To
+three times (the soak, block 10 and the counter-proof once); a flaky or unexpectedly skipped test fails it. To
 run it on a branch before a merge:
 
 ```sh

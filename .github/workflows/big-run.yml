@@ -160,7 +160,7 @@ jobs:
             echo "## Plan"
             sed -n 's/^summary=//p' "$RUNNER_TEMP/plan.txt"
             echo
-            echo "Not run against the release build (they need the switches of debug builds): $(sed -n 's/^release_left_out=//p' "$RUNNER_TEMP/plan.txt")"
+            echo "Not run in block 8 but in block 10 (they need a switch for tests or the empty activity): $(sed -n 's/^release_left_out=//p' "$RUNNER_TEMP/plan.txt")"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # One cheap job without an emulator before the matrix takes its runners: what does not compile
