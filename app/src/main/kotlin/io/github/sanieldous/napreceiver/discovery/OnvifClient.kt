@@ -5,7 +5,6 @@ import io.github.sanieldous.napreceiver.core.discovery.HttpAnswer
 import io.github.sanieldous.napreceiver.core.discovery.OnvifHttp
 import io.github.sanieldous.napreceiver.core.discovery.OnvifMedia
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
-import io.github.sanieldous.napreceiver.core.discovery.PortProbe
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
@@ -54,7 +53,7 @@ sealed interface StreamsResult {
     /** No ONVIF service answered or offered a stream, and none of the usual paths led to one. */
     data object NoAnswer : StreamsResult
 
-    /** The address is not one of the home network; the sign-in is not sent anywhere else. */
+    /** The address is neither in the home network nor in the phone's own hotspot; the sign-in is not sent anywhere else. */
     data object OutsideHomeNetwork : StreamsResult
 
     /** No user name is typed yet. */
@@ -64,14 +63,17 @@ sealed interface StreamsResult {
 
     /** No home network, and the camera is reached only through a VPN app, where the questions do not go (N4a). */
     data object ThroughVpn : StreamsResult
+
+    /** The camera is in the phone's own hotspot, and a VPN app could take the sign-in into its tunnel. */
+    data object HotspotBehindVpn : StreamsResult
     data object PermissionMissing : StreamsResult
 }
 
 /**
  * F37: asks a camera through ONVIF which streams it offers. Runs only when the user asks (F40).
  *
- * The sign-in is only sent to an address of the home network, and only to a service that has
- * answered as an ONVIF service before. Addresses a camera names in its answers only contribute
+ * The sign-in is only sent to an address of the home network or the phone's own hotspot, and only
+ * to a service that has answered as an ONVIF service before. Addresses a camera names in its answers only contribute
  * port and path, so no answer can send the sign-in somewhere else. The password itself is never
  * sent, only a digest of it (see [OnvifMedia.signIn]). That digest and the user name travel
  * without encryption, as they do when the stream is played.
@@ -88,14 +90,16 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
         withContext(Dispatchers.IO) {
             if (user.isEmpty()) return@withContext StreamsResult.SignInMissing
             if (!homeNetwork.localNetworkAllowed()) return@withContext StreamsResult.PermissionMissing
-            val home = homeNetwork.find()
-                ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
+            val asked = homeNetwork.forQuestionsTo(host)
+            if (asked.hotspotBehindVpn) return@withContext StreamsResult.HotspotBehindVpn
+            val home = asked.network
+                ?: return@withContext noNetworkFor(homeNetwork)
             // F36: names are looked up in the home network too. The address found here is the one
             // every request goes to, so a name cannot point somewhere else a moment later.
             val address = home.ipv4Of(host)
             val addressText = address?.hostAddress
             if (address == null || addressText == null ||
-                !PortProbe.inOwnNetwork(home.addressText, home.prefixLength, addressText, wholeNetwork = true)
+                !home.range.holdsInWhole(addressText)
             ) {
                 return@withContext StreamsResult.OutsideHomeNetwork
             }
@@ -152,7 +156,7 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
         return Endpoint(port, path)
     }
 
-    /** One request through the home network. Null if nothing that is HTTP came back. */
+    /** One request through the network of the camera. Null if nothing that is HTTP came back. */
     private fun post(home: HomeNetwork.Found, address: Inet4Address, endpoint: Endpoint, body: String, deadlineNanos: Long): HttpAnswer? {
         if (System.nanoTime() >= deadlineNanos) return null
         return runCatching {
@@ -200,4 +204,14 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
         val USUAL_PORTS = listOf(80, 2020, 8000, 8080, 8899)
         val HTTP_ADDRESS = Regex("^http://[^/:?#\\[\\]@]+(?::(\\d{1,5}))?(/[^?#]*)?(?:[?#].*)?$", RegexOption.IGNORE_CASE)
     }
+}
+
+/**
+ * F37: why a camera is asked nowhere: it is reached only through a VPN app, or the phone has a
+ * hotspot and the camera is not in it, or the phone is in no network at all.
+ */
+internal fun noNetworkFor(homeNetwork: HomeNetwork): StreamsResult = when {
+    homeNetwork.onlyThroughVpn() -> StreamsResult.ThroughVpn
+    homeNetwork.hasHotspot() -> StreamsResult.OutsideHomeNetwork
+    else -> StreamsResult.NoWifi
 }

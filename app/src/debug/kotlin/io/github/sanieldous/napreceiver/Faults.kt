@@ -69,4 +69,7 @@ internal object Faults {
 
     /** That the phone's own hotspot went is not told as the loss of the way to the camera. */
     val hotspotLossNotTold: Boolean = fault == "counterproof:hotspot-loss-not-told"
+
+    /** The search and the questions for the streams leave the phone's own hotspot out. */
+    val hotspotNotSearched: Boolean = fault == "counterproof:hotspot-not-searched"
 }

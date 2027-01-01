@@ -12,6 +12,16 @@
             android:exported="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!-- HotspotE2eTest: a VPN beside the phone's own hotspot. In the test APK only; nobody but
+             Android and root can start it. -->
+        <service
+            android:name="io.github.sanieldous.napreceiver.TunnelToNowhere"
+            android:exported="true"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

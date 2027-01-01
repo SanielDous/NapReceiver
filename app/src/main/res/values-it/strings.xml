@@ -314,8 +314,9 @@
     <string name="camera_search_title">Telecamere nella tua rete</string>
     <string name="camera_search_running">Ricerca in corso, al massimo dieci secondi…</string>
     <string name="camera_search_nothing">Nessuna telecamera trovata. Alcune telecamere rispondono solo dopo aver attivato RTSP o ONVIF nell\'app del produttore. Anche una rete Wi-Fi per gli ospiti che tiene separati i dispositivi le nasconde. Puoi anche inserire l\'indirizzo a mano.</string>
-    <string name="camera_search_through_vpn">La ricerca e le domande alla telecamera funzionano solo nella rete Wi-Fi in cui si trova il telefono, non attraverso un\'app VPN; e in questo momento il telefono raggiunge la telecamera solo attraverso l\'app VPN. Inserisci l\'indirizzo a mano o riprova nella rete Wi-Fi della telecamera.</string>
-    <string name="camera_search_no_wifi">Il telefono non è connesso al Wi-Fi. La ricerca cerca solo nella rete Wi-Fi a cui è connesso il telefono.</string>
+    <string name="camera_search_through_vpn">La ricerca e le domande alla telecamera non passano attraverso un\'app VPN; e in questo momento il telefono raggiunge la telecamera solo attraverso l\'app VPN. Inserisci l\'indirizzo a mano o riprova nella rete Wi-Fi della telecamera.</string>
+    <string name="camera_search_no_wifi">Il telefono non è connesso al Wi-Fi e non ha un proprio hotspot in cui l\'app possa cercare.</string>
+    <string name="camera_hotspot_behind_vpn">Un\'app VPN sul telefono impedisce all\'app di cercare una telecamera nell\'hotspot del telefono stesso o di chiederle i suoi stream. Se la tua telecamera è lì, disattiva l\'app VPN, escludi NapReceiver dalla VPN (un\'opzione che molte app chiamano esclusione delle app o split tunneling) oppure inserisci a mano l\'indirizzo dello stream.</string>
     <string name="camera_search_unnamed">Telecamera senza nome</string>
     <string name="camera_search_no_port">Ha risposto alla ricerca, ma non su una porta abituale per gli stream.</string>
     <string name="camera_search_pick">Tocca una telecamera per usare il suo indirizzo.</string>
@@ -387,7 +388,7 @@
     <string name="setup_not_allowed">Non ancora consentito.</string>
     <string name="setup_network_title">Dispositivi della rete locale</string>
     <string name="setup_network_why">La telecamera è un dispositivo della tua rete domestica. Senza questo accesso l\'app non può raggiungerla. L\'app non contatta di sua iniziativa nessun server su internet.</string>
-    <string name="setup_network_detail">L\'app si collega all\'indirizzo della telecamera che inserisci. Chiede ai dispositivi della tua rete domestica se sono una telecamera solo quando cerchi una telecamera: quando si apre «Configura telecamera», quando tocchi «Cerca di nuovo» e quando tocchi «Cerca di nuovo la telecamera» nella pagina di una telecamera. Se una telecamera salvata smette di rispondere al suo indirizzo durante il monitoraggio, l\'app la cerca nella tua rete domestica per ritrovarla a un nuovo indirizzo.</string>
+    <string name="setup_network_detail">L\'app si collega all\'indirizzo della telecamera che inserisci. Chiede ai dispositivi della tua rete domestica e dell\'hotspot del telefono stesso se sono una telecamera solo quando cerchi una telecamera: quando si apre «Configura telecamera», quando tocchi «Cerca di nuovo» e quando tocchi «Cerca di nuovo la telecamera» nella pagina di una telecamera. Se una telecamera salvata smette di rispondere al suo indirizzo durante il monitoraggio, l\'app la cerca nella tua rete domestica per ritrovarla a un nuovo indirizzo.</string>
     <string name="setup_camera_title">La tua telecamera</string>
     <string name="setup_camera_why">L\'app ha bisogno dell\'indirizzo della telecamera per ascoltarla. Di solito la sua ricerca trova la telecamera da sola.</string>
     <string name="setup_camera_none">Ancora nessuna telecamera configurata.</string>
@@ -495,7 +496,7 @@
     <string name="settings_test_alarm_bar">Allarme di prova in corso</string>
     <string name="settings_group_connection">Connessione con la telecamera</string>
     <string name="setting_vpn_mobile_title">Accesso alla telecamera anche tramite un\'app VPN con i dati mobili</string>
-    <string name="setting_vpn_mobile_text">Disattivato: l\'app si collega alla telecamera solo tramite Wi-Fi, cavo di rete o l\'hotspot del telefono stesso. Attivato: se nessuna di queste vie è disponibile, la connessione passa attraverso un\'app VPN, per esempio da fuori casa verso la tua rete domestica. La ricerca e le domande alla telecamera funzionano sempre solo nella rete Wi-Fi. In una rete Wi-Fi altrui l\'app si collega al dispositivo che lì ha l\'indirizzo della telecamera, con o senza VPN: non può distinguere quella rete Wi-Fi dalla tua.</string>
+    <string name="setting_vpn_mobile_text">Disattivato: l\'app si collega alla telecamera solo tramite Wi-Fi, cavo di rete o l\'hotspot del telefono stesso. Attivato: se nessuna di queste vie è disponibile, la connessione passa attraverso un\'app VPN, per esempio da fuori casa verso la tua rete domestica. La ricerca e le domande alla telecamera non passano mai attraverso l\'app VPN. In una rete Wi-Fi altrui l\'app si collega al dispositivo che lì ha l\'indirizzo della telecamera, con o senza VPN: non può distinguere quella rete Wi-Fi dalla tua.</string>
     <string name="setting_vpn_mobile_running">Il monitoraggio è attivo: questo interruttore vale per il monitoraggio in corso dal prossimo tentativo di connessione, attivato o disattivato. Una connessione già stabilita resta.</string>
     <string name="setting_vpn_mobile_warning">Attivato: immagine, audio e dati di accesso alla telecamera possono passare nel tunnel dell\'app VPN attraverso la rete mobile. Senza un\'app VPN l\'app non usa mai i dati mobili.</string>
     <string name="setting_vpn_mobile_confirm_title">Connettersi tramite un\'app VPN con i dati mobili?</string>
@@ -578,6 +579,7 @@
     <string name="camera_sections_now">Ora: %1$s. Parti: ricerca, accesso, verifica.</string>
     <string name="camera_find_searching">Ricerca delle telecamere…</string>
     <string name="camera_find_where">Nella rete Wi-Fi in cui si trova il tuo telefono. Al massimo dieci secondi.</string>
+    <string name="camera_find_where_hotspot">Nella rete Wi-Fi in cui si trova il tuo telefono e nell\'hotspot del telefono stesso. Al massimo dieci secondi.</string>
     <string name="camera_find_so_far">Trovate finora</string>
     <string name="camera_find_still">Ricerca ancora in corso…</string>
     <plurals name="camera_find_found">
@@ -589,14 +591,15 @@
     <string name="camera_find_unsure">Hai dubbi? Il nome nella rete di solito compare anche nell\'app del produttore. Vedrai l\'immagine dopo l\'accesso.</string>
     <string name="camera_find_none_title">Nessuna telecamera trovata</string>
     <string name="camera_find_none_wifi">Il telefono e la telecamera sono nella stessa rete Wi-Fi (non in una rete per gli ospiti che tiene separati i dispositivi).</string>
+    <string name="camera_find_none_wifi_hotspot">Il telefono e la telecamera sono nella stessa rete Wi-Fi (non in una rete per gli ospiti che tiene separati i dispositivi), oppure la telecamera è nell\'hotspot del telefono stesso.</string>
     <string name="camera_find_none_power">La telecamera è accesa e configurata nell\'app del suo produttore.</string>
     <string name="camera_find_none_rtsp">Lì RTSP o ONVIF è attivato (Tapo: crea l\'«Account Telecamera»; su alcune telecamere, attiva l\'accesso di terze parti).</string>
     <string name="camera_find_no_wifi_title">Nessun Wi-Fi</string>
-    <string name="camera_find_through_vpn_title">La ricerca funziona solo in Wi-Fi</string>
+    <string name="camera_find_through_vpn_title">Nessuna ricerca attraverso un\'app VPN</string>
     <string name="camera_find_permission_title">L\'app non può cercare nella rete locale</string>
     <string name="action_by_hand">Inserisci a mano</string>
     <string name="action_other_camera">Scegli un\'altra telecamera</string>
-    <string name="action_search_instead">Cerca invece in Wi-Fi</string>
+    <string name="action_search_instead">Cerca invece una telecamera</string>
     <string name="action_try_again">Riprova</string>
     <string name="camera_found_here">%1$s · trovata</string>
     <string name="camera_name_hint">Il nome della telecamera in questa app.</string>

@@ -1,0 +1,6 @@
+Novedades de esta versión:
+• Guarda varias cámaras y elige una antes de empezar
+• Aviso cuando «No molestar» silencia la alarma
+• Si la reproducción se queda bloqueada en la app, cuenta como un corte. Cuando paras la alarma, la app se reinicia si hace falta para seguir vigilando
+• Android 16: la pantalla de alarma aparece aunque ya haya otras notificaciones de la app
+• Conexión cifrada con la cámara (rtsps), por ahora probada solo con una cámara de prueba

@@ -73,6 +73,12 @@ fun CameraSearchDialog(
                         modifier = Modifier.testTag("camera_search_through_vpn"),
                     )
 
+                    SearchProblem.HOTSPOT_BEHIND_VPN -> Text(
+                        stringResource(R.string.camera_hotspot_behind_vpn),
+                        color = NapTheme.extended.warning,
+                        modifier = Modifier.testTag("camera_hotspot_behind_vpn"),
+                    )
+
                     SearchProblem.PERMISSION_MISSING -> {
                         Text(stringResource(R.string.camera_local_network_permission), color = NapTheme.extended.warning)
                         OutlinedButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow)) }
@@ -81,6 +87,14 @@ fun CameraSearchDialog(
                     null -> if (state.finished && state.cameras.isEmpty()) {
                         Text(stringResource(R.string.camera_search_nothing), modifier = Modifier.testTag("camera_search_nothing"))
                     }
+                }
+                // Beside a Wi-Fi: the search ran there and not in the hotspot.
+                if (state.finished && state.hotspotBehindVpn) {
+                    Text(
+                        stringResource(R.string.camera_hotspot_behind_vpn),
+                        color = NapTheme.extended.warning,
+                        modifier = Modifier.testTag("camera_hotspot_behind_vpn"),
+                    )
                 }
                 state.cameras.forEach { camera ->
                     HorizontalDivider()
