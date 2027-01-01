@@ -64,6 +64,9 @@ internal object Faults {
     /** A rewrite of the alarm notification that Android lost is not noticed, and never written again. */
     val alarmRewriteLost: Boolean = fault == "counterproof:alarm-rewrite-lost"
 
+    /** The alarm screen does not wait for its first draw before it looks whether the alarm is over. */
+    val alarmScreenClosesAtOnce: Boolean = fault == "counterproof:alarm-screen-closes-at-once"
+
     /** That the phone's own hotspot went is not told as the loss of the way to the camera. */
     val hotspotLossNotTold: Boolean = fault == "counterproof:hotspot-loss-not-told"
 }
