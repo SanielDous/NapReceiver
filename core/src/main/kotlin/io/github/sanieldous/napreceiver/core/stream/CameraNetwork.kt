@@ -551,9 +551,9 @@ public object NetworkLoss {
 
     /**
      * The network [gone] of the phone's own hotspot went. That ends the stream only if it is the
-     * very network the current way is bound to ([networkOfWay], null on every other way). Where
-     * only the phone's address in the hotspot is bound (Android has no network for it, or a VPN
-     * refused it), and where Android does not tell the app of it, the missing data show the loss.
+     * very network the current way goes over ([networkOfWay], null on every other way). Where
+     * Android has no network for the hotspot, or does not tell the app of it, the missing data show
+     * the loss.
      *
      * So they do while a home network is left ([homeNetworksLeft]): a lost network is told as "no
      * Wi-Fi" for the whole outage, which would be wrong in the alarm of a phone that is in one.

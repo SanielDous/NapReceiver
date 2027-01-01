@@ -1,8 +1,8 @@
 package io.github.sanieldous.napreceiver.core.stream
 
 /**
- * N4a (3): the stream goes over the phone's own hotspot, bound to [network]; null where only the
- * phone's address in the hotspot is bound.
+ * N4a (3): the stream goes over the phone's own hotspot, whose network is [network], also where a
+ * VPN refused the binding to it; null where Android has no network for the hotspot.
  */
 public class HotspotWay<N : Any>(public val network: N?)
 
@@ -26,9 +26,9 @@ public class HomeNetworks<N : Any> {
     private val hotspots = HashSet<N>()
 
     /**
-     * The networks of the hotspot reported as gone, until one is reported as the hotspot again. Not "no longer among [hotspots]": Android 16
-     * QPR2 reports none of them, and a stream over a hotspot nobody reported is no stream over one
-     * that went.
+     * The networks of the hotspot reported as gone, until one is reported as the hotspot again.
+     * Not "no longer among [hotspots]": Android 16 QPR2 reports none of them, and a stream over a
+     * hotspot nobody reported is no stream over one that went.
      */
     private val hotspotsGone = HashSet<N>()
 
@@ -108,9 +108,9 @@ public class HomeNetworks<N : Any> {
     /**
      * F21: whether [change], reported for [network], ends the stream: the last network that could
      * carry it went. On the home way that is the last home network. On the way over the phone's own
-     * hotspot ([hotspotWay], null on every other way), bound to its network, it is that network or
+     * hotspot ([hotspotWay], null on every other way) it is the hotspot's network or
      * the last home network, whichever goes last. A Wi-Fi going beside a hotspot that is there
-     * ends nothing, and nothing does where only the phone's address in the hotspot is bound.
+     * ends nothing, and nothing does where Android has no network for the hotspot.
      */
     public fun ends(network: N, change: Change, hotspotWay: HotspotWay<N>?, throughVpnOverMobileData: Boolean = false): Boolean =
         when (change) {

@@ -147,6 +147,21 @@ class HotspotAsNetworkTest {
         assertEquals(HotspotBinding.ADDRESS, HomeNetworkRule.hotspotBinding(null))
     }
 
+    @Test
+    fun `where a VPN refuses the binding the hotspot's network is known, and the last loss is told`() {
+        val all = listOf(wifi, hotspot).map { it.phoneNetwork }
+        val way = route(cameraInHotspot, wifi, hotspot, default = setOf(VPN, WIFI), refused = true)
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), way)
+        assertEquals(hotspot.name, HomeNetworkRule.hotspotNetwork("192.168.43.1", all))
+        assertEquals(HotspotBinding.ADDRESS_CHECKED, HomeNetworkRule.hotspotBinding(BindOutcome.REFUSED))
+        // So the way carries the network, and the loss is the one of every way over it.
+        networks.reset(listOf(wifi))
+        came(wifi)
+        came(hotspot)
+        assertFalse(endsHotspotWay(hotspot, networks.lost(hotspot), networkOfWay = hotspot))
+        assertTrue(endsHotspotWay(wifi, networks.lost(wifi), networkOfWay = hotspot))
+    }
+
     private val networks = HomeNetworks<Net>()
 
     /** Android reports a network that came: available, and its capabilities right after. */
@@ -155,11 +170,11 @@ class HotspotAsNetworkTest {
         return networks.capabilities(network, network.home, network.own)
     }
 
-    /** F21: whether [network] going ends the stream that goes [overHotspot], bound to its address alone, or the home way. */
+    /** F21: whether [network] going ends the stream that goes [overHotspot], which Android has no network for, or the home way. */
     private fun ends(network: Net, change: Change, overHotspot: Boolean): Boolean =
         networks.ends(network, change, if (overHotspot) HotspotWay(null) else null)
 
-    /** F21: whether [change] of [network] ends the stream bound to [networkOfWay], the hotspot's network or only its address. */
+    /** F21: whether [change] of [network] ends the stream over the hotspot with [networkOfWay], null where Android has none for it. */
     private fun endsHotspotWay(network: Net, change: Change, networkOfWay: Net?): Boolean =
         networks.ends(network, change, HotspotWay(networkOfWay))
 
@@ -197,7 +212,7 @@ class HotspotAsNetworkTest {
         came(hotspot)
         val went = networks.lost(hotspot)
         assertTrue(endsHotspotWay(hotspot, went, networkOfWay = hotspot))
-        // Only its address is bound (a VPN refused the network): the missing data show it, as before.
+        // Android has no network for the hotspot of the way: the missing data show it, as before.
         assertFalse(endsHotspotWay(hotspot, went, networkOfWay = null))
         assertEquals(Change.None, networks.lost(hotspot))
         // The Wi-Fi beside it went before: the hotspot was the last one.
@@ -246,7 +261,7 @@ class HotspotAsNetworkTest {
         networks.reset(listOf(wifi))
         came(wifi)
         assertFalse(endsHotspotWay(wifi, networks.lost(wifi), networkOfWay = hotspot))
-        // Only the address is bound: the missing data show it, whatever went before.
+        // Android has no network for the hotspot of the way: the missing data show it, whatever went before.
         networks.reset(listOf(wifi))
         came(hotspot)
         networks.lost(hotspot)
@@ -263,7 +278,7 @@ class HotspotAsNetworkTest {
         val there = setOf("wifi A")
         val kinds = listOf("home", "hotspot", "other", "lost")
         val reports = all.flatMap { network -> kinds.map { network to it } }
-        // null: the home way. A way bound to hotspot A, one bound to the address alone.
+        // null: the home way. A way over hotspot A, one over a hotspot Android has no network for.
         val ways = listOf(null, HotspotWay("hotspot A"), HotspotWay<String>(null))
         var told = 0
 
@@ -286,7 +301,7 @@ class HotspotAsNetworkTest {
                     val homes = kind.values.any { it == "home" }
                     val carries = when {
                         way == null -> homes
-                        // Only its address bound, or never reported: nobody can say that it went.
+                        // No network for it, or never reported: nobody can say that it went.
                         way.network == null || way.network !in seen -> true
                         else -> homes || kind[way.network] == "hotspot"
                     }

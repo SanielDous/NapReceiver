@@ -75,8 +75,8 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
     val overHotspot: Boolean get() = hotspotWay != null
 
     /**
-     * That way over the hotspot with the network it is bound to, null on every other way. One
-     * field, as [vpnOfWay]; read it once. Set before the way is handed out, so no connection over
+     * That way over the hotspot with the hotspot's network, null on every other way. One field,
+     * as [vpnOfWay]; read it once. Set before the way is handed out, so no connection over
      * it stands before this names it.
      */
     @Volatile
@@ -171,11 +171,8 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         if (remember) {
             tellHotspotNetwork(decision.hotspotNetwork)
             tell(route, decision.vpnAllowed, boundToHotspot = decision.hotspotBinding == HotspotBinding.NETWORK)
-            hotspotWay = if (route is CameraRoute.Hotspot) {
-                HotspotWay(decision.hotspot.takeIf { decision.hotspotBinding == HotspotBinding.NETWORK })
-            } else {
-                null
-            }
+            // Also where a VPN refused the binding: the network is known, and so is its loss.
+            hotspotWay = if (route is CameraRoute.Hotspot) HotspotWay(decision.hotspot) else null
             vpnOfWay = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
             homeOfWay = decision.home.takeIf { route == CameraRoute.Home }
         }
