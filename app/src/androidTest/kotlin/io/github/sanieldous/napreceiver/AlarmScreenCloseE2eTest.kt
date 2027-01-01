@@ -40,8 +40,11 @@ import org.junit.runner.RunWith
  * the phone was unlocked ten seconds later. Why that finish stayed pending is not known; it is one
  * sample.
  *
- * The app finishes the screen only in the screen's own loop, which checks first when its content
- * is composed. This test lets Android open the screen over the dark, locked phone, as at night, and
+ * The app finishes the screen by itself only in the screen's own loop, which waits for the first draw
+ * of its window ([FirstDraw]). Until issue #425 it checked as soon as its content was composed, and
+ * in one of 140 tries that came before the first draw (big run 53105396451, API 33). That order is
+ * made certain in [AlarmScreenFirstDrawTest], which holds the draw back; here it is left to Android,
+ * over the lock screen. This test lets Android open the screen over the dark, locked phone, as at night, and
  * ends the alarm in three ways:
  *
  * - [Way.EARLY], the case of #350: the alarm is over before the screen is even created. In the
