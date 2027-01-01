@@ -66,4 +66,7 @@ internal object Faults {
 
     /** The alarm screen does not wait for its first draw before it looks whether the alarm is over. */
     val alarmScreenClosesAtOnce: Boolean = fault == "counterproof:alarm-screen-closes-at-once"
+
+    /** That the phone's own hotspot went is not told as the loss of the way to the camera. */
+    val hotspotLossNotTold: Boolean = fault == "counterproof:hotspot-loss-not-told"
 }
