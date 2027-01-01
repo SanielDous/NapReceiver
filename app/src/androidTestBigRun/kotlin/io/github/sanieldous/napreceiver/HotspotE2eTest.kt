@@ -273,16 +273,23 @@ class HotspotE2eTest {
         vpn = true
         val tests = instrumentation.context.packageName
         Phone.shell("su 0 appops set $tests ACTIVATE_VPN allow")
-        val said = Phone.shell("su 0 am startservice -n $tests/$VPN_APP --es for_app ${context.packageName}")
+        val said = startVpnApp("--es for_app ${context.packageName}")
         waitFor("the VPN is the app's default network, the start said: $said", NETWORK_MS) { overVpn() }
     }
 
     private fun stopVpn() {
         val tests = instrumentation.context.packageName
-        Phone.shell("su 0 am startservice -n $tests/$VPN_APP")
+        startVpnApp("")
         Phone.shell("su 0 appops set $tests ACTIVATE_VPN default")
         waitFor("the VPN is gone", NETWORK_MS) { !overVpn() }
         vpn = false
+    }
+
+    /** The test APK has nothing on the screen, and Android starts no service of such an app unless it is let. */
+    private fun startVpnApp(extras: String): String {
+        val tests = instrumentation.context.packageName
+        return Phone.shell("su 0 cmd deviceidle tempwhitelist -d $LET_MS $tests") +
+            Phone.shell("su 0 am startservice -n $tests/$VPN_APP $extras")
     }
 
     private fun overVpn(): Boolean =
@@ -320,6 +327,10 @@ class HotspotE2eTest {
      */
     private fun switchWifiOff() {
         val device = wifi()?.let { connectivity.getLinkProperties(it) }?.interfaceName
+        // The same hardware address at every return of the Wi-Fi: this open network gets a new one each
+        // time, and the emulator's router has 16 addresses to give, one for each it has ever seen.
+        // After 16 returns the Wi-Fi came back without an address (big run 53164446202).
+        Log.i(TAG, "one hardware address for the Wi-Fi: " + Phone.shell("su 0 cmd wifi add-network $WIFI_NAME open -r persistent"))
         Phone.shell("su 0 svc wifi disable")
         waitFor("the emulator's Wi-Fi made room for the hotspot", NETWORK_MS) { wifi() == null }
         if (device == null) return
@@ -406,6 +417,10 @@ class HotspotE2eTest {
         const val SEARCHED_PORT = 8554
         const val SEARCH_MS = 10_000L
 
+        /** The network the emulator offers. */
+        const val WIFI_NAME = "AndroidWifi"
+
+        const val LET_MS = 20_000
         const val VPN_APP = "io.github.sanieldous.napreceiver.TunnelToNowhere"
 
         /** Name and password of the hotspot. */
