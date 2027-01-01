@@ -130,10 +130,9 @@ action's default options without `-noaudio` and `-no-window`.
   `ShortHoldE2eTest`'s held sound and its controlling hold) applies there too; the station lines
   log the player, the controller and the tap side by side. The owner decided so on 24.12.2026
   (issue #348); the other images keep the bound by the position. Every other assertion stays. A
-  release build cannot read the track's size (its probe is a stub), so on such an image it fails
-  by design (`LiveLag.trackBufferMs`); the big run's release block runs on API 37.2 only. The big
-  run's `suite.sh` passes the argument from `e2e/big-run/images.txt` (`position-late 33`) on the
-  branch `ci/big-run`. This list is the one place for such images.
+  release build cannot read the track's size (its probe is a stub), so on such an image the
+  test is skipped (`LiveLag.trackBufferMs`; block 10 of the big run on API 33, `allowed-skips.txt`).
+  The big run's `suite.sh` passes the argument from `e2e/big-run/images.txt` (`position-late 33`). This list is the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row

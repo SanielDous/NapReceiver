@@ -30,4 +30,14 @@ versions@36      EarDelayProbeLastTest.*                                 at time
 versions@*       FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails  a measurement by hand (argument decoderFailures): the limit of spec section 7 crashes it now and then
 counter-proof@*  FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails  a measurement by hand (argument decoderFailures): the limit of spec section 7 crashes it now and then
 release@*        FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails  a measurement by hand (argument decoderFailures): the limit of spec section 7 crashes it now and then
+switches@*       StuckPlayerE2eTest.aQuietCameraWithAHealthyPlayerDoesNotAlarm  reads the player's state through PlayerProbe, of which a build of the type release has only a stub; runs in block 1
+switches@*       HomeLayoutUiTest.duringAnAlarmWithoutItsToneTheSentenceStandsWholeInEveryLanguage  sets the sentence about the alarm tone, which the app allows only where BuildConfig.DEBUG is true; runs in block 1
+switches@*       HomeLayoutUiTest.anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge  as above
+switches@*       ScreenMatrixTest.everyScreenIsWholeAndInReach?de-phone-small-320x640-font2.0-home-alarm-tone-missing*  as above, for each of its four screens; runs in blocks 1 and 6
+switches@*       ScreenMatrixTest.everyScreenIsWholeAndInReach?es-store-phone-411x731-font1.0-home-alarm-tone-missing*  as above, for its one screen; runs in blocks 1 and 6
+switches@33      NotificationPictureE2eTest.aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported  the image reports its play position late (images.txt), and the lag then needs the audio track's buffer from PlayerProbe, a stub here; runs in block 10 on 36 and 37.2
+switches@33      NotificationPictureE2eTest.aStuckDecoderNeverHoldsTheSoundAndEndsThePicture  as above
+switches@33      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
+switches@36      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
+switches@37*     PermissionSettingsTest.*                                on API 37 the local network access is a real runtime permission; the rationale path is a device test (spec 13.5)
 versions@37*     FailedDecoderCrashE2eTest.writingIntoAHeldBufferWhileTheDecoderFails  the image of API 37.2 decodes H.265, so no decoder fails there; below API 37 the test fails instead of skipping

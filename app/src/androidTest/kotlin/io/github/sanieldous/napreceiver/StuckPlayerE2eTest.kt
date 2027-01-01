@@ -23,6 +23,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -182,6 +183,7 @@ class StuckPlayerE2eTest {
      */
     @Test
     fun aQuietCameraWithAHealthyPlayerDoesNotAlarm() {
+        assumeTrue("Only the debug build has the probe that reads the player's state (PlayerProbe)", BuildConfig.DEBUG)
         start()
         val meter = checkNotNull(MonitorMode.levelMeter)
         DiagnosticLog.clear()

@@ -86,6 +86,7 @@ import io.github.sanieldous.napreceiver.ui.noteHelpForTests
 import java.util.Locale
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -233,12 +234,15 @@ class ScreenMatrixTest(private val run: Run) {
             DiagnosticLog.add(LOG_TAG, "screens check: a line of the log")
             DiagnosticLog.add(LOG_TAG, "screens check: a longer line of the log, which wraps on a narrow phone at a large font scale")
         }
+        // The sentence about the alarm tone can be set by a test in the debug build only.
+        val cases = run.cases.filter { BuildConfig.DEBUG || toneNote(it) == null }
+        assumeTrue("Only the debug build lets a test set the sentence about the alarm tone (AlarmToneNotes)", cases.isNotEmpty())
         val checks = ScreenChecks(compose)
         val findings = ScreenFindings()
         if (run.counterProof) noteHelpForTests = false
         try {
             compose.setContent { Frame { shown?.let { case -> key(case) { Screen(case) } } } }
-            for (case in run.cases) {
+            for (case in cases) {
                 val where = "${case.id} in ${run.language}, ${run.look.name} ${run.look.widthDp}x${run.look.heightDp} dp, font ${run.fontScale}"
                 findings += runCatching {
                     // F23: the sentence about the tone, as the phone would have it during this case.
