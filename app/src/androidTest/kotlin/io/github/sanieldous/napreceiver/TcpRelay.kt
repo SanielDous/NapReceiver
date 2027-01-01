@@ -77,7 +77,8 @@ import kotlin.concurrent.thread
  * With [recording], it keeps the RTSP messages of both sides ([rtsp]), as the server sees the
  * requests of the app: which tracks a session sets up (scenario 3). [listenPort] puts the relay on
  * a fixed port of the phone instead of a free one, for a camera whose address changes and whose
- * port stays (scenario 18).
+ * port stays (scenario 18). [listenAddress] is another address of the phone to listen on than the
+ * loopback one (a camera in the phone's own hotspot, issue #426); [route] and [silence] know only that one.
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -87,6 +88,7 @@ class TcpRelay(
     filtering: Boolean = false,
     private val recording: Boolean = false,
     listenPort: Int = 0,
+    listenAddress: String = LOOPBACK,
 ) : AutoCloseable {
 
     /** One RTSP message the relay passed on: of [connection], the n-th one it took, counted from 1. */
@@ -370,7 +372,7 @@ class TcpRelay(
     // Taking connections looks at the mode between short waits, so that a silence stops it.
     private val server = ServerSocket().apply {
         reuseAddress = true
-        bind(InetSocketAddress(InetAddress.getByName(LOOPBACK), listenPort), BACKLOG)
+        bind(InetSocketAddress(InetAddress.getByName(listenAddress), listenPort), BACKLOG)
         soTimeout = ACCEPT_POLL_MS
     }
     private val sockets = CopyOnWriteArraySet<Socket>()
