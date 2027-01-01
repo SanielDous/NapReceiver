@@ -245,8 +245,8 @@ hotspot's address off the shared interface for good, while Android still named i
 test of its own makes that state on purpose: the alarm comes, and the app reconnects once the address is back.
 Each hotspot leaves a new random hardware address on that interface, and the emulator's router has 16
 addresses, one for each hardware address it has seen: the first connection and 15 returns used them up,
-and at the 16th return the Wi-Fi got none (runs 53164446202 and 53168162524). So the test puts the
-Wi-Fi's own hardware address back before it switches the Wi-Fi on again.
+and at the 16th return the Wi-Fi got none (runs 53164048556, 53164446202 and 53168162524). So the test
+puts the Wi-Fi's own hardware address back before it switches the Wi-Fi on again.
 
 ## Block 10, the tests with switches on a build with R8
 
