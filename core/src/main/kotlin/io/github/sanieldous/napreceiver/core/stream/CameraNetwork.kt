@@ -192,6 +192,21 @@ public data class LocalInterface(
     val multicast: Boolean = true,
 )
 
+/** One network Android has for the phone, for telling the phone's own hotspot from the others. */
+public data class PhoneNetwork<N>(
+    val network: N,
+    /** Empty if Android did not tell them. */
+    val transports: Set<Transport>,
+    /**
+     * Android says the phone serves this network itself instead of being a device in it
+     * (`NET_CAPABILITY_LOCAL_NETWORK`).
+     */
+    val local: Boolean,
+    val interfaceName: String?,
+    /** Own address and prefix length of each IPv4 link address. */
+    val links: List<Pair<String, Int>> = emptyList(),
+)
+
 /** A home network the rule may choose: its IPv4 link addresses, and whether it is the default network. */
 public data class HomeCandidate<N>(
     val network: N,
@@ -199,6 +214,35 @@ public data class HomeCandidate<N>(
     val links: List<Pair<String, Int>>,
     val isDefault: Boolean,
 )
+
+/** What Android answers when a socket is bound to a network. */
+public enum class BindOutcome {
+    ALLOWED,
+
+    /** A VPN that applies to the app and allows no bypass. */
+    REFUSED,
+
+    /** The network went away in the meantime. */
+    GONE,
+}
+
+/** N4a (3): how the sockets on the hotspot way are bound ([HomeNetworkRule.hotspotBinding]). */
+public enum class HotspotBinding {
+    /** To the hotspot's network and to the phone's address in it. */
+    NETWORK,
+
+    /** To the phone's address alone: Android has no network for the hotspot. */
+    ADDRESS,
+
+    /**
+     * To the phone's address alone, because a VPN refused the network. Each connection is checked
+     * to leave from that address; whether the VPN took it into its tunnel cannot be told.
+     */
+    ADDRESS_CHECKED,
+
+    /** Not at all: the hotspot's network has gone, and nothing may go another way instead. */
+    NONE,
+}
 
 /** N4a: which way a connection to the camera takes, or why it is not tried. */
 public sealed interface CameraRoute {
@@ -253,8 +297,59 @@ public object HomeNetworkRule {
      * A home network: Wi-Fi or a network cable, and no VPN, even one that runs over the Wi-Fi. An
      * allow-list, so that a kind of network that is new or rare (Bluetooth, USB, satellite) is
      * never used by accident.
+     *
+     * Never a [local] network, one the phone serves itself: from Android 16 QPR2 on Android has a
+     * network for the phone's own hotspot, over Wi-Fi as well (issue #426). Counted as a home
+     * network it would hide the loss of the real Wi-Fi (F21); its way is the hotspot's
+     * ([ownHotspot], [hotspotAddress]).
      */
-    public fun reachesCamera(transports: Set<Transport>): Boolean =
+    public fun reachesCamera(transports: Set<Transport>, local: Boolean = false): Boolean = !local && overWifiOrCable(transports)
+
+    /**
+     * Whether [network] is the phone's own hotspot, where Android has a network for it: one the
+     * phone serves itself, over Wi-Fi or a cable. The same allow-list as for a home network, so
+     * that other networks of the phone's own (Thread, USB, Bluetooth) give no way.
+     */
+    public fun ownHotspot(network: PhoneNetwork<*>): Boolean = network.local && overWifiOrCable(network.transports)
+
+    /**
+     * The interfaces that can never be the phone's own hotspot, for [hotspotAddress]: those of
+     * every network but [ownHotspot]. Before Android 16 QPR2 the hotspot is usually no network at
+     * all, and these are the interfaces of all networks. An interface that another network names as
+     * well stays in.
+     */
+    public fun foreignInterfaces(networks: Collection<PhoneNetwork<*>>): Set<String> =
+        networks.filterNot(::ownHotspot).mapNotNull { it.interfaceName }.toSet()
+
+    /**
+     * The phone's own hotspot as [hotspotAddress] looks for it, from the networks Android has for
+     * it. Android says itself what it is, so the flags of the interface are not asked; the address
+     * must still be one a hotspot has.
+     */
+    public fun hotspotInterfaces(networks: Collection<PhoneNetwork<*>>): List<LocalInterface> =
+        networks.filter(::ownHotspot).flatMap { network ->
+            network.links.map { (own, prefix) -> LocalInterface(network.interfaceName.orEmpty(), own, prefix) }
+        }
+
+    /**
+     * The network to bind a socket to on the hotspot way from [localAddress], or null where Android
+     * has none for the hotspot ([hotspotBinding]).
+     */
+    public fun <N> hotspotNetwork(localAddress: String, networks: Collection<PhoneNetwork<N>>): N? =
+        networks.firstOrNull { network -> ownHotspot(network) && network.links.any { (own, _) -> own == localAddress } }?.network
+
+    /**
+     * How the sockets of the hotspot way are bound, from what Android answered to a binding to the
+     * hotspot's network; [bind] is null where there is no such network.
+     */
+    public fun hotspotBinding(bind: BindOutcome?): HotspotBinding = when (bind) {
+        null -> HotspotBinding.ADDRESS
+        BindOutcome.ALLOWED -> HotspotBinding.NETWORK
+        BindOutcome.REFUSED -> HotspotBinding.ADDRESS_CHECKED
+        BindOutcome.GONE -> HotspotBinding.NONE
+    }
+
+    private fun overWifiOrCable(transports: Set<Transport>): Boolean =
         Transport.VPN !in transports &&
             Transport.CELLULAR !in transports &&
             (Transport.WIFI in transports || Transport.ETHERNET in transports)
@@ -282,7 +377,8 @@ public object HomeNetworkRule {
      * @param camera the address of the camera as given, an IPv4 literal or a name; null if unknown.
      * @param interfaces the IPv4 addresses of the phone's interfaces, for the hotspot.
      * @param networkInterfaces the names of the interfaces Android has a network for (mobile data,
-     *   VPN, Wi-Fi, ...). Never used for the hotspot: those are the ways a leak would take.
+     *   VPN, Wi-Fi, ...), without the phone's own hotspot ([foreignInterfaces]). Never used for the
+     *   hotspot: those are the ways a leak would take.
      * @param homeLinks own address and prefix length of each IPv4 link of the chosen home network.
      *   A camera in one of them is reached through the home network, never the hotspot; one that is
      *   in none of them but in the phone's own hotspot is reached there, also beside a Wi-Fi.
@@ -345,8 +441,8 @@ public object HomeNetworkRule {
      * looked for, never a name: a name would have to be looked up somewhere.
      *
      * What keeps mobile data out is that Android has a network for it: every interface named by a
-     * network ([networkInterfaces]: mobile data, VPN, Wi-Fi) is left out. The flags only add to
-     * that. Down and loopback interfaces are left out, and so are interfaces without multicast and
+     * network ([networkInterfaces]: mobile data, VPN, Wi-Fi) is left out, unless Android calls that
+     * network one the phone serves itself ([foreignInterfaces]). The flags only add to that. Down and loopback interfaces are left out, and so are interfaces without multicast and
      * point-to-point ones: a tunnel is point-to-point, but the mobile data interfaces of Qualcomm
      * (`rmnet_data*`) carry raw IP without that flag; they have no multicast. The hotspot must also
      * have a private address (RFC 1918) and serve a network of some size (/16 to /30), as a
@@ -446,11 +542,25 @@ public object HomeNetworkRule {
 public object NetworkLoss {
     /**
      * [overHotspot]: the stream goes over the phone's own hotspot. A Wi-Fi the phone is in at the
-     * same time is then not the way to the camera, and losing it ends nothing; a hotspot that goes
-     * is found by the missing data.
+     * same time is then not the way to the camera, and losing it ends nothing; the hotspot that
+     * goes is [fromHotspot]. Once its network is known to have gone, this is no longer so
+     * ([HomeNetworks.ends]).
      */
     public fun fromHomeNetworks(homeNetworksLeft: Int, overHotspot: Boolean = false, throughVpnOverMobileData: Boolean = false): Boolean =
         homeNetworksLeft == 0 && !overHotspot && !throughVpnOverMobileData
+
+    /**
+     * The network [gone] of the phone's own hotspot went. That ends the stream only if it is the
+     * very network the current way goes over ([networkOfWay], null on every other way). Where
+     * Android has no network for the hotspot, or does not tell the app of it, the missing data show
+     * the loss.
+     *
+     * So they do while a home network is left ([homeNetworksLeft]): a lost network is told as "no
+     * Wi-Fi" for the whole outage, which would be wrong in the alarm of a phone that is in one.
+     * If that goes too, its loss is the loss of the way ([HomeNetworks.ends]).
+     */
+    public fun <N : Any> fromHotspot(gone: N, networkOfWay: N?, homeNetworksLeft: Int): Boolean =
+        gone == networkOfWay && homeNetworksLeft == 0
 
     /**
      * [throughVpnOverMobileData]: the stream goes into the VPN that is the default network, so the

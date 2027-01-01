@@ -256,6 +256,7 @@ class ConnectionTester @VisibleForTesting constructor(
      * at all, because the request carries its credentials: the reason, or null if there is a way.
      */
     private suspend fun blockedWay(url: String, kind: String, allowed: Boolean): ConnectionFailure? {
+        routes.newAttempt()
         val blocked = try {
             val way = withContext(Dispatchers.IO) { wayTo(Uri.parse(url).host) }
             if (way == null) ConnectionFailure.NO_WIFI else null
