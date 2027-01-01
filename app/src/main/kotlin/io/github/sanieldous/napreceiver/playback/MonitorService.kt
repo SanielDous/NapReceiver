@@ -1343,7 +1343,8 @@ class MonitorService : MediaSessionService() {
 
     /**
      * After several failed attempts the camera may simply have a new address, for example after
-     * the router restarted. One question to the devices of the home network tells; the attempts to
+     * the router restarted, or because the phone and the camera went from the home network to the
+     * phone's own hotspot (issue #436). One question to the devices there tells; the attempts to
      * connect and the watchdog go on meanwhile, and the alarm comes as it would without this.
      */
     private fun lookForMovedCamera() {
@@ -1353,17 +1354,18 @@ class MonitorService : MediaSessionService() {
         if (!PickedAddress.isIpv4(oldHost)) return
         // The stream that fails is one at another host (background stream): nothing to conclude.
         if (PickedAddress.hostOf(activeUrl).let { it != null && it != oldHost }) return
-        // Without a network there is nobody to ask; the look is kept for when it is back.
-        if (getSystemService(ConnectivityManager::class.java).activeNetwork == null) return
+        // Without a network there is nobody to ask; the look is kept for when it is back. The
+        // phone's own hotspot is never the default network, and can be the only one there is.
+        if (getSystemService(ConnectivityManager::class.java).activeNetwork == null && !cameraRoutes.hasHotspotNetwork()) return
         val refused = watchdog.snapshot.cause == OutageCause.AUTHENTICATION_FAILED
-        if (!relocation.due(deviceId.isNotEmpty(), attempt, refused, clock())) return
+        if (!relocation.due(deviceId.isNotEmpty(), attempt, refused, clock()) { cameraRoutes.outsideAllNetworks(oldHost) }) return
         // The answers of other devices to the question never reach the connection of the player,
         // so they are no data of the camera (F19).
         looking = true
         val run = runId
         val id = deviceId
         val oldPort = PickedAddress.portOf(mainUrl)
-        DiagnosticLog.add(LOG_TAG, "looking for the camera in the home network")
+        DiagnosticLog.add(LOG_TAG, "looking for the camera at another address")
         worker.execute {
             val result = runCatching { locator.locate(id, oldHost, oldPort) }.getOrDefault(Located.NotAsked)
             handler.post {
@@ -1376,7 +1378,7 @@ class MonitorService : MediaSessionService() {
 
     private fun cameraLocated(result: Located, oldHost: String) {
         if (result == Located.NotAsked) {
-            DiagnosticLog.add(LOG_TAG, "no home network to look for the camera in")
+            DiagnosticLog.add(LOG_TAG, "no network to look for the camera in")
             return
         }
         relocation.looked(clock())

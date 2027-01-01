@@ -252,7 +252,7 @@ class MonitoringScenariosE2eTest {
         val log = DiagnosticLog.text()
         assertTrue("the move was seen as an outage: $log", outageSeen)
         assertTrue("found again within the grace period, not after $foundAfterMs ms: $log", foundAfterMs in 0 until GRACE_MS)
-        assertTrue("the app looked for the camera: $log", asked.get() >= 1 && "looking for the camera in the home network" in log)
+        assertTrue("the app looked for the camera: $log", asked.get() >= 1 && "looking for the camera at another address" in log)
         assertFalse("no alarm: $log", "-> ALARM" in log)
         assertEquals(log, WatchdogState.CONNECTED, MonitorMode.state)
         assertTrue(

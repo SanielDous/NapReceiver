@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.Network
@@ -13,9 +14,14 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.discovery.CameraSearch
@@ -33,6 +39,7 @@ import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -59,7 +66,8 @@ import org.junit.runner.RunWith
  * and what the app does when the hotspot goes and comes. It does not show packets going over the
  * air to a device in the hotspot, or a phone in a Wi-Fi and a hotspot at
  * once: device tests (13.5). Beside a VPN that refuses the binding, only the search and the
- * questions for the streams are tested here, not the check and monitoring.
+ * questions for the streams are tested here, and that a camera is not looked for (F38), not the
+ * check and monitoring.
  */
 @RunWith(AndroidJUnit4::class)
 class HotspotE2eTest {
@@ -73,6 +81,8 @@ class HotspotE2eTest {
     private var camera: String? = null
     private var opened = false
     private var vpn = false
+    private var mobileDataOff = false
+    private val cameras by lazy { CameraStore(context) }
 
     /** The interface of the Wi-Fi and its hardware address, before the hotspot took it. */
     private var wifiCard: Pair<String, String>? = null
@@ -101,9 +111,8 @@ class HotspotE2eTest {
                     if (vpn) stopVpn()
                 } finally {
                     // Also with a VPN that did not go: what comes after needs the phone as it was.
-                    relay?.close()
-                    onvif?.close()
-                    camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
+                    takeTheCameraAway()
+                    if (mobileDataOff) Phone.shell("su 0 svc data enable")
                     try {
                         closeHotspot()
                         giveTheWifiItsHardwareAddressBack()
@@ -215,7 +224,7 @@ class HotspotE2eTest {
         assertEquals("by its RTSP port, $seen", listOf(SEARCHED_PORT), found.rtspPorts)
         assertTrue("by the question to all devices, asked ${onvif?.questions} times, $seen", found.onvif)
         assertEquals("with its name, $seen", OnvifCamera.NAME, found.name)
-        assertEquals("without the id it gave, so that it is not moved to a home address later (F38), $seen", "", found.deviceId)
+        assertEquals("with its id, so that it can be found again (F38), $seen", OnvifCamera.ID, found.deviceId)
         assertEquals("the search ran, $seen", null, end.problem)
         assertTrue("the search ended after ten seconds, $seen", end.finished && took < SEARCH_MS + AT_ONCE_MS)
         assertTrue("the log says where it searched, $seen", "camera search in: the phone's own hotspot" in DiagnosticLog.text())
@@ -273,6 +282,231 @@ class HotspotE2eTest {
         assertEquals("nothing was sent to the camera", 0, checkNotNull(relay).rtsp.size)
     }
 
+    /**
+     * F38, F22a, issue #436: one entry for home and hotspot. It is made by hand at home, gets its id
+     * there, and is then started in the hotspot and at home again. Each time the camera has another
+     * address than the stored one, in another network, and sound must come before the grace period
+     * ends the start. The times are in the log of the device ("MEASURED").
+     */
+    @Test
+    fun oneEntryPlaysAtHomeInTheHotspotAndAtHomeAgain() {
+        SettingsStore(context).save(AppSettings())
+        opened = true
+        val home = checkNotNull(addressOf(wifi())).substringBeforeLast('.') + ".$CAMERA_LAST"
+        putTheCameraAt(home, interfaceOf(wifi()))
+        val entry = storedCamera(home, deviceId = null)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        timeToSound(entry, "at home, at the stored address")
+        waitFor("the id is learnt at home", CONNECT_MS) { cameras.get(entry)?.settings?.deviceId == OnvifCamera.ID }
+        Cleanup.stopMonitoring(context)
+
+        takeTheCameraAway()
+        switchWifiOff()
+        openHotspot()
+        val away = hostInTheHotspot(CAMERA_LAST)
+        putTheCameraAt(away, interfaceOf(hotspot()))
+        val toHotspot = timeToSound(entry, "in the hotspot, with the home address stored")
+        assertMoved(entry, from = home, to = away)
+        assertTrue("the log says where it looked\n${log()}", "looking for the camera in: the phone's own hotspot" in DiagnosticLog.text())
+        Cleanup.stopMonitoring(context)
+
+        takeTheCameraAway()
+        closeHotspot()
+        giveTheWifiItsHardwareAddressBack()
+        Phone.shell("su 0 svc wifi enable")
+        waitFor("the Wi-Fi is back and the default network", NETWORK_MS) { wifi().let { it != null && it == connectivity.activeNetwork } }
+        putTheCameraAt(home, interfaceOf(wifi()))
+        val toHome = timeToSound(entry, "at home, with the hotspot address stored")
+        assertMoved(entry, from = away, to = home)
+
+        val grace = AppSettings().gracePeriodSeconds * 1_000L
+        assertTrue("sound within the grace period of $grace ms: hotspot $toHotspot ms, home $toHome ms", toHotspot < grace && toHome < grace)
+    }
+
+    /** F38, issue #436: the camera gets another address in the hotspot while it is monitored. */
+    @Test
+    fun aCameraThatMovesWithinTheHotspotIsFoundAgain() {
+        SettingsStore(context).save(AppSettings())
+        openTheHotspotAlone()
+        val first = hostInTheHotspot(CAMERA_LAST)
+        val second = hostInTheHotspot(CAMERA_LAST + 10)
+        putTheCameraAt(first, interfaceOf(hotspot()))
+        val entry = storedCamera(first, deviceId = null)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        timeToSound(entry, "in the hotspot, at the stored address")
+        // An entry made by hand in the hotspot has no id; it gets one from its camera.
+        waitFor("the id is learnt in the hotspot", CONNECT_MS) { cameras.get(entry)?.settings?.deviceId == OnvifCamera.ID }
+
+        putTheCameraAt(second, interfaceOf(hotspot()))
+        val movedAt = SystemClock.elapsedRealtime()
+        waitFor("the camera is found at its new address", FOUND_MS) { storedHost(entry) == second }
+        Log.i(TAG, "MEASURED found again within the hotspot ${SystemClock.elapsedRealtime() - movedAt} ms after it moved, alarm ${MonitorMode.alarm}")
+        assertMoved(entry, from = first, to = second)
+        val text = DiagnosticLog.text()
+        assertFalse("the log names no address", first in text || second in text)
+    }
+
+    /**
+     * F38, issue #436: with mobile data off the hotspot is the only network, and the phone has no
+     * default network at all. The look must go out all the same.
+     */
+    @Test
+    fun aCameraInTheHotspotIsFoundAgainWithoutMobileData() {
+        SettingsStore(context).save(AppSettings())
+        openTheHotspotAlone()
+        mobileDataOff = true
+        Phone.shell("su 0 svc data disable")
+        waitFor("the phone has no default network", NETWORK_MS) { connectivity.activeNetwork == null }
+        assertTrue("the hotspot is still there\n${networks()}", hotspotAddress() != null)
+        val address = hostInTheHotspot(CAMERA_LAST)
+        putTheCameraAt(address, interfaceOf(hotspot()))
+        val entry = storedCamera(ELSEWHERE, deviceId = OnvifCamera.ID)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        timeToSound(entry, "in the hotspot without mobile data, with an address elsewhere stored")
+        assertEquals("still no default network\n${networks()}", null, connectivity.activeNetwork)
+        assertMoved(entry, from = ELSEWHERE, to = address)
+    }
+
+    /**
+     * F21, F22, F38, issue #436: the look changes nothing about the alarm. The camera stops, and the
+     * alarm comes within the same bounds without a look, with a look that finds only another device,
+     * and with one that finds a device with the camera's id that plays nothing. The other device is
+     * never asked for a stream, and the stored address stays.
+     */
+    @Test
+    fun theLookNeitherDelaysNorStopsTheAlarm() {
+        SettingsStore(context).save(AppSettings())
+        openTheHotspotAlone()
+        val address = hostInTheHotspot(CAMERA_LAST)
+        val other = hostInTheHotspot(CAMERA_LAST + 10)
+        putTheCameraAt(address, interfaceOf(hotspot()))
+        checkNotNull(onvif).close()
+        onvif = null
+        val entry = storedCamera(address, deviceId = OnvifCamera.ID)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        val without = alarmAfterTheCameraStops("without a look", MonitorService.startIntent(context, checkNotNull(cameras.get(entry)).mainStreamUrl, ""))
+        assertFalse("nothing looked without an id\n${log()}", LOOKS in DiagnosticLog.text())
+
+        Phone.shell("su 0 ip addr add $other/32 dev lo")
+        try {
+            TcpRelay(UPSTREAM_HOST, UPSTREAM_PORT, recording = true, listenPort = SEARCHED_PORT, listenAddress = other).use { stranger ->
+                OnvifCamera(other, interfaceOf(hotspot()), OnvifCamera.OTHER_ID).use { device ->
+                    val withAnother = alarmAfterTheCameraStops("with a look that finds another device", startIntentOf(entry))
+                    assertTrue("the other device was asked who it is\n${log()}", device.questions.get() > 0)
+                    assertTrue("it is not the camera\n${log()}", "camera not found at another address" in DiagnosticLog.text())
+                    assertEquals("the other device was never asked for a stream", 0, stranger.rtsp.size)
+                    assertSameAlarm(without, withAnother)
+                }
+            }
+            OnvifCamera(other, interfaceOf(hotspot())).use {
+                val withSilent = alarmAfterTheCameraStops("with a look that finds an address without a stream", startIntentOf(entry))
+                assertTrue("the address was tried\n${log()}", "camera answers at a new address, trying it" in DiagnosticLog.text())
+                assertSameAlarm(without, withSilent)
+            }
+        } finally {
+            Phone.shell("su 0 ip addr del $other/32 dev lo")
+        }
+        assertEquals("the stored address stays", address, storedHost(entry))
+    }
+
+    /** F38, N4a, issue #436: beside a VPN app that refuses the hotspot's network, nobody there is asked. */
+    @Test
+    fun besideAVpnTheCameraIsNotLookedForInTheHotspot() {
+        SettingsStore(context).save(AppSettings())
+        openTheHotspotAlone()
+        putTheCameraAt(hostInTheHotspot(CAMERA_LAST), interfaceOf(hotspot()))
+        startVpn()
+        val entry = storedCamera(ELSEWHERE, deviceId = OnvifCamera.ID)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        ContextCompat.startForegroundService(context, startIntentOf(entry))
+        waitFor("four attempts have failed", CONNECT_MS) { "reconnect attempt 4" in DiagnosticLog.text() }
+        assertTrue("there was no network to look in\n${log()}", "no network to look for the camera in" in DiagnosticLog.text())
+        assertEquals("no question to all devices reached the camera", 0, checkNotNull(onvif).questions.get())
+        assertEquals("nothing was sent to the camera", 0, checkNotNull(relay).rtsp.size)
+        assertEquals("the stored address stays", ELSEWHERE, storedHost(entry))
+    }
+
+    private fun openTheHotspotAlone() {
+        opened = true
+        switchWifiOff()
+        openHotspot()
+    }
+
+    /** An address in the hotspot's range that is not the phone's own. */
+    private fun hostInTheHotspot(last: Int): String {
+        val own = checkNotNull(hotspotAddress())
+        return own.substringBeforeLast('.') + "." + if (own.endsWith(".$last")) last + 1 else last
+    }
+
+    /** The camera is at [address] now, and nowhere else: its stream, and its answer to the question on [network]. */
+    private fun putTheCameraAt(address: String, network: NetworkInterface) {
+        takeTheCameraAway()
+        camera = address
+        Phone.shell("su 0 ip addr add $address/32 dev lo")
+        relay = TcpRelay(UPSTREAM_HOST, UPSTREAM_PORT, recording = true, listenPort = SEARCHED_PORT, listenAddress = address)
+        onvif = OnvifCamera(address, network)
+    }
+
+    private fun takeTheCameraAway() {
+        relay?.close()
+        relay = null
+        onvif?.close()
+        onvif = null
+        camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
+        camera = null
+    }
+
+    private fun storedCamera(host: String, deviceId: String?): String {
+        val id = cameras.newId()
+        cameras.save(Camera(id, CameraSettings(name = "Test", mainUrl = "rtsp://$host:$SEARCHED_PORT/cam", deviceId = deviceId), Credentials("tester", "secret")))
+        return id
+    }
+
+    private fun storedHost(entry: String): String? = cameras.get(entry)?.let { PickedAddress.hostOf(it.settings.mainUrl) }
+
+    private fun startIntentOf(entry: String): Intent {
+        val stored = checkNotNull(cameras.get(entry))
+        return MonitorService.startIntent(context, stored.mainStreamUrl, "", cameraId = entry, deviceId = stored.settings.deviceId.orEmpty())
+    }
+
+    /** Starts monitoring with what is stored and says how long it took until sound arrived. */
+    private fun timeToSound(entry: String, what: String): Long {
+        DiagnosticLog.clear()
+        val startedAt = SystemClock.elapsedRealtime()
+        ContextCompat.startForegroundService(context, startIntentOf(entry))
+        waitFor("sound $what", FOUND_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        val took = SystemClock.elapsedRealtime() - startedAt
+        Log.i(TAG, "MEASURED start to sound $what: $took ms")
+        return took
+    }
+
+    private fun assertMoved(entry: String, from: String, to: String) {
+        waitFor("the new address is stored", CONNECT_MS) { storedHost(entry) == to }
+        assertTrue("the notice names both addresses: ${MonitorMode.notice}", from in MonitorMode.notice && to in MonitorMode.notice)
+    }
+
+    /** One run that connects and whose camera then refuses every connection; how long until the alarm sounds. */
+    private fun alarmAfterTheCameraStops(what: String, start: Intent): Long {
+        val stream = checkNotNull(relay)
+        stream.pass()
+        DiagnosticLog.clear()
+        ContextCompat.startForegroundService(context, start)
+        waitFor("monitoring is connected, $what", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        val stoppedAt = SystemClock.elapsedRealtime()
+        stream.cut()
+        waitFor("the alarm, $what", FOUND_MS) { MonitorMode.alarmSounding }
+        val took = SystemClock.elapsedRealtime() - stoppedAt
+        Log.i(TAG, "MEASURED alarm $what: $took ms after the camera stopped")
+        val grace = AppSettings().gracePeriodSeconds * 1_000L
+        assertTrue("the alarm after the grace period of $grace ms, $what, it came after $took ms\n${log()}", took in grace..grace + ALARM_LATEST_MS)
+        Cleanup.stopMonitoring(context)
+        return took
+    }
+
+    private fun assertSameAlarm(without: Long, with: Long) =
+        assertTrue("the alarm comes as without a look: $without ms without, $with ms with", abs(with - without) <= ALARM_SPREAD_MS)
+
     private fun startVpn() {
         vpn = true
         val tests = instrumentation.context.packageName
@@ -299,8 +533,13 @@ class HotspotE2eTest {
     private fun overVpn(): Boolean =
         connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
 
-    private fun interfaceOfTheHotspot(): NetworkInterface =
-        checkNotNull(NetworkInterface.getByName(checkNotNull(hotspot()?.let { connectivity.getLinkProperties(it) }?.interfaceName)))
+    private fun interfaceOfTheHotspot(): NetworkInterface = interfaceOf(hotspot())
+
+    private fun interfaceOf(network: Network?): NetworkInterface =
+        checkNotNull(NetworkInterface.getByName(checkNotNull(network?.let { connectivity.getLinkProperties(it) }?.interfaceName)))
+
+    private fun addressOf(network: Network?): String? = network?.let { connectivity.getLinkProperties(it) }?.linkAddresses.orEmpty()
+        .firstNotNullOfOrNull { (it.address as? Inet4Address)?.hostAddress }
 
     /**
      * Opens the hotspot and puts the test camera at an address in it, on [port] or on a free one.
@@ -435,6 +674,17 @@ class HotspotE2eTest {
         /** A port the search looks at (F35). */
         const val SEARCHED_PORT = 8554
         const val SEARCH_MS = 10_000L
+
+        /** An address in none of the emulator's networks. */
+        const val ELSEWHERE = "192.0.2.10"
+        const val LOOKS = "looking for the camera"
+
+        /** Longer than the default grace period, which ends a start without sound (F22a). */
+        const val FOUND_MS = 60_000L
+
+        /** One tick of the watchdog and the start of the sound; and how far two runs may lie apart. */
+        const val ALARM_LATEST_MS = 4_000L
+        const val ALARM_SPREAD_MS = 2_500L
 
         const val LET_MS = 20_000
         const val VPN_APP = "io.github.sanieldous.napreceiver.TunnelToNowhere"
