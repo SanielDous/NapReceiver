@@ -1,0 +1,6 @@
+Neu in dieser Version:
+• Mehrere Kameras speichern und vor dem Start eine wählen
+• Warnung, wenn „Bitte nicht stören“ den Alarm stumm schaltet
+• Hängt die Wiedergabe in der App fest, gilt das als Ausfall. Hast du den Alarm bestätigt, startet die App bei Bedarf neu, um weiter zu überwachen
+• Android 16: Der Alarmbildschirm erscheint auch, wenn schon andere Benachrichtigungen der App da sind
+• Verschlüsselte Verbindung zur Kamera (rtsps), bisher nur mit einer Testkamera erprobt
