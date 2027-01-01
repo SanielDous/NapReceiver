@@ -74,6 +74,9 @@ class HotspotE2eTest {
     private var opened = false
     private var vpn = false
 
+    /** The interface of the Wi-Fi and its hardware address, before the hotspot took it. */
+    private var wifiCard: Pair<String, String>? = null
+
     @Before
     fun setUp() {
         assumeTrue("Android has a network for the hotspot from Android 17 on, on the images of the pipeline", Build.VERSION.SDK_INT >= ANDROID_17)
@@ -103,6 +106,7 @@ class HotspotE2eTest {
                     camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
                     try {
                         closeHotspot()
+                        giveTheWifiItsHardwareAddressBack()
                     } finally {
                         Phone.shell("su 0 svc wifi enable")
                     }
@@ -327,11 +331,7 @@ class HotspotE2eTest {
      */
     private fun switchWifiOff() {
         val device = wifi()?.let { connectivity.getLinkProperties(it) }?.interfaceName
-        // The same hardware address at every return of the Wi-Fi: this open network gets a new one each
-        // time, and the emulator's router has 16 addresses to give, one for each it has ever seen.
-        // The first connection and 15 returns used them up; at the 16th return the Wi-Fi got no
-        // address (big run 53164446202).
-        Log.i(TAG, "one hardware address for the Wi-Fi: " + Phone.shell("su 0 cmd wifi add-network $WIFI_NAME open -r persistent"))
+        wifiCard = device?.let { it to hardwareAddress(it) }
         Phone.shell("su 0 svc wifi disable")
         waitFor("the emulator's Wi-Fi made room for the hotspot", NETWORK_MS) { wifi() == null }
         if (device == null) return
@@ -342,6 +342,24 @@ class HotspotE2eTest {
             now - bareSince >= BARE_MS
         }
     }
+
+    /**
+     * Each hotspot gives the interface a new random hardware address, and the Wi-Fi then goes on
+     * with it. The emulator's router has 16 addresses to give, one for each hardware address it has
+     * ever seen: the first connection and 15 returns used them up, and at the 16th return the Wi-Fi
+     * got none (big runs 53164446202 and 53168162524).
+     */
+    private fun giveTheWifiItsHardwareAddressBack() {
+        val (device, address) = wifiCard ?: return
+        waitFor("the Wi-Fi's interface has its hardware address again", NETWORK_MS) {
+            if (hardwareAddress(device) == address) return@waitFor true
+            Phone.shell("su 0 ip link set dev $device down")
+            Phone.shell("su 0 ip link set dev $device address $address")
+            hardwareAddress(device) == address
+        }
+    }
+
+    private fun hardwareAddress(device: String): String = Phone.shell("su 0 cat /sys/class/net/$device/address").trim()
 
     private fun openHotspot() {
         Phone.shell("su 0 cmd wifi start-softap $NAME wpa2 $NAME -b 2")
@@ -417,9 +435,6 @@ class HotspotE2eTest {
         /** A port the search looks at (F35). */
         const val SEARCHED_PORT = 8554
         const val SEARCH_MS = 10_000L
-
-        /** The network the emulator offers. */
-        const val WIFI_NAME = "AndroidWifi"
 
         const val LET_MS = 20_000
         const val VPN_APP = "io.github.sanieldous.napreceiver.TunnelToNowhere"

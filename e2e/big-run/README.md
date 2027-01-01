@@ -243,9 +243,10 @@ The test switches the Wi-Fi off and waits until its interface stays without an a
 the hotspot. Opened beside a connected Wi-Fi, Android's late clean-up after the Wi-Fi once took the
 hotspot's address off the shared interface for good, while Android still named it (run 53160800007). A
 test of its own makes that state on purpose: the alarm comes, and the app reconnects once the address is back.
-It also gives the Wi-Fi one hardware address for good: with a new one at each return, the emulator's
-router ran out of its 16 addresses (the first connection and 15 returns), and at the 16th return the
-Wi-Fi got none (run 53164446202).
+Each hotspot leaves a new random hardware address on that interface, and the emulator's router has 16
+addresses, one for each hardware address it has seen: the first connection and 15 returns used them up,
+and at the 16th return the Wi-Fi got none (runs 53164446202 and 53168162524). So the test puts the
+Wi-Fi's own hardware address back before it switches the Wi-Fi on again.
 
 ## Block 10, the tests with switches on a build with R8
 
