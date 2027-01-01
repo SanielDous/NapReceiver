@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -237,6 +238,7 @@ class ScreenMatrixTest(private val run: Run) {
         // The sentence about the alarm tone can be set by a test in the debug build only.
         val cases = run.cases.filter { BuildConfig.DEBUG || toneNote(it) == null }
         assumeTrue("Only the debug build lets a test set the sentence about the alarm tone (AlarmToneNotes)", cases.isNotEmpty())
+        (run.cases - cases.toSet()).forEach { Log.i(LOG_TAG, "not looked at, this is no debug build: ${it.id} in ${run.language}, ${run.look.name}") }
         val checks = ScreenChecks(compose)
         val findings = ScreenFindings()
         if (run.counterProof) noteHelpForTests = false

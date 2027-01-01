@@ -205,9 +205,9 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   playback thread stand still, and an app that is not debuggable ignores it. They run with
   `WedgedPlaybackE2eTest` and `StuckPlayerE2eTest` on a build with R8 and rules for what the tests use
   that is debuggable by its finished manifest alone (`LIFECYCLE_BUILD=r8-tests`, results `LifecycleR8.<case>`);
-  `isDebuggable` in the build type would switch R8's optimisation off. One test of `StuckPlayerE2eTest` is
-  left out: `aQuietCameraWithAHealthyPlayerDoesNotAlarm` reads the player through `PlayerProbe`, of which
-  release builds have only a stub. It runs on the debug build. `AlarmToneMissingE2eTest` runs there too
+  `isDebuggable` in the build type would switch R8's optimisation off. One control of `StuckPlayerE2eTest`
+  is missing there: that the player stood ready in the silence, which `PlayerProbe` reads and of which
+  release builds have only a stub. `AlarmToneMissingE2eTest` runs there too
   (`alarm-tone-tests`): it makes the tone fail and a rewrite of the notification get lost by switches.
 - **`soak`:** one hour with the screen off, an alarm or a hang of 6 s every five minutes. The root shell
   of the test image reads PSS, threads, players (by the name of their thread), open files and wake locks into
@@ -230,9 +230,13 @@ Most tests need a switch for tests (`…ForTests`) or the empty `ComponentActivi
 library, and the release build has neither (issue #423). `release-tests.sh` with
 `RELEASE_TESTS_DEBUGGABLE=true` builds the release build a third time, with R8 and rules for what the
 tests use, and changes only its finished manifest: `android:debuggable="true"`, which the switches ask
-for, and that activity (`e2e/release-smoke.gradle`). R8 optimises as in the release; `isDebuggable` in
-the build type would switch that off. So green here means: what these tests check holds in optimised and
-renamed code. Like block 8 it cannot see that R8 removed something the tests use themselves.
+for, and that activity (`e2e/release-smoke.gradle`). R8 optimises as in the release, except for what the tests use, which it keeps; `isDebuggable` in
+the build type would switch that off altogether. In trial 53081624590 this build had 871 classes of the
+app, 175 of them with their own name, against 781 and 15 in the APK as it ships; of their methods 1385 of
+2424 kept their name, against 647 of 1921. Classes that the tests use directly, such as `AlarmPlayer`,
+`CameraStore` and `MonitorMode`, keep their name and many of their members. So green here means: what
+these tests check holds while most of the app is renamed and shrunk. Like block 8 it cannot see that R8
+removed something the tests use themselves. The proof for the shipped app stays block 9.
 
 - **Once, not three times:** R8 makes the same code in every run. What is red only now and then shows in
   the three runs of block 1.
@@ -241,10 +245,11 @@ renamed code. Like block 8 it cannot see that R8 removed something the tests use
 - **Not here:** `StoreScreenshotsTest`, which runs in its own workflow.
 - **Skipped:** a test that needs what only the debug build has in its code (`PlayerProbe`, the sentence
   about the alarm tone set by hand, `BuildConfig.DEBUG`) skips with that reason, and `allowed-skips.txt` lists it.
-- **A failure that block 1 does not have** is R8's. `build/tests-mapping.txt` in the job's artifact turns the
+- **A failure that block 1 does not have** may be R8's; check first. `build/tests-mapping.txt` in the job's artifact turns the
   names of its stack trace back (`docs/releasing.md`).
 - **Counter-proof:** `tone-check-blind` lets R8 believe that the alarm tone always plays. The alarm then
-  sounds as ever, but a tone that stops is never started again. `AlarmPlayerTest` stops it by a switch.
+  sounds as ever, but a tone that stops is never started again. `AlarmPlayerTest` stops it by a
+  switch. This stands for a call that R8 wrongly removes, not for a class or a name that is missing at run time.
 
 The evidence holds the checksum, the resources and the mapping file of the build, not the APK
 (spec 12.3, R4).

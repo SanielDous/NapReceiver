@@ -30,7 +30,6 @@ versions@36      EarDelayProbeLastTest.*                                 at time
 versions@*       FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails  a measurement by hand (argument decoderFailures): the limit of spec section 7 crashes it now and then
 counter-proof@*  FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails  a measurement by hand (argument decoderFailures): the limit of spec section 7 crashes it now and then
 release@*        FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails  a measurement by hand (argument decoderFailures): the limit of spec section 7 crashes it now and then
-switches@*       StuckPlayerE2eTest.aQuietCameraWithAHealthyPlayerDoesNotAlarm  reads the player's state through PlayerProbe, of which a build of the type release has only a stub; runs in block 1
 switches@*       HomeLayoutUiTest.duringAnAlarmWithoutItsToneTheSentenceStandsWholeInEveryLanguage  sets the sentence about the alarm tone, which the app allows only where BuildConfig.DEBUG is true; runs in block 1
 switches@*       HomeLayoutUiTest.anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge  as above
 switches@*       ScreenMatrixTest.everyScreenIsWholeAndInReach?de-phone-small-320x640-font2.0-home-alarm-tone-missing*  as above, for each of its four screens; runs in blocks 1 and 6

@@ -27,7 +27,7 @@ environment) to
 $GITHUB_ENV:
     app         a failure that is not marked: never repeated
     nothing     no such failure, but a run in which no test ran (only skipped ones count as none), or
-                no run at all: the job broke off before, which says nothing about the app; never
+                no run at all: the build, the emulator or the start of the app broke off; never
                 repeated either
     environment only failures of the environment: the workflow repeats the class on a fresh
                 emulator

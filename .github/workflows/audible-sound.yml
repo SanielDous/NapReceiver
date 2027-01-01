@@ -206,7 +206,7 @@ jobs:
               fi ;;
             bound) echo "::error title=Audio driver worse::a passing run had more driver errors than the bound"; exit 1 ;;
             nothing)
-              echo "::error title=No test ran::in at least one run no test ran: the build, the emulator or Gradle broke off before; this says nothing about the app"
+              echo "::error title=No test ran::in at least one run no test ran: the build, the emulator or the start of the app broke off; see the log"
               exit 1 ;;
             *) echo "::error title=Audible sound failed::a test failed without a driver error while the ear listened: a finding about the app"; exit 1 ;;
           esac

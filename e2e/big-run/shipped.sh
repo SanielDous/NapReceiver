@@ -33,14 +33,17 @@ sh() {
     if [[ "${answer##*$'\n'}" =~ ^end-of-look\ ([0-9]+)$ ]]; then
       code=${BASH_REMATCH[1]}
       answer=${answer%$'\n'"end-of-look $code"}
-      # dumpsys that failed on the phone (no such service, no answer in time) saw nothing either, and its
-      # callers look at the text alone.
-      if [[ "$*" == "dumpsys "* ]] && ((code != 0)); then break; fi
+      # A dumpsys that found no service or got no answer from it in time saw nothing either. It says so in
+      # its text and still ends with 0, and the callers would read "nothing there".
+      if [[ "$*" == "dumpsys "* ]] && { ((code != 0)) || [[ -z "${answer//[[:space:]]/}" || "$answer" == *"DUMP TIMEOUT"* || "$answer" == *"Can't find service"* ]]; }; then
+        code="$code: $(grep -m 1 -E "DUMP TIMEOUT|Can't find service" <<< "$answer" || echo "no text")"
+        break
+      fi
       printf '%s' "$answer"
       return "$code"
     fi
     # A look that ran into its time limit is no lost connection: it may be the phone that hangs.
-    ((code != 124)) || break
+    [[ "$code" != 124 ]] || break
     echo "adb gave no whole answer to \"$*\" (try $try, exit $code): $(head -n 1 "$where/look-error.txt")" >> "$where/system-out.txt"
     timeout 30 adb wait-for-device
   done

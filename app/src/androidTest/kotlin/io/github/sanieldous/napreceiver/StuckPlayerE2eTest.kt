@@ -23,7 +23,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -183,7 +182,6 @@ class StuckPlayerE2eTest {
      */
     @Test
     fun aQuietCameraWithAHealthyPlayerDoesNotAlarm() {
-        assumeTrue("Only the debug build has the probe that reads the player's state (PlayerProbe)", BuildConfig.DEBUG)
         start()
         val meter = checkNotNull(MonitorMode.levelMeter)
         DiagnosticLog.clear()
@@ -209,8 +207,11 @@ class StuckPlayerE2eTest {
         }
         MonitorService.soundSinkPendingForTests = false
         // The positive control of the hook: the player stood ready, its audio renderer with it,
-        // longer than Media3's detector waits, while no sound reached it.
-        assertTrue("the player stood ready through the silence: longest $longestReadyMs ms", longestReadyMs > MEDIA3_STUCK_MS)
+        // longer than Media3's detector waits, while no sound reached it. Only the debug build has the probe
+        // that reads the player's state; on a release build (block 10 of the big run) this control is missing.
+        if (BuildConfig.DEBUG) {
+            assertTrue("the player stood ready through the silence: longest $longestReadyMs ms", longestReadyMs > MEDIA3_STUCK_MS)
+        }
         // The positive controls: no sound reached the phone or its speaker, the picture went on.
         val buffers = meter.totalBuffers
         SystemClock.sleep(CHECK_MS)
