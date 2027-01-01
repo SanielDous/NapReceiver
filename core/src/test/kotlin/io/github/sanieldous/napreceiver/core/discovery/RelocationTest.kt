@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.discovery
 
+import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,12 +30,49 @@ class RelocationTest {
         assertFalse(due(attempt = 1, outside = false))
         assertFalse(due(attempt = 2, outside = false))
         assertTrue(due(attempt = 3, outside = false))
-        // Nothing else changes: no id, a refusal and the gaps hold here too.
         assertFalse(due(attempt = 1, outside = true, hasId = false))
         assertFalse(due(attempt = 1, outside = true, refused = true))
-        policy.looked(0)
-        assertFalse(due(attempt = 2, outside = true, nowMs = 14_999))
-        assertTrue(due(attempt = 2, outside = true, nowMs = 15_000))
+        // Once an outage, and then the third attempt looks as it always did, however soon it comes.
+        policy.looked(attempt = 1, nowMs = 0)
+        assertFalse(due(attempt = 2, outside = true, nowMs = 60_000))
+        assertTrue(due(attempt = 3, outside = true, nowMs = 1))
+        policy.reset()
+        assertTrue(due(attempt = 1, outside = true))
+    }
+
+    /** Review of #438, S1: the early look must not put off the others. */
+    @Test
+    fun `the early look is one more and moves none of the others`() {
+        /** When each look begins, over [attempts] that fail after [failMs]; a look takes [lookMs]. */
+        fun looks(outside: Boolean, failMs: Long, lookMs: Long, attempts: Int = 60): List<Long> {
+            val policy = RelocationPolicy()
+            val reconnect = ReconnectPolicy()
+            val begun = mutableListOf<Long>()
+            var now = 0L
+            var endsAt: Long? = null
+            var lookedAt = 0
+            for (attempt in 1..attempts) {
+                now += failMs + reconnect.delayBefore(attempt).inWholeMilliseconds
+                endsAt?.takeIf { it <= now }?.let {
+                    policy.looked(lookedAt, it)
+                    endsAt = null
+                }
+                if (endsAt == null && policy.due(hasDeviceId = true, attempt = attempt, refused = false, nowMs = now) { outside }) {
+                    begun += now
+                    lookedAt = attempt
+                    endsAt = now + lookMs
+                }
+            }
+            return begun
+        }
+        // Without an answer at home (the connect gives up after 5 s), and at once in the hotspot.
+        for ((failMs, lookMs) in listOf(5_000L to 3_800L, 0L to 3_000L)) {
+            val before = looks(outside = false, failMs, lookMs)
+            val now = looks(outside = true, failMs, lookMs)
+            assertEquals(listOf(failMs + 1_000) + before, now)
+            assertTrue(before.size > 4, "the sequence reaches the longest gap: $before")
+        }
+        assertEquals(listOf(6_000L, 22_000L), looks(outside = true, failMs = 5_000, lookMs = 3_800).take(2))
     }
 
     @Test
@@ -57,19 +95,19 @@ class RelocationTest {
     fun `the gaps between looks grow, so that a long outage is no permanent search`() {
         val policy = RelocationPolicy()
         fun due(nowMs: Long) = policy.due(hasDeviceId = true, attempt = 9, refused = false, nowMs = nowMs)
-        policy.looked(10_000)
+        policy.looked(attempt = 9, nowMs = 10_000)
         assertFalse(due(24_999))
         assertTrue(due(25_000))
-        policy.looked(25_000)
+        policy.looked(attempt = 9, nowMs = 25_000)
         assertFalse(due(54_999))
         assertTrue(due(55_000))
-        policy.looked(55_000)
+        policy.looked(attempt = 9, nowMs = 55_000)
         assertFalse(due(114_999))
         assertTrue(due(115_000))
-        policy.looked(115_000)
+        policy.looked(attempt = 9, nowMs = 115_000)
         assertFalse(due(414_999))
         assertTrue(due(415_000))
-        policy.looked(415_000)
+        policy.looked(attempt = 9, nowMs = 415_000)
         assertFalse(due(714_999))
         assertTrue(due(715_000))
     }
@@ -77,11 +115,11 @@ class RelocationTest {
     @Test
     fun `a new outage or a network that came back starts fresh`() {
         val policy = RelocationPolicy()
-        policy.looked(10_000)
-        policy.looked(25_000)
+        policy.looked(attempt = 9, nowMs = 10_000)
+        policy.looked(attempt = 9, nowMs = 25_000)
         policy.reset()
         assertTrue(policy.due(hasDeviceId = true, attempt = 3, refused = false, nowMs = 26_000))
-        policy.looked(26_000)
+        policy.looked(attempt = 9, nowMs = 26_000)
         assertTrue(policy.due(hasDeviceId = true, attempt = 3, refused = false, nowMs = 41_000))
     }
 

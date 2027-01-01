@@ -1364,6 +1364,7 @@ class MonitorService : MediaSessionService() {
         looking = true
         val run = runId
         val id = deviceId
+        val atAttempt = attempt
         val oldPort = PickedAddress.portOf(mainUrl)
         DiagnosticLog.add(LOG_TAG, "looking for the camera at another address")
         worker.execute {
@@ -1371,17 +1372,18 @@ class MonitorService : MediaSessionService() {
             handler.post {
                 if (run != runId) return@post
                 looking = false
-                if (monitoring) cameraLocated(result, oldHost)
+                if (monitoring) cameraLocated(result, oldHost, atAttempt)
             }
         }
     }
 
-    private fun cameraLocated(result: Located, oldHost: String) {
+    /** [atAttempt]: the attempt the look began at. */
+    private fun cameraLocated(result: Located, oldHost: String, atAttempt: Int) {
         if (result == Located.NotAsked) {
             DiagnosticLog.add(LOG_TAG, "no network to look for the camera in")
             return
         }
-        relocation.looked(clock())
+        relocation.looked(atAttempt, clock())
         if (result !is Located.At) {
             DiagnosticLog.add(LOG_TAG, if (result == Located.StillThere) "camera still answers at its address" else "camera not found at another address")
             return

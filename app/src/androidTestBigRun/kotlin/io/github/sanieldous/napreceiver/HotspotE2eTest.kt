@@ -306,6 +306,7 @@ class HotspotE2eTest {
         val away = hostInTheHotspot(CAMERA_LAST)
         putTheCameraAt(away, interfaceOf(hotspot()))
         val toHotspot = timeToSound(entry, "in the hotspot, with the home address stored")
+        assertLookedAfterTheFirstAttempt()
         assertMoved(entry, from = home, to = away)
         assertTrue("the log says where it looked\n${log()}", "looking for the camera in: the phone's own hotspot" in DiagnosticLog.text())
         Cleanup.stopMonitoring(context)
@@ -317,10 +318,12 @@ class HotspotE2eTest {
         waitFor("the Wi-Fi is back and the default network", NETWORK_MS) { wifi().let { it != null && it == connectivity.activeNetwork } }
         putTheCameraAt(home, interfaceOf(wifi()))
         val toHome = timeToSound(entry, "at home, with the hotspot address stored")
+        assertLookedAfterTheFirstAttempt()
         assertMoved(entry, from = away, to = home)
 
-        val grace = AppSettings().gracePeriodSeconds * 1_000L
-        assertTrue("sound within the grace period of $grace ms: hotspot $toHotspot ms, home $toHome ms", toHotspot < grace && toHome < grace)
+        // Without the early look it took 28.2 s at home and 11.1 s in the hotspot (trial run
+        // 53195375105), with it 12.1 s and 5.1 s; the grace period that ends a start is 30 s.
+        assertTrue("sound well before the grace period ends the start: hotspot $toHotspot ms, home $toHome ms", toHotspot < EARLY_MS && toHome < EARLY_MS)
     }
 
     /** F38, issue #436: the camera gets another address in the hotspot while it is monitored. */
@@ -486,6 +489,14 @@ class HotspotE2eTest {
         val took = SystemClock.elapsedRealtime() - startedAt
         Log.i(TAG, "MEASURED start to sound $what: $took ms")
         return took
+    }
+
+    /** F38: the stored address is in none of the phone's networks, so the look does not wait for three attempts. */
+    private fun assertLookedAfterTheFirstAttempt() {
+        val text = DiagnosticLog.text()
+        val look = text.indexOf(LOOKS)
+        val second = text.indexOf("reconnect attempt 2 ")
+        assertTrue("the look came after the first failed attempt\n$text", look >= 0 && (second < 0 || look < second))
     }
 
     private fun assertMoved(entry: String, from: String, to: String) {
@@ -688,6 +699,9 @@ class HotspotE2eTest {
 
         /** Longer than the default grace period, which ends a start without sound (F22a). */
         const val FOUND_MS = 60_000L
+
+        /** From the start to sound where the first look comes after one attempt. */
+        const val EARLY_MS = 20_000L
 
         /** One tick of the watchdog and the start of the sound; and how far two runs may lie apart. */
         const val ALARM_LATEST_MS = 4_000L

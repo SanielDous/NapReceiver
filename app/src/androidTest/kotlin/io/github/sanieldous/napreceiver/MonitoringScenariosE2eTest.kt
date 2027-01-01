@@ -20,6 +20,8 @@ import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
@@ -273,6 +275,46 @@ class MonitoringScenariosE2eTest {
         AppGroups.assertOnlyTheAlarmUngrouped(notifications)
     }
 
+    /**
+     * F21, F22, F38 (review of #438): a look that is still going on when the alarm is due does not
+     * hold it up. The camera goes, the look begins and never ends by itself, and the alarm comes
+     * after the grace period as always. Nothing of the look has come back by then.
+     */
+    @Test
+    fun aLookThatIsStillGoingOnDoesNotDelayTheAlarm() {
+        val relay = useRelay(TcpRelay(cameraHost(), cameraPort()))
+        val begun = AtomicInteger()
+        val ended = AtomicInteger()
+        val release = CountDownLatch(1)
+        MonitorService.locatorForTests = object : CameraLocating {
+            override fun locate(deviceId: String, oldHost: String, oldPort: Int): Located {
+                begun.incrementAndGet()
+                release.await(LOOK_LIMIT_MS, TimeUnit.MILLISECONDS)
+                ended.incrementAndGet()
+                return Located.NotFound
+            }
+
+            override fun idAt(host: String): String? = null
+        }
+        try {
+            start(MonitorService.startIntent(context, relay.route(cameraUrl), "", deviceId = DEVICE_ID))
+            waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            relay.cut()
+            val goneAt = SystemClock.elapsedRealtime()
+            waitUntil("the look has begun", GRACE_MS) { begun.get() == 1 }
+            val lookAfter = SystemClock.elapsedRealtime() - goneAt
+            waitUntil("the alarm sounds", GRACE_MS + TICKS_MS) { MonitorMode.alarmSounding }
+            val alarmAfter = SystemClock.elapsedRealtime() - goneAt
+            Log.i(LOG_TAG, "MEASURED alarm during a look: $alarmAfter ms after the camera went, the look began after $lookAfter ms")
+            val log = DiagnosticLog.text()
+            assertEquals("one look, still going on at the alarm: $log", 1 to 0, begun.get() to ended.get())
+            assertTrue("the alarm within its bounds, not after $alarmAfter ms: $log", alarmAfter in GRACE_MS..GRACE_MS + TICKS_MS)
+        } finally {
+            // The worker of the service is free again before monitoring is stopped.
+            release.countDown()
+        }
+    }
+
     private fun useRelay(relay: TcpRelay): TcpRelay {
         this.relay?.close()
         this.relay = relay
@@ -370,6 +412,9 @@ class MonitoringScenariosE2eTest {
         /** A few ticks of the watchdog and the time to publish the state, with room for a slow runner. */
         const val TICKS_MS = 5_000L
         const val CONNECT_MS = 30_000L
+
+        /** Far past the alarm, so that a look ends only when the test lets it. */
+        const val LOOK_LIMIT_MS = 120_000L
 
         /** The service changes to the background stream this long after the app went there. */
         const val BACKGROUND_DELAY_MS = 1_000L
