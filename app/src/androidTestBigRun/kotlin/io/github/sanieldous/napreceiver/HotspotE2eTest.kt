@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkAddress
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -143,6 +144,36 @@ class HotspotE2eTest {
         waitFor("an attempt at once when the hotspot is back", AT_ONCE_MS) { lines(AVAILABLE) >= 1 }
     }
 
+    /**
+     * F16, F21, F22: Android can name an address for the hotspot that its interface does not have
+     * (big run 53160800007). Then no socket can be bound and there is no way to the camera. During
+     * a running monitoring the alarm has to come, and once the address is there, the app connects
+     * by itself: it goes on trying and reads the address afresh for each attempt.
+     */
+    @Test
+    fun anAddressMissingFromTheHotspotRaisesTheAlarmAndItsReturnReconnects() {
+        val url = cameraInTheHotspot()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, url, ""))
+        waitFor("monitoring is connected over the hotspot", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+
+        val link = checkNotNull(hotspotLink())
+        val address = checkNotNull(link.address.hostAddress)
+        val device = checkNotNull(hotspotDevice())
+        Phone.shell("su 0 ip addr del $address/${link.prefixLength} dev $device")
+        waitFor("the address is off the interface", AT_ONCE_MS) { address !in addressesOn(device) }
+        waitFor("monitoring is interrupted", CONNECT_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        waitFor("an attempt could not be bound to the address", CONNECT_MS) { "BindException" in DiagnosticLog.text() }
+        waitFor("the alarm", GRACE_MS + AT_ONCE_MS) { MonitorMode.alarmSounding }
+        assertEquals("Android still names the address\n${networks()}", address, hotspotAddress())
+        assertEquals("the hotspot's network stayed\n${log()}", 0, lines(NETWORK_LOST))
+
+        Phone.shell("su 0 ip addr add $address/${link.prefixLength} dev $device")
+        val backAt = SystemClock.elapsedRealtime()
+        waitFor("monitoring is connected again by itself", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        Log.i(TAG, "connected ${SystemClock.elapsedRealtime() - backAt} ms after the address was back")
+    }
+
     /** F3: the connection test reaches the camera in the hotspot the first time. */
     @Test
     fun theConnectionTestReachesACameraInTheHotspot() {
@@ -256,11 +287,8 @@ class HotspotE2eTest {
      */
     private fun cameraInTheHotspot(port: Int = 0): String {
         opened = true
+        switchWifiOff()
         openHotspot()
-        waitFor("the emulator's Wi-Fi made room for the hotspot", NETWORK_MS) { wifi() == null }
-        // Otherwise it comes back by itself seconds after the hotspot went, and with it the camera
-        // (trial run 53130760312). The hotspot stays.
-        Phone.shell("su 0 svc wifi disable")
         val own = checkNotNull(hotspotAddress())
         val last = own.substringAfterLast('.').toInt()
         val address = own.substringBeforeLast('.') + "." + if (last == CAMERA_LAST) CAMERA_LAST + 1 else CAMERA_LAST
@@ -272,9 +300,31 @@ class HotspotE2eTest {
         return "rtsp://tester:secret@$address:$taken/cam"
     }
 
+    /**
+     * Before the hotspot opens, and until Android has finished with the Wi-Fi's interface: the
+     * hotspot takes the same one. With the Wi-Fi still on, Android's clean-up after it ran beside
+     * the start of the hotspot and could take the hotspot's address off the interface again, for
+     * good (big run 53160800007). The network goes before that clean-up, so its end is an interface
+     * that stays without an address. Off, the Wi-Fi also does not come back by itself seconds after
+     * the hotspot went, and with it the camera (trial run 53130760312).
+     */
+    private fun switchWifiOff() {
+        val device = wifi()?.let { connectivity.getLinkProperties(it) }?.interfaceName
+        Phone.shell("su 0 svc wifi disable")
+        waitFor("the emulator's Wi-Fi made room for the hotspot", NETWORK_MS) { wifi() == null }
+        if (device == null) return
+        var bareSince = SystemClock.elapsedRealtime()
+        waitFor("Android is done with the Wi-Fi's interface", NETWORK_MS) {
+            val now = SystemClock.elapsedRealtime()
+            if (addressesOn(device).isNotEmpty()) bareSince = now
+            now - bareSince >= BARE_MS
+        }
+    }
+
     private fun openHotspot() {
         Phone.shell("su 0 cmd wifi start-softap $NAME wpa2 $NAME -b 2")
         waitFor("the hotspot is open and Android has a network for it", NETWORK_MS) { hotspotAddress() != null }
+        waitFor("the hotspot's interface has the address Android names", NETWORK_MS) { hotspotAddress() in addressesOn(hotspotDevice()) }
     }
 
     private fun closeHotspot() {
@@ -292,8 +342,17 @@ class HotspotE2eTest {
         }
     }.getOrDefault(false)
 
-    private fun hotspotAddress(): String? = hotspot()?.let { connectivity.getLinkProperties(it) }?.linkAddresses.orEmpty()
-        .firstNotNullOfOrNull { (it.address as? Inet4Address)?.hostAddress }
+    private fun hotspotAddress(): String? = hotspotLink()?.address?.hostAddress
+
+    /** The hotspot's IPv4 address as Android names it, whether or not its interface has it. */
+    private fun hotspotLink(): LinkAddress? = hotspot()?.let { connectivity.getLinkProperties(it) }?.linkAddresses.orEmpty()
+        .firstOrNull { it.address is Inet4Address }
+
+    private fun hotspotDevice(): String? = hotspot()?.let { connectivity.getLinkProperties(it) }?.interfaceName
+
+    /** The IPv4 addresses the interface [device] really has. */
+    private fun addressesOn(device: String?): List<String> = device?.let { NetworkInterface.getByName(it) }?.interfaceAddresses.orEmpty()
+        .mapNotNull { (it.address as? Inet4Address)?.hostAddress }
 
     private fun hotspot(): Network? = wifiNetwork(local = true)
 
@@ -354,6 +413,9 @@ class HotspotE2eTest {
         const val CONNECT_MS = 30_000L
         const val NETWORK_MS = 60_000L
         const val POLL_MS = 50L
+
+        /** How long the interface stays without an address before Android counts as done with it. */
+        const val BARE_MS = 1_000L
         const val LOG_LINES = 40
     }
 }

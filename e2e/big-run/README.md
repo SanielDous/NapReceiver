@@ -239,6 +239,11 @@ covered by unit tests alone. It cannot show packets over the air or a hotspot be
 a Wi-Fi (the emulator has one Wi-Fi interface, and the hotspot takes it): device tests, spec 13.5. On 37.2 it fails where no hotspot opens, and is never skipped. At its end it
 waits until the Wi-Fi is the default network again and the test camera answers over it.
 
+The test switches the Wi-Fi off and waits until its interface stays without an address before it opens
+the hotspot. Opened beside a connected Wi-Fi, Android's late clean-up after the Wi-Fi once took the
+hotspot's address off the shared interface for good, while Android still named it (run 53160800007). A
+test of its own makes that state on purpose: the alarm comes, and the app reconnects once the address is back.
+
 ## Block 10, the tests with switches on a build with R8
 
 Most tests need a switch for tests (`…ForTests`) or the empty `ComponentActivity` of Compose's test
