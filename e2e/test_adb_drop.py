@@ -180,13 +180,14 @@ case "$*" in
   *"pidof adbd") echo 536 ;;
   *"pidof "*) echo "$APP_PID" ;;
   *uptime) echo x >> "$FAKE/up"; echo "$(wc -l < "$FAKE/up" | tr -d ' ').00 1.00" ;;
+  uninstall*) echo "$2" >> "$FAKE/removed" ;;
   *"logcat -d"*) cat "$FAKE/marker" "$FAKE/log" ;;
 esac
 exit 0
 """
 # Breaks off in the runs named by BREAKS, as Gradle does when adb is gone; the rest pass.
 FAKE_GRADLE = r"""#!/usr/bin/env bash
-echo x >> "$FAKE/runs"
+echo "$*" >> "$FAKE/runs"
 n=$(wc -l < "$FAKE/runs" | tr -d ' ')
 out=app/build/outputs/androidTest-results
 mkdir -p "$out"
@@ -199,7 +200,7 @@ echo "<testsuite><testcase name='whole' classname='a.FlowTest'/></testsuite>" > 
 
 
 class RunShard(unittest.TestCase):
-    def run_shard(self, breaks="", fails="", app_pid="3823", times=1):
+    def run_shard(self, breaks="", fails="", app_pid="3823", times=1, arguments="task"):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         tools = root / "bin"
@@ -215,7 +216,7 @@ class RunShard(unittest.TestCase):
         (root / "broken.xml").write_text(results_xml(), encoding="utf-8")
         environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid}
         environment.pop("GITHUB_ACTIONS", None)
-        script = f'PATH="$(cd "$FAKE/bin" && pwd):$PATH"; export PATH; bash "{(HERE / "run-shard.sh").as_posix()}" adb-drops task'
+        script = f'PATH="$(cd "$FAKE/bin" && pwd):$PATH"; export PATH; bash "{(HERE / "run-shard.sh").as_posix()}" adb-drops {arguments}'
         codes = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdout=subprocess.DEVNULL).returncode
                  for _ in range(times)]
         runs = len((root / "runs").read_text().splitlines())
@@ -223,6 +224,15 @@ class RunShard(unittest.TestCase):
 
     def test_a_green_run_runs_once(self):
         self.assertEqual(self.run_shard()[:3], ([0], 1, []))
+
+    def test_gradle_leaves_the_app_and_the_script_removes_it(self):
+        stay = "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"
+        for arguments, breaks, fails, removals in (("task", "", "", 1), ("task", "", "1", 1), ("task", "1", "", 2), (f"task {stay}", "1", "", 0)):
+            with self.subTest(arguments=arguments, breaks=breaks, fails=fails):
+                root = self.run_shard(breaks=breaks, fails=fails, arguments=arguments)[3]
+                self.assertEqual({line.count(stay) for line in (root / "runs").read_text().splitlines()}, {1})
+                removed = (root / "removed").read_text().split() if (root / "removed").is_file() else []
+                self.assertEqual(removed, [f"{APP}.test", APP] * removals)
 
     def test_a_failed_test_is_not_repeated(self):
         self.assertEqual(self.run_shard(fails="1")[:3], ([1], 1, []))

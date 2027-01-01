@@ -23,6 +23,21 @@ adb_server_log="${TMPDIR:-/tmp}/adb.$(id -u).log"
 work=$(mktemp -d)
 token="$$-$(date +%s)"
 
+# Gradle removes the app after the tests, also after a drop if adb is back by then (0.15 s after it in
+# trial 53170818530). That ends the test process, whose life is part of the evidence. So the app stays,
+# and this script removes it as Gradle would. A caller that wants it to stay says so itself (the big run).
+stay=-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+keep=false
+for argument in "$@"; do [[ "$argument" == "$stay" ]] && keep=true; done
+$keep || set -- "$@" "$stay"
+
+remove_app() {
+  $keep && return 0
+  timeout 60 adb uninstall "$app_id.test" > /dev/null 2>&1
+  timeout 60 adb uninstall "$app_id" > /dev/null 2>&1
+  return 0
+}
+
 on_device() { timeout 20 adb shell "$@" 2> /dev/null | tr -d '\r'; }
 
 # What must be the same before and after a drop: the emulator's process on this machine, and on the
@@ -49,11 +64,12 @@ server_log_size=$(stat -c %s "$adb_server_log" 2> /dev/null || echo 0)
 
 gradle "$@"
 code=$?
-[[ "$code" == 0 ]] && { rm -rf "$work"; exit 0; }
+[[ "$code" == 0 ]] && { remove_app; rm -rf "$work"; exit 0; }
 
 # Only the host's view so far: a failed run without a sign of a lost connection is over here.
 tail -c "+$((server_log_size + 1))" "$adb_server_log" > "$work/adb.log" 2> /dev/null || true
 if ! python3 -I "$here/adb_drop.py" suspected "$work" "$results"; then
+  remove_app
   rm -rf "$work"
   exit "$code"
 fi
@@ -73,6 +89,7 @@ mv "$work" "$drop"
 
 if ! python3 -I "$here/adb_drop.py" judge "$drop" "$results" --app "$app_id" --label "${RUN_LABEL:-the run}"; then
   cp -R "$results" "$drop/results" 2> /dev/null || true
+  remove_app
   exit "$code"
 fi
 
@@ -80,10 +97,12 @@ fi
 mv "$results" "$drop/results"
 rm -rf app/build/reports/androidTests app/build/outputs/connected_android_test_additional_output
 work=$(mktemp -d)
+remove_app
 # WifiLossE2eTest switches the Wi-Fi off; the broken-off run may have left it so.
 adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
 gradle "$@"
 code=$?
+remove_app
 rm -rf "$work"
 python3 -I "$here/adb_drop.py" repeated "$drop" "$code"
 exit "$code"
