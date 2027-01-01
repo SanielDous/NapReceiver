@@ -159,6 +159,10 @@ class HotspotAsNetworkTest {
     private fun ends(change: Change, overHotspot: Boolean): Boolean =
         change is Change.Went && NetworkLoss.fromHomeNetworks(change.left, overHotspot)
 
+    /** F21: whether [change] of [network] ends the stream bound to [networkOfWay], the hotspot's network or none. */
+    private fun endsHotspotWay(network: Net, change: Change, networkOfWay: Net?): Boolean =
+        change == Change.HotspotWent && NetworkLoss.fromHotspot(network, networkOfWay)
+
     @Test
     fun `the Wi-Fi going while the hotspot stays is the loss of the last home network`() {
         networks.reset(listOf(wifi))
@@ -166,11 +170,11 @@ class HotspotAsNetworkTest {
         assertEquals(Change.HotspotCame, came(hotspot))
         assertEquals(listOf(wifi), networks.all())
         // The hotspot's capabilities change while the Wi-Fi is there, and after it went: nothing.
-        assertEquals(Change.None, networks.capabilities(hotspot, hotspot.home))
+        assertEquals(Change.None, networks.capabilities(hotspot, hotspot.home, hotspot.own))
         val wifiWent = networks.lost(wifi)
         assertEquals(Change.Went(left = 0), wifiWent)
         assertTrue(ends(wifiWent, overHotspot = false))
-        assertEquals(Change.None, networks.capabilities(hotspot, hotspot.home))
+        assertEquals(Change.None, networks.capabilities(hotspot, hotspot.home, hotspot.own))
         assertEquals(emptyList(), networks.all())
         // The next attempt has no way, so its cause is "no Wi-Fi".
         assertEquals(CameraRoute.NoNetwork, route(cameraInWifi, mobile, hotspot))
@@ -181,28 +185,74 @@ class HotspotAsNetworkTest {
         networks.reset(listOf(wifi))
         came(wifi)
         assertEquals(Change.HotspotCame, came(hotspot))
-        assertEquals(Change.None, networks.lost(hotspot))
+        val went = networks.lost(hotspot)
+        assertFalse(ends(went, overHotspot = false))
+        assertFalse(endsHotspotWay(hotspot, went, networkOfWay = null))
         assertEquals(listOf(wifi), networks.all())
     }
 
     @Test
+    fun `the hotspot going ends the stream bound to its network, at once and once`() {
+        networks.reset()
+        came(hotspot)
+        val went = networks.lost(hotspot)
+        assertTrue(endsHotspotWay(hotspot, went, networkOfWay = hotspot))
+        // Only its address is bound (a VPN refused the network): the missing data show it, as before.
+        assertFalse(endsHotspotWay(hotspot, went, networkOfWay = null))
+        assertEquals(Change.None, networks.lost(hotspot))
+        // Beside a Wi-Fi as well: the Wi-Fi is not the way.
+        came(wifi)
+        came(hotspot)
+        assertFalse(ends(networks.lost(wifi), overHotspot = true))
+        assertTrue(endsHotspotWay(hotspot, networks.lost(hotspot), networkOfWay = hotspot))
+    }
+
+    @Test
+    fun `the hotspot that lost its mark is gone as well, and its later loss ends nothing more`() {
+        networks.reset()
+        came(hotspot)
+        assertTrue(endsHotspotWay(hotspot, networks.capabilities(hotspot, home = false, hotspot = false), networkOfWay = hotspot))
+        assertEquals(Change.None, networks.lost(hotspot))
+        // Should Android make a home network of it, it counts as one from then on.
+        came(hotspot)
+        assertEquals(Change.HotspotWent, networks.capabilities(hotspot, home = true, hotspot = false))
+        assertEquals(listOf(hotspot), networks.all())
+        assertEquals(Change.Went(left = 0), networks.lost(hotspot))
+    }
+
+    @Test
+    fun `a hotspot that went and came back is another network, and the old loss does not end the new way`() {
+        val back = Net("wlan1", setOf(WIFI), local = true, address = "192.168.43.1")
+        networks.reset()
+        came(hotspot)
+        // The new one is told before the old one goes, and the way is already bound to the new one.
+        assertEquals(Change.HotspotCame, came(back))
+        assertFalse(endsHotspotWay(hotspot, networks.lost(hotspot), networkOfWay = back))
+        assertTrue(endsHotspotWay(back, networks.lost(back), networkOfWay = back))
+        // And the next one is an arrival again, so that an attempt starts at once (F17).
+        assertEquals(Change.HotspotCame, came(hotspot))
+        // A new run knows nothing of the old one.
+        networks.reset()
+        assertEquals(Change.None, networks.lost(hotspot))
+    }
+
+    @Test
     fun `the hotspot going while it was the way is no loss of a home network`() {
-        // Without a Wi-Fi: the missing data show it (F21).
         networks.reset()
         assertEquals(Change.HotspotCame, came(hotspot))
         // Later changes of its capabilities are no arrival.
         assertEquals(Change.None, networks.capabilities(hotspot, hotspot.home, hotspot.own))
-        assertEquals(Change.None, networks.lost(hotspot))
+        assertFalse(ends(networks.lost(hotspot), overHotspot = true))
         // Back again it is told, so that an attempt starts at once (F17).
         assertEquals(Change.HotspotCame, came(hotspot))
-        assertEquals(Change.None, networks.lost(hotspot))
+        assertFalse(ends(networks.lost(hotspot), overHotspot = true))
         // Without it there is no way, and nothing goes anywhere else.
         assertEquals(CameraRoute.NoNetwork, route(cameraInHotspot, mobile))
         // Beside a Wi-Fi as well, and the Wi-Fi going ends no stream over the hotspot.
         came(wifi)
         came(hotspot)
         assertFalse(ends(networks.lost(wifi), overHotspot = true))
-        assertEquals(Change.None, networks.lost(hotspot))
+        assertFalse(ends(networks.lost(hotspot), overHotspot = true))
     }
 
     @Test

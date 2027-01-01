@@ -542,11 +542,19 @@ public object HomeNetworkRule {
 public object NetworkLoss {
     /**
      * [overHotspot]: the stream goes over the phone's own hotspot. A Wi-Fi the phone is in at the
-     * same time is then not the way to the camera, and losing it ends nothing; a hotspot that goes
-     * is found by the missing data.
+     * same time is then not the way to the camera, and losing it ends nothing; the hotspot that
+     * goes is [fromHotspot].
      */
     public fun fromHomeNetworks(homeNetworksLeft: Int, overHotspot: Boolean = false, throughVpnOverMobileData: Boolean = false): Boolean =
         homeNetworksLeft == 0 && !overHotspot && !throughVpnOverMobileData
+
+    /**
+     * The network [gone] of the phone's own hotspot went. That ends the stream only if it is the
+     * very network the current way is bound to ([networkOfWay], null on every other way). Where
+     * only the phone's address in the hotspot is bound (Android has no network for it, or a VPN
+     * refused it), and where Android does not tell the app of it, the missing data show the loss.
+     */
+    public fun <N : Any> fromHotspot(gone: N, networkOfWay: N?): Boolean = gone == networkOfWay
 
     /**
      * [throughVpnOverMobileData]: the stream goes into the VPN that is the default network, so the

@@ -16,6 +16,9 @@ public class HomeNetworks<N> {
     /** Reported as available, its capabilities still to come. */
     private val announced = HashSet<N>()
 
+    /** The networks of the phone's own hotspot, kept apart: they never count. */
+    private val hotspots = HashSet<N>()
+
     /** What a report changed. */
     public sealed interface Change {
         /** Nothing that matters here. */
@@ -29,11 +32,18 @@ public class HomeNetworks<N> {
 
         /** A home network went or is none any more; [left] others are still there (F21). */
         public data class Went(val left: Int) : Change
+
+        /**
+         * A network of the phone's own hotspot went or is none any more, told once. No loss of a
+         * home network, but of the way where the stream is bound to it ([NetworkLoss.fromHotspot]).
+         */
+        public data object HotspotWent : Change
     }
 
     /** Begins anew with the home networks that are there now. */
     public fun reset(networks: Collection<N> = emptyList()): Unit = synchronized(this) {
         announced.clear()
+        hotspots.clear()
         counted.clear()
         counted.addAll(networks)
     }
@@ -50,7 +60,14 @@ public class HomeNetworks<N> {
      */
     public fun capabilities(network: N, home: Boolean, hotspot: Boolean = false): Change = synchronized(this) {
         val new = announced.remove(network)
+        val wasHotspot = network in hotspots
+        if (hotspot) hotspots.add(network)
         when {
+            wasHotspot && !hotspot -> {
+                hotspots.remove(network)
+                if (home) counted.add(network)
+                Change.HotspotWent
+            }
             !home -> gone(network).let { if (it == Change.None && new && hotspot) Change.HotspotCame else it }
             new -> {
                 // The newest stands last, also if it was known from before.
@@ -68,7 +85,7 @@ public class HomeNetworks<N> {
     /** [network] went. */
     public fun lost(network: N): Change = synchronized(this) {
         announced.remove(network)
-        gone(network)
+        if (hotspots.remove(network)) Change.HotspotWent else gone(network)
     }
 
     private fun gone(network: N): Change = if (counted.remove(network)) Change.Went(counted.size) else Change.None
