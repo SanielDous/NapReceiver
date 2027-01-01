@@ -3,7 +3,7 @@
 
 The bounds come from three full hours, one of 51 minutes and a soak of 15 minutes (runs 53027491445,
 53054662163, 53058147870, 53046673016, 53055296312, December 2026). From before monitoring to after it, PSS
-grew by 8.4 to 9.0 MB, already after 15 minutes; the Java heap by 0.2 MB, threads by 0 to 2, open files by
+grew by 8.4 to 9.0 MB, already after 15 minutes, which is unexplained; the Java heap by 0.2 MB, threads by 0 to 2, open files by
 at most 2. Prints one line and exits 1 if a value grew more than its bound or was not measured.
 """
 import csv
@@ -11,7 +11,7 @@ import sys
 
 # What may grow at most: during monitoring (the mean of the last eight samples against that of the first
 # eight from minute 10 on), and from before monitoring to after it.
-DURING = {"pss_kb": 5000, "heap_kb": 1000, "threads": 3, "fds_without_graphics": 5}
+DURING = {"pss_kb": 3000, "heap_kb": 1000, "threads": 3, "fds_without_graphics": 5}
 AFTER = {"pss_kb": 15000, "heap_kb": 1000, "threads": 5, "fds": 5}
 SAMPLES = 8
 

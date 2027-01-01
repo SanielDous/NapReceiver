@@ -196,7 +196,7 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   the screen for about 70 to 200 ms, and the app never sees it (measured on API 36 in each of 8 closings,
   trial 53046669325). `heads_up_gone` waits for that before a tap that is made only once. `events.txt` says
   which window got a tap (`input_interaction`).
-- **When adb loses the emulator** (issue #413): a look (`dumpsys`, `pidof`, the root shell reading `/proc`) counts only once its whole answer
+- **When adb loses the emulator** (issue #413): a look (`dumpsys`, `pidof`, the phone's clock, what the root shell reads) counts only once its whole answer
   has come. Otherwise it is taken again, at most twice, and the case's output says so; without an answer
   the case is red. A process that is gone while adb answers is gone at the first look. Nothing that does
   something, such as a tap, is repeated.
@@ -212,7 +212,8 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   of the test image reads PSS, threads, players (by the name of their thread), open files and wake locks into
   `soak-samples.csv`. The Java heap is read after a collection asked for with SIGUSR1, and stands as "not
   measured" where ART does not log that it ran. Players and wake locks have bounds at
-  every sample; the growth of the others is judged at the end (`soak_bounds.py`, with the measured values),
+  every sample; the growth of the others is judged at the end (`soak_bounds.py`, with the measured values;
+  about 9 MB of PSS stay after monitoring, which is unexplained),
   and a value it needs that was not measured is red. After a stop the service and one idle player stay as
   long as the main screen exists, which cannot be closed from outside; so "before" and "after" are both
   measured with that screen there, and a second player is a leak.

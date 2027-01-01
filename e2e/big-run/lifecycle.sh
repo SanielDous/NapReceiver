@@ -770,7 +770,9 @@ reboot_case() { # reboot_case on|off
   ! service_runs || fail "section 7: monitoring started by itself after the reboot"
   open_app || return 1
   sleep 3
-  ! shows "opened" "$(words home_ended_hint)" || fail "F42: the home screen shows the hint for a run of an earlier start of the phone"
+  if shows "opened" "$(words home_ended_hint)"; then fail "F42: the home screen shows the hint for a run of an earlier start of the phone"; fi
+  # Without the window the check above would have seen nothing.
+  grep -q '<node' "$dir/window-opened.xml" 2> /dev/null || fail "the window could not be read after the reboot (window-opened.xml)"
   step expectAfterReboot -e reminder "$reminder"
 }
 

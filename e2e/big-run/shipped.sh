@@ -13,8 +13,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154,SC2034,SC2329
 
-# As `sh` in lifecycle.sh, but a look (dumpsys, pidof, what the root shell reads in /proc) counts only once its whole answer has come. adb loses
-# the emulator now and then for less than a second (issue #413), and an empty answer reads as "the process
+# As `sh` in lifecycle.sh, but a look (dumpsys, pidof, the phone's clock, what the root shell reads) counts only
+# once its whole answer has come. adb loses the emulator now and then for less than a second (issue #413), and an empty answer reads as "the process
 # ended" (big run 53046673016) or, worse, as "no alarm stands". Such a look is taken again, at most twice, and
 # noted; without an answer the case is red. Only looks: nothing that does something is ever repeated.
 sh() {
@@ -22,7 +22,7 @@ sh() {
   local where=${dir:-$out}
   case "$*" in
     "dumpsys battery "*) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
-    "dumpsys "* | "pidof "* | "su 0 cat "* | "su 0 ls "* | "su 0 sh -c 'cat "*) ;;
+    "dumpsys "* | "pidof "* | "date "* | "su 0 cat "* | "su 0 ls "* | "su 0 sh -c 'cat "*) ;;
     *) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
   esac
   local answer code try
@@ -90,7 +90,12 @@ alarm_stands() { has_notification 2; }
 no_alarm_stands() { ! has_notification 2 && ! has_notification 11; }
 
 # Milliseconds since the time <ms> on the phone's clock.
-since_phone() { echo $(($(sh date +%s%3N) - $1)); }
+# Without both times the answer is an hour: a limit worked out from it is then over, never endless.
+since_phone() {
+  local now
+  now=$(sh date +%s%3N)
+  if [[ "$now" =~ ^[0-9]+$ && "$1" =~ ^[0-9]+$ ]]; then echo $((now - $1)); else echo 3600000; fi
+}
 
 # The stored settings are those of `prepare`.
 settings_kept() {

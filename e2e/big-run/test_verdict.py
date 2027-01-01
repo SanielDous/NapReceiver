@@ -558,24 +558,25 @@ FAKE_ADB = """#!/usr/bin/env bash
 shift
 n=$(cat calls 2> /dev/null || echo 0)
 echo $((n + 1)) > calls
-if ((n < LOST)); then printf '%s' "$HALF"; echo "adb: device offline" >&2; exit 1; fi
+if ((n < LOST)); then printf '%s' "$HALF"; echo "adb: device offline" >&2; exit "$CODE"; fi
 pidof() { [[ $PIDS == none ]] && return 1; echo "$PIDS"; }
 dumpsys() { printf 'one\\r\\ntwo\\r\\n'; }
 input() { echo tapped; }
+date() { echo "$CLOCK"; }
 su() { printf 'ExoPlayer:Playb'; }
 eval "$*"
 """
 
 
-def look(command, lost=0, pids="4738", half="", folder_of="dir"):
+def look(command, lost=0, pids="4738", half="", folder_of="dir", code=1, call="sh", clock="0"):
     """What `sh <command>` of shipped.sh answers: the answer, the exit code, the calls of adb, the failure."""
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "adb").write_text(FAKE_ADB, encoding="utf-8", newline="\n")
         Path(folder, "adb").chmod(0o755)
-        guard = re.search(r"^sh\(\) \{\n.*?^\}\n", (HERE / "shipped.sh").read_text(encoding="utf-8"), re.M | re.S).group(0)
-        Path(folder, "look.sh").write_text(f"set -uo pipefail\nPATH=$PWD:$PATH\n{folder_of}=.\n{guard}sh {command}\n", encoding="utf-8", newline="\n")
+        guard = "".join(re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", (HERE / "shipped.sh").read_text(encoding="utf-8"), re.M | re.S).group(0) for name in ("sh", "since_phone"))
+        Path(folder, "look.sh").write_text(f"set -uo pipefail\nPATH=$PWD:$PATH\n{folder_of}=.\n{guard}{call} {command}\n", encoding="utf-8", newline="\n")
         done = subprocess.run(["bash", "look.sh"], cwd=folder, capture_output=True, text=True,
-                              env={**os.environ, "LOST": str(lost), "PIDS": pids, "HALF": half})
+                              env={**os.environ, "LOST": str(lost), "PIDS": pids, "HALF": half, "CODE": str(code), "CLOCK": clock})
         failure = Path(folder, "failure.txt")
         return (done.stdout.strip(), done.returncode, int(Path(folder, "calls").read_text()),
                 failure.read_text(encoding="utf-8").strip() if failure.is_file() else "")
@@ -590,6 +591,13 @@ check("a look is taken again when adb lost the emulator, also in the middle of t
       look("pidof app", lost=1) == ("4738", 0, 2, "") and look("dumpsys audio", lost=1, half="on") == ("one\ntwo", 0, 2, ""))
 check("a process that died or was replaced during the loss is seen",
       look("pidof app", lost=1, pids="none") == ("", 1, 2, "") and look("pidof app", lost=1, pids="9999") == ("9999", 0, 2, ""))
+check("an answer that is cut off is none, whatever adb says of it, also inside the mark of its end",
+      all(look("pidof app", lost=1, half=half, code=code) == ("4738", 0, 2, "") for code in (0, 1) for half in ("47", "4738\n", "4738\n\nend-of-lo", "4738\n\nend-of-look ")))
+check("a look that ran into its time limit is not taken again", (lambda a: a[:3] == ("", 1, 1) and "exit 124" in a[3])(look("dumpsys audio", lost=1, code=124)))
+check("the time since a death is the phone's, also when adb lost the emulator once", look("1000", lost=1, call="since_phone", clock="5000")[:3] == ("4000", 0, 2))
+check("without the phone's clock, or without the time of the death, a limit is over and not endless",
+      look("1000", lost=9, call="since_phone")[0] == look("''", call="since_phone", clock="5000")[0] == "3600000"
+      and "no whole answer" in look("1000", lost=9, call="since_phone")[3])
 check("no answer at all is a failure, not \"none\"", (lambda a: a[:3] == ("", 1, 3) and "no whole answer" in a[3])(look("dumpsys notification", lost=9)))
 check("what is no look is never repeated", all(look(command, lost=1) == ("", 1, 1, "") for command in ("input tap 1 1", "dumpsys battery reset")))
 check("the clean-up after the last case looks too, outside any case", look("dumpsys power", lost=1, folder_of="out") == ("one\ntwo", 0, 2, ""))
