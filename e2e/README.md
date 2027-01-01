@@ -163,7 +163,7 @@ action's default options without `-noaudio` and `-no-window`.
 ## The alarm screen over the lock screen
 
 `AlarmScreenE2eTest` lets Android open the alarm screen over the dark, locked phone and
-acknowledges it there. `AlarmScreenCloseE2eTest` (issue #350, shard 6) does the same six times in a
+acknowledges it there. `AlarmScreenCloseE2eTest` (issue #350) does the same six times in a
 row and ends each alarm in one of three ways: before the screen is even created (four tries; the
 first is the first alarm screen of the test, the others come with a warm process), with the
 notification's acknowledge 500 ms after the screen resumed, and by opening the way to the camera as
@@ -182,12 +182,22 @@ unlocking. The logcat lines (tag `AlarmScreenCloseE2eTest`) list every try.
 
 Why: in run 51588141339 a test's own `finish()` about 50 ms after the resume, before the first
 frame, stayed without effect until the phone was unlocked. Why it hung is not known, and that is
-the only sample. The app finishes the screen only in its loop, whose first check comes with the
-first composition. In run 51621972965 that earliest close came 36 to 100 ms after the first draw
+the only sample. The app finishes the screen by itself only in its loop. Until issue #425 the loop's
+first check came with the first composition. In run 51621972965 that earliest close came 36 to 100 ms after the first draw
 began (360 ms in the cold first try), within some tens of ms of the system's `Displayed`, once
 before `Displayed` was logged at all, and before or while the lock screen moved aside; the screen
-closed in four of four tries. So "after `Displayed`" is not the boundary: the stale screen of
-51588141339 needed a finish earlier than anything the app did.
+closed in four of four tries. So "after `Displayed`" is not the boundary. We took that to mean that
+the app never closes the screen before its first draw. It could: in big run 53105396451 (API 33)
+`finish()` came up to 9 ms before the first draw began, in one of 140 tries over five runs. That
+screen closed as well. Since then the loop waits for the first draw (`FirstDraw`), at most 1 s, so
+that a window that never draws closes too.
+
+`AlarmScreenFirstDrawTest` (issue #425) makes the order certain instead of likely: it cancels the
+draws of the screen's window for at least 200 ms and three passes, so that whatever the composition
+started has run, and expects the screen not to be finishing before it may draw. It does so for an alarm that is
+over and for the notice that monitoring ended (F41), and checks that a window that never draws
+closes by the limit and that "Acknowledge" closes the screen at once during the wait. It needs no
+camera. The fault `alarm-screen-closes-at-once` of the big run takes the wait away.
 
 ## Screens: sizes, fonts, languages
 
@@ -555,7 +565,9 @@ emulator (issue #413). The artifact then says which part went (`keep-connection-
 process ids in both: the emulator ran on; both also compare the emulator's clock with the machine's),
 and beside the runs the log of the adb server (`adb.log`), the load and memory of the machine every
 second (`load.txt`) and `memory.txt` (what its kernel killed for want of memory, and the end of its log). The output of the emulator itself
-is in the log of the job.
+is in the log of the job. The difference
+between the two clocks is not constant (0.53 to 0.87 s within one job), so the logs tell which side
+lost the connection first only if the corrected times differ by clearly more than about 0.3 s.
 
 The shards of a pull request, the nightly run and the Gradle runs of the big run (not the soak)
 repeat such a run once by themselves (`run-shard.sh`, spec T4f). This follows the owner's rule from
