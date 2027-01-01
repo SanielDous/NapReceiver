@@ -8,7 +8,8 @@
 # With AFTER_EACH_RUN set to a script, that script runs after each run with <output>/rep-k.
 #
 # The results of run k land in <output directory>/rep-k: the JUnit XML with a logcat per test
-# and the HTML report. Every run is started, also after a failed one. Exits with 1 if any run
+# and the HTML report, and after a failed run the log of the emulator; load.txt has the load of the
+# machine meanwhile (keep-connection-logs.sh). Every run is started, also after a failed one. Exits with 1 if any run
 # failed, after all runs.
 set -uo pipefail
 
@@ -22,11 +23,13 @@ status=0
 mkdir -p "$out"
 bash "$(dirname "$0")/quiet-emulator.sh"
 bash "$(dirname "$0")/watch-sheds.sh" "$out/shed-watch"
+bash "$(dirname "$0")/keep-connection-logs.sh" start "$out"
 for k in $(seq 1 "$runs"); do
   echo "::group::Run $k of $runs"
   rm -rf "$results" "$reports"
   # WifiLossE2eTest switches the Wi-Fi off; if a run was killed meanwhile, it would stay off.
   adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+  bash "$(dirname "$0")/keep-connection-logs.sh" before "$out/rep-$k"
   # --rerun: the task would otherwise count as up to date after the first run.
   ./gradlew "${TEST_TASK:-:app:connectedFossDebugAndroidTest}" --rerun --console=plain "$@"
   code=$?
@@ -40,8 +43,10 @@ for k in $(seq 1 "$runs"); do
   echo "$code" > "$out/rep-$k/status"
   [[ -d "$results" ]] && mv "$results" "$out/rep-$k/results"
   [[ -d "$reports" ]] && mv "$reports" "$out/rep-$k/report"
+  [[ "$code" != 0 ]] && bash "$(dirname "$0")/keep-connection-logs.sh" device "$out/rep-$k"
   [[ -n "${AFTER_EACH_RUN:-}" ]] && { bash "$AFTER_EACH_RUN" "$out/rep-$k" || echo "$AFTER_EACH_RUN failed."; }
   echo "::endgroup::"
 done
 bash "$(dirname "$0")/watch-sheds.sh" --stop "$out/shed-watch"
+bash "$(dirname "$0")/keep-connection-logs.sh" stop "$out"
 exit "$status"

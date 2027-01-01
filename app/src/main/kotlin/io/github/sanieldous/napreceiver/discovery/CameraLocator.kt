@@ -10,7 +10,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.UUID
-import kotlinx.coroutines.runBlocking
 
 /** What a look for a camera that may have moved found out. */
 sealed interface Located {
@@ -50,7 +49,7 @@ class CameraLocator(context: Context, private val homeNetwork: HomeNetwork) : Ca
      */
     override fun locate(deviceId: String, oldHost: String, oldPort: Int): Located {
         if (!homeNetwork.localNetworkAllowed()) return Located.NotAsked
-        val home = runBlocking { homeNetwork.find() } ?: return Located.NotAsked
+        val home = homeNetwork.find() ?: return Located.NotAsked
         if (answersRtsp(home, oldHost, oldPort)) return Located.StillThere
         val host = RelocationPolicy.addressOf(deviceId, ask(home, target = null, waitMs = LOCATE_MS))
         return when (host) {
@@ -62,7 +61,7 @@ class CameraLocator(context: Context, private val homeNetwork: HomeNetwork) : Ca
 
     override fun idAt(host: String): String? {
         if (!homeNetwork.localNetworkAllowed()) return null
-        val home = runBlocking { homeNetwork.find() } ?: return null
+        val home = homeNetwork.find() ?: return null
         return ask(home, target = host, waitMs = ID_MS).firstOrNull { it.host == host && it.deviceId.isNotEmpty() }?.deviceId
     }
 
@@ -118,7 +117,7 @@ class CameraLocator(context: Context, private val homeNetwork: HomeNetwork) : Ca
                     }
                     packets++
                     val sender = packet.address?.hostAddress.orEmpty()
-                    if (!PortProbe.inOwnNetwork(home.addressText, home.prefixLength, sender, wholeNetwork = true)) continue
+                    if (!home.range.holdsInWhole(sender)) continue
                     val text = String(packet.data, packet.offset, packet.length, Charsets.UTF_8)
                     WsDiscovery.parseAnswer(text, sender)?.let(answers::add)
                 }
