@@ -314,8 +314,9 @@
     <string name="camera_search_title">Kamery w twojej sieci</string>
     <string name="camera_search_running">Wyszukiwanie, najwyżej dziesięć sekund…</string>
     <string name="camera_search_nothing">Nie znaleziono żadnej kamery. Niektóre kamery odpowiadają dopiero po włączeniu RTSP lub ONVIF w aplikacji producenta. Ukrywa je też sieć Wi-Fi dla gości, która oddziela urządzenia od siebie. Adres możesz też wpisać ręcznie.</string>
-    <string name="camera_search_through_vpn">Wyszukiwanie i zapytania do kamery działają tylko w sieci Wi-Fi, w której jest telefon, a nie przez aplikację VPN – a telefon łączy się teraz z kamerą tylko przez aplikację VPN. Wpisz adres ręcznie albo spróbuj ponownie w sieci Wi-Fi kamery.</string>
-    <string name="camera_search_no_wifi">Telefon nie jest połączony z Wi-Fi. Wyszukiwanie obejmuje tylko sieć Wi-Fi, z którą telefon jest połączony.</string>
+    <string name="camera_search_through_vpn">Wyszukiwanie i zapytania do kamery nie przechodzą przez aplikację VPN – a telefon łączy się teraz z kamerą tylko przez aplikację VPN. Wpisz adres ręcznie albo spróbuj ponownie w sieci Wi-Fi kamery.</string>
+    <string name="camera_search_no_wifi">Telefon nie jest połączony z Wi-Fi i nie ma własnego hotspotu, który aplikacja mogłaby przeszukać.</string>
+    <string name="camera_hotspot_behind_vpn">Aplikacja VPN na telefonie nie pozwala aplikacji szukać kamery we własnym hotspocie telefonu ani pytać jej o strumienie. Jeśli twoja kamera tam jest, wyłącz aplikację VPN, wyklucz w niej NapReceiver (w wielu aplikacjach ta opcja to wykluczanie aplikacji lub split tunneling) albo wpisz adres strumienia ręcznie.</string>
     <string name="camera_search_unnamed">Kamera bez nazwy</string>
     <string name="camera_search_no_port">Odpowiada na wyszukiwanie, ale nie na typowym porcie strumieni.</string>
     <string name="camera_search_pick">Dotknij kamery, aby użyć jej adresu.</string>
@@ -387,7 +388,7 @@
     <string name="setup_not_allowed">Jeszcze nie zezwolono.</string>
     <string name="setup_network_title">Urządzenia w sieci lokalnej</string>
     <string name="setup_network_why">Kamera jest urządzeniem w twojej sieci domowej. Bez tego dostępu aplikacja nie może się z nią połączyć. Aplikacja sama z siebie nie kontaktuje się z żadnym serwerem w internecie.</string>
-    <string name="setup_network_detail">Aplikacja łączy się z adresem kamery, który wpiszesz. Pyta urządzenia w twojej sieci domowej, czy są kamerą, tylko wtedy, gdy szukasz kamery: gdy otwiera się „Skonfiguruj kamerę”, gdy dotkniesz „Szukaj ponownie” i gdy na stronie kamery dotkniesz „Wyszukaj kamerę ponownie”. Jeśli zapisana kamera podczas monitorowania przestanie odpowiadać pod swoim adresem, aplikacja szuka jej w twojej sieci domowej, aby odnaleźć ją pod nowym adresem.</string>
+    <string name="setup_network_detail">Aplikacja łączy się z adresem kamery, który wpiszesz. Pyta urządzenia w twojej sieci domowej i we własnym hotspocie telefonu, czy są kamerą, tylko wtedy, gdy szukasz kamery: gdy otwiera się „Skonfiguruj kamerę”, gdy dotkniesz „Szukaj ponownie” i gdy na stronie kamery dotkniesz „Wyszukaj kamerę ponownie”. Jeśli zapisana kamera podczas monitorowania przestanie odpowiadać pod swoim adresem, aplikacja szuka jej w twojej sieci domowej, aby odnaleźć ją pod nowym adresem.</string>
     <string name="setup_camera_title">Twoja kamera</string>
     <string name="setup_camera_why">Aplikacja potrzebuje adresu kamery, aby jej słuchać. Zwykle wyszukiwanie samo znajduje kamerę.</string>
     <string name="setup_camera_none">Nie skonfigurowano jeszcze żadnej kamery.</string>
@@ -499,7 +500,7 @@
     <string name="settings_test_alarm_bar">Alarm testowy dzwoni</string>
     <string name="settings_group_connection">Połączenie z kamerą</string>
     <string name="setting_vpn_mobile_title">Łącz się z kamerą także przez aplikację VPN na danych mobilnych</string>
-    <string name="setting_vpn_mobile_text">Wyłączone: aplikacja łączy się z kamerą tylko przez Wi-Fi, kabel sieciowy lub własny hotspot telefonu. Włączone: gdy żadna z tych dróg nie jest dostępna, połączenie idzie przez aplikację VPN, na przykład z innego miejsca do twojej sieci domowej. Wyszukiwanie i zapytania do kamery nadal działają tylko w Wi-Fi. W obcej sieci Wi-Fi aplikacja łączy się z dowolnym urządzeniem, które ma tam adres kamery, z VPN czy bez: nie potrafi odróżnić tej sieci Wi-Fi od twojej.</string>
+    <string name="setting_vpn_mobile_text">Wyłączone: aplikacja łączy się z kamerą tylko przez Wi-Fi, kabel sieciowy lub własny hotspot telefonu. Włączone: gdy żadna z tych dróg nie jest dostępna, połączenie idzie przez aplikację VPN, na przykład z innego miejsca do twojej sieci domowej. Wyszukiwanie i zapytania do kamery nigdy nie przechodzą przez aplikację VPN. W obcej sieci Wi-Fi aplikacja łączy się z dowolnym urządzeniem, które ma tam adres kamery, z VPN czy bez: nie potrafi odróżnić tej sieci Wi-Fi od twojej.</string>
     <string name="setting_vpn_mobile_running">Monitorowanie działa: ten przełącznik dotyczy trwającego monitorowania od następnej próby połączenia, zarówno włączony, jak i wyłączony. Istniejące połączenie pozostaje bez zmian.</string>
     <string name="setting_vpn_mobile_warning">Włączone: obraz, dźwięk oraz dane logowania do kamery mogą przechodzić przez tunel aplikacji VPN w sieci komórkowej. Bez aplikacji VPN NapReceiver nigdy nie używa danych mobilnych.</string>
     <string name="setting_vpn_mobile_confirm_title">Łączyć się przez aplikację VPN na danych mobilnych?</string>
@@ -582,6 +583,7 @@
     <string name="camera_sections_now">Teraz: %1$s. Etapy: wyszukiwanie, logowanie, sprawdzanie.</string>
     <string name="camera_find_searching">Wyszukiwanie kamer…</string>
     <string name="camera_find_where">W sieci Wi-Fi, w której jest twój telefon. Najwyżej dziesięć sekund.</string>
+    <string name="camera_find_where_hotspot">W sieci Wi-Fi, w której jest twój telefon, i we własnym hotspocie telefonu. Najwyżej dziesięć sekund.</string>
     <string name="camera_find_so_far">Znalezione do tej pory</string>
     <string name="camera_find_still">Wyszukiwanie trwa…</string>
     <plurals name="camera_find_found">
@@ -594,14 +596,15 @@
     <string name="camera_find_unsure">Nie masz pewności? Nazwa w sieci zwykle widnieje też w aplikacji producenta. Obraz zobaczysz po zalogowaniu.</string>
     <string name="camera_find_none_title">Nie znaleziono kamery</string>
     <string name="camera_find_none_wifi">Telefon i kamera są w tej samej sieci Wi-Fi (nie w sieci dla gości, która oddziela urządzenia).</string>
+    <string name="camera_find_none_wifi_hotspot">Telefon i kamera są w tej samej sieci Wi-Fi (nie w sieci dla gości, która oddziela urządzenia) albo kamera jest we własnym hotspocie telefonu.</string>
     <string name="camera_find_none_power">Kamera jest włączona i skonfigurowana w aplikacji producenta.</string>
     <string name="camera_find_none_rtsp">RTSP lub ONVIF jest tam włączony (Tapo: utwórz konto kamery; w niektórych kamerach: włącz dostęp dla aplikacji innych firm).</string>
     <string name="camera_find_no_wifi_title">Brak Wi-Fi</string>
-    <string name="camera_find_through_vpn_title">Wyszukiwanie działa tylko w Wi-Fi</string>
+    <string name="camera_find_through_vpn_title">Wyszukiwanie nie działa przez aplikację VPN</string>
     <string name="camera_find_permission_title">Aplikacja nie może przeszukiwać sieci lokalnej</string>
     <string name="action_by_hand">Wpisz ręcznie</string>
     <string name="action_other_camera">Wybierz inną kamerę</string>
-    <string name="action_search_instead">Zamiast tego szukaj w Wi-Fi</string>
+    <string name="action_search_instead">Zamiast tego wyszukaj kamerę</string>
     <string name="action_try_again">Spróbuj ponownie</string>
     <string name="camera_found_here">%1$s · znaleziona</string>
     <string name="camera_name_hint">Nazwa kamery w tej aplikacji.</string>

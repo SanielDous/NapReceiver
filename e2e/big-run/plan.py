@@ -147,6 +147,9 @@ BLOCKS = [
     # the newest Android as well, since R8 also works on code that runs only there.
     Block("switches", "10", "Release build with switches", "suite", apis=["33", "36", "37.2"], sharded=True,
           build="release", switches=True, repeats=False),
+    # Block 11: a camera in the phone's own hotspot (issue #426). On 37.2 alone, the only image that
+    # opens one Android has a network for. An emulator of its own: the hotspot takes its one Wi-Fi.
+    Block("hotspot", "11", "Own hotspot", "suite", apis=["37.2"], arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.HotspotE2eTest"], timeout=60),
 ]
 
 
@@ -453,6 +456,9 @@ def plan(arguments, root=HERE.parent.parent):
                 elif target == "shipped":
                     jobs.append(dict(job(by_name["shipped"], NEWEST, "", [], 1, fault), kind="lifecycle",
                                      cases="kill-under-alarm", lifecycle_build="shipped"))
+                elif target == "hotspot":
+                    hotspot = by_name["hotspot"]
+                    jobs += suite_jobs(hotspot, hotspot.apis, [], 1, root, fault)
                 elif target == "switches":
                     classes = sorted({name.split(".")[0] for name in known[fault][1]})
                     jobs += suite_jobs(by_name["switches"], [NEWEST], [], 1, root, fault, classes)

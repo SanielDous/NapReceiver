@@ -77,7 +77,8 @@ import kotlinx.coroutines.delay
 /**
  * F24: the alarm on the whole screen, also over the lock screen, like an alarm clock. It is
  * opened by the full screen intent of the alarm notification. Sound and vibration come from the
- * service and do not depend on this screen (G3). It closes by itself when the alarm falls silent.
+ * service and do not depend on this screen (G3). It closes by itself when the alarm falls silent,
+ * but not before its first draw ([FirstDraw]).
  *
  * F41: it also shows the notice that monitoring ended when no service is left to sound the alarm
  * ([endedIntent]); then the sound is that of the notice, and acknowledging takes the notice away.
@@ -102,6 +103,7 @@ class AlarmActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         ended = endedOf(intent)
+        val firstDraw = FirstDraw(window.decorView)
         setContent {
             val endedNow = ended
             var cause by remember { mutableStateOf(MonitorMode.causeText) }
@@ -117,6 +119,9 @@ class AlarmActivity : ComponentActivity() {
             // not the alarm volume, which Android reports as zero under it.
             var dnd by remember { mutableStateOf(false) }
             LaunchedEffect(endedNow) {
+                // F24: nothing closes the screen by itself before its first draw (issue #425). The
+                // buttons finish it themselves and wait for nothing.
+                firstDraw.await()
                 while (true) {
                     if (endedNow != null) {
                         // The service sounds an alarm of its own: the screen follows that one, whichever

@@ -313,8 +313,9 @@
     <string name="camera_search_title">Camera\'s in je netwerk</string>
     <string name="camera_search_running">Zoeken, hoogstens tien seconden…</string>
     <string name="camera_search_nothing">Geen camera gevonden. Sommige camera\'s antwoorden pas als RTSP of ONVIF is aangezet in de app van de fabrikant. Ook een gastnetwerk dat apparaten van elkaar scheidt, verbergt ze. Je kunt het adres ook handmatig invoeren.</string>
-    <string name="camera_search_through_vpn">Het zoeken en de vragen aan de camera werken alleen in het wifinetwerk waarin de telefoon zit, niet via een VPN-app – en de telefoon bereikt de camera nu alleen via de VPN-app. Voer het adres handmatig in, of probeer het opnieuw in het wifinetwerk van de camera.</string>
-    <string name="camera_search_no_wifi">De telefoon is niet met wifi verbonden. De zoekfunctie kijkt alleen in het wifinetwerk waarmee de telefoon verbonden is.</string>
+    <string name="camera_search_through_vpn">Het zoeken en de vragen aan de camera gaan niet via een VPN-app – en de telefoon bereikt de camera nu alleen via de VPN-app. Voer het adres handmatig in, of probeer het opnieuw in het wifinetwerk van de camera.</string>
+    <string name="camera_search_no_wifi">De telefoon is niet met wifi verbonden en heeft geen eigen hotspot waarin de app kan zoeken.</string>
+    <string name="camera_hotspot_behind_vpn">Een VPN-app op de telefoon verhindert dat de app in de eigen hotspot van de telefoon een camera zoekt of de camera naar zijn streams vraagt. Zit je camera daar, zet dan de VPN-app uit, sluit daarin NapReceiver uit (vaak het uitsluiten van apps of split tunneling genoemd) of voer het adres van de stream handmatig in.</string>
     <string name="camera_search_unnamed">Camera zonder naam</string>
     <string name="camera_search_no_port">Heeft op de zoekopdracht geantwoord, maar niet op een gebruikelijke streampoort.</string>
     <string name="camera_search_pick">Tik op een camera om zijn adres over te nemen.</string>
@@ -386,7 +387,7 @@
     <string name="setup_not_allowed">Nog niet toegestaan.</string>
     <string name="setup_network_title">Apparaten in het lokale netwerk</string>
     <string name="setup_network_why">De camera is een apparaat in je thuisnetwerk. Zonder deze toegang kan de app hem niet bereiken. De app neemt uit zichzelf geen contact op met een server op het internet.</string>
-    <string name="setup_network_detail">De app maakt verbinding met het camera-adres dat je invoert. Alleen als je een camera zoekt, vraagt de app de apparaten in je thuisnetwerk of ze een camera zijn: als “Camera instellen” opengaat, als je op “Opnieuw zoeken” tikt en als je op de pagina van een camera op “Opnieuw naar de camera zoeken” tikt. Antwoordt een opgeslagen camera tijdens de bewaking niet meer op zijn adres, dan zoekt de app hem in je thuisnetwerk om hem op een nieuw adres terug te vinden.</string>
+    <string name="setup_network_detail">De app maakt verbinding met het camera-adres dat je invoert. Alleen als je een camera zoekt, vraagt de app de apparaten in je thuisnetwerk en in de eigen hotspot van de telefoon of ze een camera zijn: als “Camera instellen” opengaat, als je op “Opnieuw zoeken” tikt en als je op de pagina van een camera op “Opnieuw naar de camera zoeken” tikt. Antwoordt een opgeslagen camera tijdens de bewaking niet meer op zijn adres, dan zoekt de app hem in je thuisnetwerk om hem op een nieuw adres terug te vinden.</string>
     <string name="setup_camera_title">Je camera</string>
     <string name="setup_camera_why">De app heeft het adres van de camera nodig om ernaar te luisteren. Meestal vindt de zoekfunctie de camera vanzelf.</string>
     <string name="setup_camera_none">Nog geen camera ingesteld.</string>
@@ -490,7 +491,7 @@
     <string name="settings_test_alarm_bar">Testalarm klinkt</string>
     <string name="settings_group_connection">Verbinding met de camera</string>
     <string name="setting_vpn_mobile_title">Camera ook via een VPN-app over mobiele data bereiken</string>
-    <string name="setting_vpn_mobile_text">Uit: de app maakt alleen verbinding met de camera via wifi, een netwerkkabel of de eigen hotspot van de telefoon. Aan: is geen daarvan beschikbaar, dan gaat de verbinding via een VPN-app, bijvoorbeeld van buitenaf naar je thuisnetwerk. Het zoeken en de vragen aan de camera werken nog steeds alleen in het wifinetwerk. In een vreemd wifinetwerk maakt de app verbinding met het apparaat dat daar het adres van de camera heeft, met of zonder VPN: de app kan dat wifinetwerk niet van het jouwe onderscheiden.</string>
+    <string name="setting_vpn_mobile_text">Uit: de app maakt alleen verbinding met de camera via wifi, een netwerkkabel of de eigen hotspot van de telefoon. Aan: is geen daarvan beschikbaar, dan gaat de verbinding via een VPN-app, bijvoorbeeld van buitenaf naar je thuisnetwerk. Het zoeken en de vragen aan de camera gaan nooit via de VPN-app. In een vreemd wifinetwerk maakt de app verbinding met het apparaat dat daar het adres van de camera heeft, met of zonder VPN: de app kan dat wifinetwerk niet van het jouwe onderscheiden.</string>
     <string name="setting_vpn_mobile_running">De bewaking loopt: deze schakelaar geldt voor de lopende bewaking vanaf de volgende verbindingspoging, aan of uit. Een bestaande verbinding blijft bestaan.</string>
     <string name="setting_vpn_mobile_warning">Aan: beeld, geluid en de inloggegevens van de camera kunnen via de tunnel van de VPN-app over het mobiele netwerk gaan. Zonder VPN-app gebruikt de app nooit mobiele data.</string>
     <string name="setting_vpn_mobile_confirm_title">Verbinden via een VPN-app over mobiele data?</string>
@@ -573,6 +574,7 @@
     <string name="camera_sections_now">Nu: %1$s. Onderdelen: zoeken, inloggen, controleren.</string>
     <string name="camera_find_searching">Zoeken naar camera\'s…</string>
     <string name="camera_find_where">In het wifinetwerk waarin je telefoon zit. Hoogstens tien seconden.</string>
+    <string name="camera_find_where_hotspot">In het wifinetwerk waarin je telefoon zit en in de eigen hotspot van de telefoon. Hoogstens tien seconden.</string>
     <string name="camera_find_so_far">Tot nu toe gevonden</string>
     <string name="camera_find_still">Nog aan het zoeken…</string>
     <plurals name="camera_find_found">
@@ -583,14 +585,15 @@
     <string name="camera_find_unsure">Twijfel je? De naam in het netwerk staat meestal ook in de app van de fabrikant. Het beeld zie je na het inloggen.</string>
     <string name="camera_find_none_title">Geen camera gevonden</string>
     <string name="camera_find_none_wifi">Telefoon en camera zitten in hetzelfde wifinetwerk (geen gastnetwerk dat apparaten van elkaar scheidt).</string>
+    <string name="camera_find_none_wifi_hotspot">Telefoon en camera zitten in hetzelfde wifinetwerk (geen gastnetwerk dat apparaten van elkaar scheidt), of de camera zit in de eigen hotspot van de telefoon.</string>
     <string name="camera_find_none_power">De camera staat aan en is ingesteld in de app van de fabrikant.</string>
     <string name="camera_find_none_rtsp">RTSP of ONVIF staat daar aan (Tapo: maak een camera-account aan; sommige camera\'s noemen het toegang voor derden).</string>
     <string name="camera_find_no_wifi_title">Geen wifi</string>
-    <string name="camera_find_through_vpn_title">Zoeken werkt alleen via wifi</string>
+    <string name="camera_find_through_vpn_title">Zoeken werkt niet via een VPN-app</string>
     <string name="camera_find_permission_title">De app mag het lokale netwerk niet doorzoeken</string>
     <string name="action_by_hand">Handmatig invoeren</string>
     <string name="action_other_camera">Andere camera kiezen</string>
-    <string name="action_search_instead">Toch via wifi zoeken</string>
+    <string name="action_search_instead">In plaats daarvan een camera zoeken</string>
     <string name="action_try_again">Opnieuw proberen</string>
     <string name="camera_found_here">%1$s · gevonden</string>
     <string name="camera_name_hint">De naam van de camera in deze app.</string>
