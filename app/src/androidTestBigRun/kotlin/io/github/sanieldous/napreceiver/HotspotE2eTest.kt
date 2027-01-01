@@ -342,13 +342,17 @@ class HotspotE2eTest {
         waitFor("the camera is found at its new address", FOUND_MS) { storedHost(entry) == second }
         Log.i(TAG, "MEASURED found again within the hotspot ${SystemClock.elapsedRealtime() - movedAt} ms after it moved, alarm ${MonitorMode.alarm}")
         assertMoved(entry, from = first, to = second)
-        val text = DiagnosticLog.text()
-        assertFalse("the log names no address", first in text || second in text)
+        // The error text of a failed connect may name the camera's address (N4); what the look says does not.
+        val said = DiagnosticLog.text().lines().filter { "looking for the camera" in it || " Monitor: camera " in it }
+        assertTrue("the look is in the log\n${log()}", said.any { "looking for the camera in: the phone's own hotspot" in it })
+        assertEquals("it names no address", emptyList<String>(), said.filter { first in it || second in it })
     }
 
     /**
      * F38, issue #436: with mobile data off the hotspot is the only network, and the phone has no
-     * default network at all. The look must go out all the same.
+     * default network at all. The look must go out all the same, and the camera be tried where it
+     * answers. Sound cannot come: the relay reaches the test camera over the emulator's Wi-Fi or
+     * mobile data, and both are off (trial run 53183689007).
      */
     @Test
     fun aCameraInTheHotspotIsFoundAgainWithoutMobileData() {
@@ -362,9 +366,12 @@ class HotspotE2eTest {
         putTheCameraAt(address, interfaceOf(hotspot()))
         val entry = storedCamera(ELSEWHERE, deviceId = OnvifCamera.ID)
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        timeToSound(entry, "in the hotspot without mobile data, with an address elsewhere stored")
+        DiagnosticLog.clear()
+        ContextCompat.startForegroundService(context, startIntentOf(entry))
+        waitFor("the camera is tried at its address in the hotspot", CONNECT_MS) { checkNotNull(relay).acceptedAtMs.size > 0 }
         assertEquals("still no default network\n${networks()}", null, connectivity.activeNetwork)
-        assertMoved(entry, from = ELSEWHERE, to = address)
+        assertTrue("by the look in the hotspot\n${log()}", "looking for the camera in: the phone's own hotspot" in DiagnosticLog.text())
+        assertEquals("without sound nothing is stored", ELSEWHERE, storedHost(entry))
     }
 
     /**
