@@ -101,7 +101,7 @@ settings_kept() {
 
 # A new notification can stand over the screen for about 6 seconds. While it closes, Android's window
 # can take a tap anywhere on the screen, and the app never sees it (big run 53038624064, trial
-# 53044789396). So a tap that is made only once waits until it is gone.
+# 53044789396; for about 70 to 200 ms in each of 8 closings, trial 53046669325). So a tap that is made only once waits until it is gone.
 heads_up_gone() { sleep 10; }
 
 # Taps the button if the window in front shows it now.
@@ -463,4 +463,7 @@ case_soak() {
   [[ "$(app_pid)" == "$pid" ]] || { fail "the process ended meanwhile"; return 1; }
   soak_sample "after" || return 1
   note "$(cat "$dir/soak-samples.csv")"
+  local grown
+  grown=$(python3 -I "$here/soak_bounds.py" "$dir/soak-samples.csv") || { fail "${grown:-the growth of the app could not be judged}"; return 1; }
+  note "$grown"
 }

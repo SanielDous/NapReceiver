@@ -593,6 +593,28 @@ check("a process that died or was replaced during the loss is seen",
 check("no answer at all is a failure, not \"none\"", (lambda a: a[:3] == ("", 1, 3) and "no whole answer" in a[3])(look("dumpsys notification", lost=9)))
 check("what is no look is never repeated", all(look(command, lost=1) == ("", 1, 1, "") for command in ("input tap 1 1", "dumpsys battery reset")))
 check("the clean-up after the last case looks too, outside any case", look("dumpsys power", lost=1, folder_of="out") == ("one\ntwo", 0, 2, ""))
+bounds_spec = importlib.util.spec_from_file_location("soak_bounds", HERE / "soak_bounds.py")
+soak_bounds = importlib.util.module_from_spec(bounds_spec)
+bounds_spec.loader.exec_module(soak_bounds)
+
+
+def soak_rows(minutes=61, leak=0, **after):
+    """Samples of a soak near those of run 53058147870, with PSS growing by `leak` kB a minute."""
+    names = ("label", "minute", "pss_kb", "heap_kb", "threads", "fds", "fds_without_graphics")
+    rows = [("before", 1, 36678, 4266, 37, 130, 105)]
+    rows += [("monitoring", minute, 45255 + leak * minute, 5108, 45, 153, 110) for minute in range(2, minutes + 1)]
+    rows = [dict(zip(names, map(str, row))) for row in rows + [("after", minutes + 1, 45680, 4450, 38, 128, 105)]]
+    rows[-1].update(after)
+    return rows
+
+
+check("the soak of the shipped APK is bounded, and what was measured is within",
+      soak_bounds.judge(soak_rows())[0] and soak_bounds.judge(soak_rows(minutes=16))[0])
+check("a leak during the hour is found", soak_bounds.judge(soak_rows(leak=150))[1].startswith("the app grew too much, pss_kb while monitoring:"))
+check("what stays after the stop is bounded", all(not soak_bounds.judge(soak_rows(**{name: value}))[0] for name, value in
+                                                  {"pss_kb": "52000", "heap_kb": "5300", "threads": "43", "fds": "136"}.items()))
+check("a value that was not measured is no pass",
+      not soak_bounds.judge(soak_rows(heap_kb="not measured"))[0] and not soak_bounds.judge(soak_rows()[:-1])[0])
 check("the counter-proof of the shipped APK is a job on it",
       [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
       == [("release", "shipped", "kill-under-alarm")])
