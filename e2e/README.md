@@ -387,7 +387,8 @@ has played out, the real delay from the stream to the speaker. It must be at mos
 specification allows the sound 2 s behind the camera, twice the most measured above (1000 ms).
 Only the first hold of a session counts; later holds in run 51579623294 heard no gap. When the
 emulator's audio driver fails writes during the probe ("pcm_writei failed", the speaker then plays
-nothing) the probe measures nothing and skips. The API 35 and 36 images do that now and then, most
+nothing) the probe measures nothing, tries once more in a new session, and skips if that measured
+nothing either. A measurement is never repeated. The API 35 and 36 images do that now and then, most
 in the first minutes after boot, so there a skip beside measured runs is allowed ("at times:" in
 `big-run/allowed-skips.txt`); on 33 or 37.2 such a skip is red like any other. In the first trial
 (51600394062, the three runs of shard 1, early and late) the ear heard the tone stop 640 to 1020 ms

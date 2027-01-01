@@ -189,7 +189,7 @@ jobs:
         if: always()
         run: |
           say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
-          case "${FIRST:-app}" in
+          case "${FIRST:-nothing}" in
             green) say "All runs passed." ;;
             environment)
               if [[ "${RETRY:-}" == green ]]; then
@@ -205,6 +205,9 @@ jobs:
                 exit 1
               fi ;;
             bound) echo "::error title=Audio driver worse::a passing run had more driver errors than the bound"; exit 1 ;;
+            nothing)
+              echo "::error title=No test ran::in at least one run no test ran: the build, the emulator or Gradle broke off before; this says nothing about the app"
+              exit 1 ;;
             *) echo "::error title=Audible sound failed::a test failed without a driver error while the ear listened: a finding about the app"; exit 1 ;;
           esac
       - name: Keep the recording

@@ -324,7 +324,7 @@ jobs:
       # (CI 52820365667), so a failed test or a class without a result fails the shard here.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --budget 1140 --classes "$RUNNER_TEMP/shard-classes.txt" "End-to-end tests, shard ${{ matrix.shard }} of 8" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py --budget 1140 --job-status "${{ job.status }}" --classes "$RUNNER_TEMP/shard-classes.txt" "End-to-end tests, shard ${{ matrix.shard }} of 8" app/build/outputs/androidTest-results/
       # Only reported for now: it fails the job once three full runs in a row have shown none.
       - name: Count the write errors of the emulator's audio driver
         if: always()
@@ -466,7 +466,7 @@ jobs:
             LIFECYCLE_BUILD=shipped LIFECYCLE_CASES=open bash e2e/big-run/lifecycle.sh 1 shipped-open
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py "Release build smoke" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py --job-status "${{ job.status }}" "Release build smoke" app/build/outputs/androidTest-results/
       - name: Count the write errors of the emulator's audio driver
         if: always()
         run: python3 -I e2e/audio-driver-errors.py "Release build smoke" app/build/outputs/androidTest-results/

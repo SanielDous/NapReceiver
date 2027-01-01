@@ -160,6 +160,18 @@ class JunitSummaryTest(unittest.TestCase):
         self.assertIn("::error title=Test classes without a result::", text)
         self.assertIn("RtspsE2eTest", text)
 
+    def test_a_cancelled_job_says_how_many_tests_had_started(self):
+        for test in ("one", "two"):
+            write(self.root / "a" / f"logcat-x.OutageE2eTest-{test}.txt", "")
+        cancelled = ("--job-status", "cancelled", *self.classes("OutageE2eTest"), "Shard 1", str(self.root / "a"))
+        status, text = self.run_summary(*cancelled)
+        self.assertEqual(1, status)
+        self.assertIn("time limit or by a newer push. 2 tests had started", text)
+        self.assertNotIn("have no result", text)
+        status, text = self.run_summary("--job-status", "failure", *cancelled[2:])
+        self.assertEqual(1, status)
+        self.assertIn("1 of 1 test classes have no result", text)
+
     def test_a_class_missing_in_one_of_the_repeats_fails(self):
         write(self.root / "rep-1" / "TEST-a.xml", suite(("OutageE2eTest", "ok", "passed"), ("RtspsE2eTest", "ok", "passed")))
         write(self.root / "rep-2" / "TEST-a.xml", suite(("OutageE2eTest", "ok", "passed")))

@@ -44,20 +44,21 @@ class Verdict(unittest.TestCase):
         self.assertEqual("environment", self.verdict(PASSED, HOST))
 
     def test_no_run_at_all(self):
-        self.assertEqual("app", self.verdict())
+        self.assertEqual("nothing", self.verdict())
 
     def test_a_run_without_results_is_not_green(self):
-        self.assertEqual("app", self.verdict(PASSED, None))
-        self.assertEqual("app", self.verdict("<testsuite/>"))
+        self.assertEqual("nothing", self.verdict(PASSED, None))
+        self.assertEqual("nothing", self.verdict("<testsuite/>"))
+        self.assertEqual("app", self.verdict(FAILED, None))
 
     def test_a_run_of_skipped_tests_only_is_not_green(self):
-        self.assertEqual("app", self.verdict(PASSED, SKIPPED))
+        self.assertEqual("nothing", self.verdict(PASSED, SKIPPED))
 
     def test_a_skipped_test_beside_one_that_ran(self):
         self.assertEqual("green", self.verdict(PASSED.replace("<testcase", '<testcase name="b"><skipped/></testcase><testcase', 1)))
 
     def test_a_run_without_results_is_not_repeated_as_the_environments(self):
-        self.assertEqual("app", self.verdict(HOST, None))
+        self.assertEqual("nothing", self.verdict(HOST, None))
 
     def test_an_unreadable_result(self):
         self.assertEqual("app", self.verdict("<testsuite>"))

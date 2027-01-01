@@ -33,6 +33,9 @@ sh() {
     if [[ "${answer##*$'\n'}" =~ ^end-of-look\ ([0-9]+)$ ]]; then
       code=${BASH_REMATCH[1]}
       answer=${answer%$'\n'"end-of-look $code"}
+      # dumpsys that failed on the phone (no such service, no answer in time) saw nothing either, and its
+      # callers look at the text alone.
+      if [[ "$*" == "dumpsys "* ]] && ((code != 0)); then break; fi
       printf '%s' "$answer"
       return "$code"
     fi
@@ -42,8 +45,8 @@ sh() {
     timeout 30 adb wait-for-device
   done
   # Not by `fail`: its words would become the answer.
-  echo "FAILED: adb gave no whole answer to \"$*\" (exit $code)" >> "$where/system-out.txt"
-  [[ -s "$where/failure.txt" ]] || echo "adb gave no whole answer to \"$*\" (exit $code)" > "$where/failure.txt"
+  echo "FAILED: no whole answer to \"$*\" (exit $code)" >> "$where/system-out.txt"
+  [[ -s "$where/failure.txt" ]] || echo "no whole answer to \"$*\" (exit $code)" > "$where/failure.txt"
   return 1
 }
 

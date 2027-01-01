@@ -66,6 +66,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 7 | `audible` | `AudibleSoundE2eTest` in its own workflow `audible-sound.yml` (a windowed emulator, PulseAudio on the runner; see "Audible sound" in `e2e/README.md`), called by `big-run.yml` and judged like the others | 37.2 | one |
 | 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from a release without R8 to the APK as it ships | 36 | one per shard, and one |
 | 9 | `shipped` | the APK of the `play` variant exactly as it ships, judged from outside: the cases of `lifecycle.sh` and a soak of one hour; and on builds with R8 and rules for the tests the wedge, the alarm whose tone does not play and the audible sound (see "Block 9, the shipped APK") | 36; the deaths under an alarm also 33 and 35; the audible sound 37.2 | four on 36, one each |
+| 10 | `switches` | the tests that block 8 leaves out because they need a switch for tests or the empty activity, on a build with R8 that is debuggable by its finished manifest alone (see "Block 10, the tests with switches on a build with R8"); each once | 33, 36, 37.2 | one per version and shard |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
 A block that needs a runner set up differently can be a workflow of its own with
@@ -87,7 +88,7 @@ it runs, start the CI of one pull request at a time.
 Block 8 runs only the classes that need no switch of debug builds: the release build is not
 debuggable, so every `…ForTests` switch of the app (also `…ForTestsMs`) is off, and it has no empty `ComponentActivity`
 for `createComposeRule` or a test that launches one. `plan.py` finds the others in the sources (`NEEDS_DEBUG`) and names them in the
-summary of "Plan".
+summary of "Plan". Those run in block 10.
 
 The release build is made by R8 (issue #417). `e2e/release-tests.sh` keeps in it what the test APK
 uses of the app, found by R8's own TraceReferences, and nothing else beyond the app's rules. So the suite
@@ -100,7 +101,7 @@ notice names the update, the alarm rings after the stored detection time and gra
 acknowledged, the camera comes back, the settings screen shows the stored values, and a setting changed there
 leaves all others as they were.
 
-Only blocks 8 and 9 test what R8 made. Every other block, and every shard of a pull request, runs the
+Only blocks 8, 9 and 10 test what R8 made. Every other block, and every shard of a pull request, runs the
 debug build; green there says nothing about R8.
 
 ### The job "Compile"
@@ -222,6 +223,27 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   the calls of `Ringtone.play()` out (`shipped-faults/`); `check-shipped-fault.sh` reads in the finished code that
   they are gone, and in every other build that they are there.
 - `play` only: the variants have no sources of their own, and their code differs in one constant.
+
+## Block 10, the tests with switches on a build with R8
+
+Most tests need a switch for tests (`…ForTests`) or the empty `ComponentActivity` of Compose's test
+library, and the release build has neither (issue #423). `release-tests.sh` with
+`RELEASE_TESTS_DEBUGGABLE=true` builds the release build a third time, with R8 and rules for what the
+tests use, and changes only its finished manifest: `android:debuggable="true"`, which the switches ask
+for, and that activity (`e2e/release-smoke.gradle`). R8 optimises as in the release; `isDebuggable` in
+the build type would switch that off. So green here means: what these tests check holds in optimised and
+renamed code. Like block 8 it cannot see that R8 removed something the tests use themselves.
+
+- **Once, not three times:** R8 makes the same code in every run. What is red only now and then shows in
+  the three runs of block 1.
+- **Android 33, 36 and 37.2:** R8 also works on code that runs only on old or only on new versions.
+- **Not here:** `StoreScreenshotsTest`, which runs in its own workflow.
+- **Skipped:** a test that needs what only the debug build has in its code (`PlayerProbe`, the sentence
+  about the alarm tone set by hand, `BuildConfig.DEBUG`) skips with that reason, and `allowed-skips.txt` lists it.
+- **A failure that block 1 does not have** is R8's. `build/tests-mapping.txt` in the job's artifact turns the
+  names of its stack trace back (`docs/releasing.md`).
+- **Counter-proof:** `tone-check-blind` lets R8 believe that the alarm tone always plays. The alarm then
+  sounds as ever, but a tone that stops is never started again. `AlarmPlayerTest` stops it by a switch.
 
 The evidence holds the checksum, the resources and the mapping file of the build, not the APK
 (spec 12.3, R4).
@@ -355,7 +377,7 @@ a full scan stops everything for about 3.8 s on the images of API 33 to 36, so a
 The ear probe (`EarDelayProbeTest`, `EarDelayProbeLastTest`, shard 1 of the versions block) may skip
 "at times": on the API 35 and 36 images when their audio driver fails, and on every version when a
 Wi-Fi scan of the emulator had stopped the camera's data before the probe's hold (both proven by the
-probe itself; sound that stopped before the hold while the data went on fails it). A skipped probe
+probe itself; after a failure of the driver, and only then, the probe first tries once more in a new session; sound that stopped before the hold while the data went on fails it). A skipped probe
 measured nothing. Each job says "ear probe measured in k of n probes" (bold at none), the run report lists
 it per job under "Ear probe", and each Android version that ran the probe needs at least one
 measured early and one measured late probe over the whole run, or the run is red ("Nothing
