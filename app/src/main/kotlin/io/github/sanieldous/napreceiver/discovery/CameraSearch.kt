@@ -31,13 +31,24 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 /** Why a search could not run. [THROUGH_VPN]: the camera is reached only through a VPN app, where the search does not go. */
-enum class SearchProblem { NO_WIFI, THROUGH_VPN, PERMISSION_MISSING }
+enum class SearchProblem {
+    NO_WIFI,
+    THROUGH_VPN,
+    PERMISSION_MISSING,
+
+    /** The phone's own hotspot is all there is to search, and a VPN app refuses it. */
+    HOTSPOT_BEHIND_VPN,
+}
 
 /** What the search knows so far. The last state has [finished] set. */
 data class SearchState(
     val cameras: List<FoundCamera> = emptyList(),
     val finished: Boolean = false,
     val problem: SearchProblem? = null,
+    /** F36: the phone's own hotspot is searched too, so that the texts name it only then. */
+    val inHotspot: Boolean = false,
+    /** F36: the hotspot is left out beside a Wi-Fi, because a VPN app refuses it. */
+    val hotspotBehindVpn: Boolean = false,
 )
 
 /**
@@ -63,11 +74,17 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
             send(SearchState(finished = true, problem = SearchProblem.PERMISSION_MISSING))
             return@channelFlow
         }
-        val networks = homeNetwork.forSearch()
-        if (networks.isEmpty()) {
-            send(SearchState(finished = true, problem = if (homeNetwork.onlyThroughVpn()) SearchProblem.THROUGH_VPN else SearchProblem.NO_WIFI))
+        val where = homeNetwork.forSearch()
+        if (where.networks.isEmpty()) {
+            val problem = when {
+                where.hotspotBehindVpn -> SearchProblem.HOTSPOT_BEHIND_VPN
+                homeNetwork.onlyThroughVpn() -> SearchProblem.THROUGH_VPN
+                else -> SearchProblem.NO_WIFI
+            }
+            send(SearchState(finished = true, problem = problem))
             return@channelFlow
         }
+        val begun = SearchState(inHotspot = where.hotspot, hotspotBehindVpn = where.hotspotBehindVpn)
         val found = FoundCameras()
         val lock = Mutex()
         suspend fun report(change: FoundCameras.() -> Unit) {
@@ -75,13 +92,13 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
                 found.change()
                 found.list
             }
-            send(SearchState(list))
+            send(begun.copy(cameras = list))
         }
-        send(SearchState())
+        send(begun)
         val sockets = OpenSockets()
         coroutineScope {
             val work = launch {
-                for (network in networks) {
+                for (network in where.networks) {
                     // Each network has threads of its own beside the shared ones: a Wi-Fi and a
                     // hotspot are searched at the same time, each as fast as if it were alone;
                     // one after the other would not be through within the ten seconds.
@@ -109,7 +126,7 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
             work.join()
             limit.cancel()
         }
-        send(SearchState(lock.withLock { found.list }, finished = true))
+        send(begun.copy(cameras = lock.withLock { found.list }, finished = true))
     }.flowOn(Dispatchers.IO)
 
     /** The sockets in use, so that all of them can be closed from outside. */

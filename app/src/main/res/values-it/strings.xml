@@ -315,7 +315,8 @@
     <string name="camera_search_running">Ricerca in corso, al massimo dieci secondi…</string>
     <string name="camera_search_nothing">Nessuna telecamera trovata. Alcune telecamere rispondono solo dopo aver attivato RTSP o ONVIF nell\'app del produttore. Anche una rete Wi-Fi per gli ospiti che tiene separati i dispositivi le nasconde. Puoi anche inserire l\'indirizzo a mano.</string>
     <string name="camera_search_through_vpn">La ricerca e le domande alla telecamera funzionano solo nella rete Wi-Fi in cui si trova il telefono e nell\'hotspot del telefono stesso, non attraverso un\'app VPN; e in questo momento il telefono raggiunge la telecamera solo attraverso l\'app VPN. Inserisci l\'indirizzo a mano o riprova nella rete Wi-Fi della telecamera.</string>
-    <string name="camera_search_no_wifi">Il telefono non è connesso al Wi-Fi e non ha un proprio hotspot in cui l\'app possa cercare. La ricerca cerca solo nella rete Wi-Fi a cui è connesso il telefono e nell\'hotspot del telefono stesso.</string>
+    <string name="camera_search_no_wifi">Il telefono non è connesso al Wi-Fi e non ha un proprio hotspot in cui l\'app possa cercare.</string>
+    <string name="camera_hotspot_behind_vpn">Un\'app VPN sul telefono impedisce all\'app di cercare una telecamera nell\'hotspot del telefono stesso o di chiederle i suoi stream. Se la tua telecamera è lì, disattiva l\'app VPN, escludi NapReceiver al suo interno (un\'opzione che molte app chiamano esclusione delle app o split tunneling) oppure inserisci a mano l\'indirizzo dello stream.</string>
     <string name="camera_search_unnamed">Telecamera senza nome</string>
     <string name="camera_search_no_port">Ha risposto alla ricerca, ma non su una porta abituale per gli stream.</string>
     <string name="camera_search_pick">Tocca una telecamera per usare il suo indirizzo.</string>
@@ -577,7 +578,8 @@
     <string name="camera_section_check">Verifica</string>
     <string name="camera_sections_now">Ora: %1$s. Parti: ricerca, accesso, verifica.</string>
     <string name="camera_find_searching">Ricerca delle telecamere…</string>
-    <string name="camera_find_where">Nella rete Wi-Fi in cui si trova il tuo telefono e nell\'hotspot del telefono stesso. Al massimo dieci secondi.</string>
+    <string name="camera_find_where">Nella rete Wi-Fi in cui si trova il tuo telefono. Al massimo dieci secondi.</string>
+    <string name="camera_find_where_hotspot">Nella rete Wi-Fi in cui si trova il tuo telefono e nell\'hotspot del telefono stesso. Al massimo dieci secondi.</string>
     <string name="camera_find_so_far">Trovate finora</string>
     <string name="camera_find_still">Ricerca ancora in corso…</string>
     <plurals name="camera_find_found">
@@ -589,6 +591,7 @@
     <string name="camera_find_unsure">Hai dubbi? Il nome nella rete di solito compare anche nell\'app del produttore. Vedrai l\'immagine dopo l\'accesso.</string>
     <string name="camera_find_none_title">Nessuna telecamera trovata</string>
     <string name="camera_find_none_wifi">Il telefono e la telecamera sono nella stessa rete Wi-Fi (non in una rete per gli ospiti che tiene separati i dispositivi).</string>
+    <string name="camera_find_none_wifi_hotspot">Il telefono e la telecamera sono nella stessa rete Wi-Fi (non in una rete per gli ospiti che tiene separati i dispositivi), oppure la telecamera è nell\'hotspot del telefono stesso.</string>
     <string name="camera_find_none_power">La telecamera è accesa e configurata nell\'app del suo produttore.</string>
     <string name="camera_find_none_rtsp">Lì RTSP o ONVIF è attivato (Tapo: crea l\'«Account Telecamera»; su alcune telecamere, attiva l\'accesso di terze parti).</string>
     <string name="camera_find_no_wifi_title">Nessun Wi-Fi</string>

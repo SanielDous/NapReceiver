@@ -24,7 +24,7 @@ on:
     inputs:
       blocks:
         description: >-
-          Blocks, by name or number: versions (1), soak (2), lifecycle (3), network (4), cameras (5), screens (6), audible (7), release (8), shipped (9), switches (10),
+          Blocks, by name or number: versions (1), soak (2), lifecycle (3), network (4), cameras (5), screens (6), audible (7), release (8), shipped (9), switches (10), hotspot (11),
           counter-proof; or all
         type: string
         default: all

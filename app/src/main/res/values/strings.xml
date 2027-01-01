@@ -312,7 +312,8 @@
     <string name="camera_search_running">Searching, at most ten seconds…</string>
     <string name="camera_search_nothing">No camera found. Some cameras only answer after RTSP or ONVIF has been switched on in the app of the manufacturer. A guest Wi-Fi that keeps devices apart hides them too. You can also enter the address by hand.</string>
     <string name="camera_search_through_vpn">The search and the questions to the camera work only in the Wi-Fi network the phone is in and in the phone\'s own hotspot, not through a VPN app – and right now the phone reaches the camera only through the VPN app. Enter the address by hand, or try again in the Wi-Fi network of the camera.</string>
-    <string name="camera_search_no_wifi">The phone is not connected to Wi-Fi, and it has no hotspot of its own that the app can search. The search only looks in the Wi-Fi network the phone is connected to and in the phone\'s own hotspot.</string>
+    <string name="camera_search_no_wifi">The phone is not connected to Wi-Fi and has no hotspot of its own that the app can search.</string>
+    <string name="camera_hotspot_behind_vpn">A VPN app on the phone keeps the app from searching for a camera in the phone\'s own hotspot or asking it for its streams. If your camera is there, switch the VPN app off, exclude NapReceiver in it (often called \"Exclude apps\" or \"Split tunneling\") or enter the address of the stream by hand.</string>
     <string name="camera_search_unnamed">Camera without a name</string>
     <string name="camera_search_no_port">Answered the search, but not on a usual stream port.</string>
     <string name="camera_search_pick">Tap a camera to use its address.</string>
@@ -569,7 +570,8 @@
     <string name="camera_section_check">Check</string>
     <string name="camera_sections_now">Now: %1$s. Parts: find, sign in, check.</string>
     <string name="camera_find_searching">Searching for cameras…</string>
-    <string name="camera_find_where">In the Wi-Fi network your phone is in, and in the phone\'s own hotspot. At most ten seconds.</string>
+    <string name="camera_find_where">In the Wi-Fi network your phone is in. At most ten seconds.</string>
+    <string name="camera_find_where_hotspot">In the Wi-Fi network your phone is in, and in the phone\'s own hotspot. At most ten seconds.</string>
     <string name="camera_find_so_far">Found so far</string>
     <string name="camera_find_still">Still searching…</string>
     <plurals name="camera_find_found">
@@ -580,6 +582,7 @@
     <string name="camera_find_unsure">Not sure? The name in the network is usually shown in the app of the manufacturer as well. You see the picture after signing in.</string>
     <string name="camera_find_none_title">No camera found</string>
     <string name="camera_find_none_wifi">Phone and camera are in the same Wi-Fi network (not a guest network that keeps devices apart).</string>
+    <string name="camera_find_none_wifi_hotspot">Phone and camera are in the same Wi-Fi network (not a guest network that keeps devices apart), or the camera is in the phone\'s own hotspot.</string>
     <string name="camera_find_none_power">The camera is switched on and set up in the app of its manufacturer.</string>
     <string name="camera_find_none_rtsp">RTSP or ONVIF is switched on there (Tapo: create a camera account; some cameras: \"third-party access\").</string>
     <string name="camera_find_no_wifi_title">No Wi-Fi</string>

@@ -315,7 +315,8 @@
     <string name="camera_search_running">Wyszukiwanie, najwyżej dziesięć sekund…</string>
     <string name="camera_search_nothing">Nie znaleziono żadnej kamery. Niektóre kamery odpowiadają dopiero po włączeniu RTSP lub ONVIF w aplikacji producenta. Ukrywa je też sieć Wi-Fi dla gości, która oddziela urządzenia od siebie. Adres możesz też wpisać ręcznie.</string>
     <string name="camera_search_through_vpn">Wyszukiwanie i zapytania do kamery działają tylko w sieci Wi-Fi, w której jest telefon, i we własnym hotspocie telefonu, a nie przez aplikację VPN – a telefon łączy się teraz z kamerą tylko przez aplikację VPN. Wpisz adres ręcznie albo spróbuj ponownie w sieci Wi-Fi kamery.</string>
-    <string name="camera_search_no_wifi">Telefon nie jest połączony z Wi-Fi i nie ma własnego hotspotu, który aplikacja może przeszukać. Wyszukiwanie obejmuje tylko sieć Wi-Fi, z którą telefon jest połączony, i własny hotspot telefonu.</string>
+    <string name="camera_search_no_wifi">Telefon nie jest połączony z Wi-Fi i nie ma własnego hotspotu, który aplikacja mogłaby przeszukać.</string>
+    <string name="camera_hotspot_behind_vpn">Aplikacja VPN na telefonie nie pozwala aplikacji szukać kamery we własnym hotspocie telefonu ani pytać jej o strumienie. Jeśli twoja kamera tam jest, wyłącz aplikację VPN, wyklucz w niej NapReceiver (w wielu aplikacjach ta opcja to wykluczanie aplikacji lub split tunneling) albo wpisz adres strumienia ręcznie.</string>
     <string name="camera_search_unnamed">Kamera bez nazwy</string>
     <string name="camera_search_no_port">Odpowiada na wyszukiwanie, ale nie na typowym porcie strumieni.</string>
     <string name="camera_search_pick">Dotknij kamery, aby użyć jej adresu.</string>
@@ -581,7 +582,8 @@
     <string name="camera_section_check">Sprawdzanie</string>
     <string name="camera_sections_now">Teraz: %1$s. Etapy: wyszukiwanie, logowanie, sprawdzanie.</string>
     <string name="camera_find_searching">Wyszukiwanie kamer…</string>
-    <string name="camera_find_where">W sieci Wi-Fi, w której jest twój telefon, i we własnym hotspocie telefonu. Najwyżej dziesięć sekund.</string>
+    <string name="camera_find_where">W sieci Wi-Fi, w której jest twój telefon. Najwyżej dziesięć sekund.</string>
+    <string name="camera_find_where_hotspot">W sieci Wi-Fi, w której jest twój telefon, i we własnym hotspocie telefonu. Najwyżej dziesięć sekund.</string>
     <string name="camera_find_so_far">Znalezione do tej pory</string>
     <string name="camera_find_still">Wyszukiwanie trwa…</string>
     <plurals name="camera_find_found">
@@ -594,6 +596,7 @@
     <string name="camera_find_unsure">Nie masz pewności? Nazwa w sieci zwykle widnieje też w aplikacji producenta. Obraz zobaczysz po zalogowaniu.</string>
     <string name="camera_find_none_title">Nie znaleziono kamery</string>
     <string name="camera_find_none_wifi">Telefon i kamera są w tej samej sieci Wi-Fi (nie w sieci dla gości, która oddziela urządzenia).</string>
+    <string name="camera_find_none_wifi_hotspot">Telefon i kamera są w tej samej sieci Wi-Fi (nie w sieci dla gości, która oddziela urządzenia) albo kamera jest we własnym hotspocie telefonu.</string>
     <string name="camera_find_none_power">Kamera jest włączona i skonfigurowana w aplikacji producenta.</string>
     <string name="camera_find_none_rtsp">RTSP lub ONVIF jest tam włączony (Tapo: utwórz konto kamery; w niektórych kamerach: włącz dostęp dla aplikacji innych firm).</string>
     <string name="camera_find_no_wifi_title">Brak Wi-Fi</string>

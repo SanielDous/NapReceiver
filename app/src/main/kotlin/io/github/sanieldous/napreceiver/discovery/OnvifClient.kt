@@ -63,14 +63,17 @@ sealed interface StreamsResult {
 
     /** No home network, and the camera is reached only through a VPN app, where the questions do not go (N4a). */
     data object ThroughVpn : StreamsResult
+
+    /** The camera is in the phone's own hotspot, and a VPN app could take the sign-in into its tunnel. */
+    data object HotspotBehindVpn : StreamsResult
     data object PermissionMissing : StreamsResult
 }
 
 /**
  * F37: asks a camera through ONVIF which streams it offers. Runs only when the user asks (F40).
  *
- * The sign-in is only sent to an address of the home network or the phone's own hotspot, and only to a service that has
- * answered as an ONVIF service before. Addresses a camera names in its answers only contribute
+ * The sign-in is only sent to an address of the home network or the phone's own hotspot, and only
+ * to a service that has answered as an ONVIF service before. Addresses a camera names in its answers only contribute
  * port and path, so no answer can send the sign-in somewhere else. The password itself is never
  * sent, only a digest of it (see [OnvifMedia.signIn]). That digest and the user name travel
  * without encryption, as they do when the stream is played.
@@ -87,7 +90,9 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
         withContext(Dispatchers.IO) {
             if (user.isEmpty()) return@withContext StreamsResult.SignInMissing
             if (!homeNetwork.localNetworkAllowed()) return@withContext StreamsResult.PermissionMissing
-            val home = homeNetwork.forQuestionsTo(host)
+            val asked = homeNetwork.forQuestionsTo(host)
+            if (asked.hotspotBehindVpn) return@withContext StreamsResult.HotspotBehindVpn
+            val home = asked.network
                 ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
             // F36: names are looked up in the home network too. The address found here is the one
             // every request goes to, so a name cannot point somewhere else a moment later.

@@ -23,4 +23,6 @@ internal object Faults {
     const val restartingNoticeFirst: Boolean = false
     const val endedAlarmSameId: Boolean = false
     const val alarmRewriteLost: Boolean = false
+    const val hotspotLossNotTold: Boolean = false
+    const val hotspotNotSearched: Boolean = false
 }

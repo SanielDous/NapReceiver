@@ -33,6 +33,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -284,6 +285,36 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_password").performImeAction()
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.runOnIdle { assertEquals(listOf("rtsp://tester:p%40ss@192.0.2.10:554/stream1"), checked) }
+    }
+
+    /**
+     * F36, issue #430: the page names the phone's own hotspot only where it is searched, and says so
+     * when a VPN app keeps the search out of it, beside a Wi-Fi and without one.
+     */
+    @Test
+    fun thePageNamesTheHotspotOnlyWhereItIsSearched() {
+        fun shown(id: Int) = compose.onAllNodesWithText(context.getString(id), substring = true).fetchSemanticsNodes().isNotEmpty()
+        search.value = SearchState()
+        screen()
+        compose.waitForIdle()
+        assertTrue("the Wi-Fi alone", shown(R.string.camera_find_where) && !shown(R.string.camera_find_where_hotspot))
+        search.value = SearchState(inHotspot = true)
+        compose.waitForIdle()
+        assertTrue("the hotspot too", shown(R.string.camera_find_where_hotspot))
+        search.value = SearchState(finished = true, inHotspot = true)
+        compose.waitForIdle()
+        assertTrue("nothing found, the hotspot too", shown(R.string.camera_find_none_wifi_hotspot))
+        assertFalse("no VPN", has("camera_hotspot_behind_vpn"))
+
+        search.value = SearchState(finished = true, hotspotBehindVpn = true)
+        compose.waitForIdle()
+        assertTrue("nothing found in the Wi-Fi", shown(R.string.camera_find_none_wifi) && !shown(R.string.camera_find_none_wifi_hotspot))
+        assertTrue("and the VPN is named beside it", has("camera_hotspot_behind_vpn"))
+        search.value = SearchState(finished = true, problem = SearchProblem.HOTSPOT_BEHIND_VPN)
+        compose.waitForIdle()
+        assertTrue("the VPN is named", has("camera_hotspot_behind_vpn"))
+        assertFalse("and not a missing Wi-Fi", shown(R.string.camera_search_no_wifi))
+        compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
     }
 
     /** d: nothing found says what to check; N5a: a missing permission is offered. */

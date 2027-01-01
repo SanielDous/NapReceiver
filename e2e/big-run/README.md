@@ -67,6 +67,7 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-tests.sh`); and the case `update-to-minified` of `lifecycle.sh`: the update from a release without R8 to the APK as it ships | 36 | one per shard, and one |
 | 9 | `shipped` | the APK of the `play` variant exactly as it ships, judged from outside: the cases of `lifecycle.sh` and a soak of one hour; and on builds with R8 and rules for the tests the wedge, the alarm whose tone does not play and the audible sound (see "Block 9, the shipped APK") | 36; the deaths under an alarm also 33 and 35; the audible sound 37.2 | four on 36, one each |
 | 10 | `switches` | the tests that block 8 leaves out because they need a switch for tests or the empty activity, on a build with R8 that is debuggable by its finished manifest alone (see "Block 10, the tests with switches on a build with R8"); each once | 33, 36, 37.2 | one per version and shard |
+| 11 | `hotspot` | `HotspotE2eTest` (`app/src/androidTestBigRun`, #426): a camera in the phone's own hotspot, its loss and its return, the search for it and the question for its streams (#430), on an emulator of its own | 37.2 | one |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
 A block that needs a runner set up differently can be a workflow of its own with
@@ -223,6 +224,20 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   the calls of `Ringtone.play()` out (`shipped-faults/`); `check-shipped-fault.sh` reads in the finished code that
   they are gone, and in every other build that they are there.
 - `play` only: the variants have no sources of their own, and their code differs in one constant.
+
+## Block 11, the phone's own hotspot
+
+The image of API 37.2 opens a real hotspot (`su 0 cmd wifi start-softap`), and Android has a network
+for it; the image of API 36 starts the access point without an address (run 53128737920). No device
+can join it, so the camera of `HotspotE2eTest` is an address of the hotspot's range on the phone's
+own loopback interface, with a relay to the test camera behind it. The test shows the choice of the
+way, the binding, the loss and the return, and that the search finds the camera by its port and by the
+multicast question, which the camera (`OnvifCamera`) hears on the hotspot's interface alone. Beside a
+VPN app of the test APK (`TunnelToNowhere`) that refuses the hotspot's network, it shows that the
+search and the questions for the streams ask nobody there; the check and monitoring beside a VPN are
+covered by unit tests alone. It cannot show packets over the air or a hotspot beside
+a Wi-Fi (the emulator has one Wi-Fi interface, and the hotspot takes it): device tests, spec 13.5. On 37.2 it fails where no hotspot opens, and is never skipped. At its end it
+waits until the Wi-Fi is the default network again and the test camera answers over it.
 
 ## Block 10, the tests with switches on a build with R8
 
@@ -458,6 +473,8 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `restarting-notice-first` | after a restart "monitoring is restarting" (10) is cancelled before the service has decided and not after: the summary goes with it and is posted again in front of the ring (issue #370) |
 | `ended-alarm-same-id` | the alarm that says monitoring ended is posted under the id of monitoring's alarm, over the one a dead process left: Android then opens no alarm screen for it (F41, issue #395) |
 | `alarm-rewrite-lost` | the app does not compare the alarm notification Android lists with the one it wrote: a rewrite that Android lost is never written again (F23, issue #414) |
+| `hotspot-loss-not-told` | that the phone's own hotspot went is not told as the loss of the way to the camera: with a long detection time the outage and its alarm come late (F21, issue #426); runs in block 11 |
+| `hotspot-not-searched` | the camera search and the questions for the streams leave the phone's own hotspot out (F36, F37, issue #430); runs in block 11 |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so

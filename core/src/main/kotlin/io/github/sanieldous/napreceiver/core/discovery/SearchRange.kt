@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.core.discovery
 import io.github.sanieldous.napreceiver.core.stream.HomeNetworkRule
 import io.github.sanieldous.napreceiver.core.stream.HotspotBinding
 import io.github.sanieldous.napreceiver.core.stream.LocalInterface
+import io.github.sanieldous.napreceiver.core.stream.PhoneNetwork
 import io.github.sanieldous.napreceiver.core.stream.Transport
 
 /**
@@ -32,13 +33,36 @@ public class SearchRange private constructor(
         public fun home(ownAddress: String, prefixLength: Int): SearchRange = SearchRange(ownAddress, prefixLength) { true }
 
         /**
-         * The phone's own hotspots, from the same facts as the way to one camera
-         * ([HomeNetworkRule.route]). [homeLinks]: own address and prefix length of each IPv4 link
-         * of the home networks; an address in one of them is reached there, not in the hotspot, and
-         * the phone's own address there is no camera. A hotspot of which nothing is left to ask is
-         * no range.
+         * The phone's own hotspots the search looks in: only those Android reports itself, as a
+         * network over Wi-Fi that the phone serves ([networks], from Android 16 QPR2 on). By its
+         * public source Android has such a network for the Wi-Fi hotspot, and for no Wi-Fi Direct
+         * group; USB and Bluetooth tethering are of another kind. Without that report a hotspot
+         * cannot be told from those, so it is not searched, and only an address the user names is
+         * asked there ([ofHotspotWith]).
+         *
+         * [homeLinks]: own address and prefix length of each IPv4 link of the home networks; an
+         * address in one of them is reached there, not in the hotspot. A hotspot of which nothing
+         * is left to ask is no range.
          */
-        public fun hotspots(
+        public fun hotspotsToSearch(networks: Collection<PhoneNetwork<*>>, homeLinks: List<Pair<String, Int>>): List<SearchRange> =
+            hotspots(
+                interfaces = HomeNetworkRule.hotspotInterfaces(networks.filter { Transport.WIFI in it.transports }),
+                networkInterfaces = HomeNetworkRule.foreignInterfaces(networks),
+                homeLinks = homeLinks,
+            ).filter { it.hosts().isNotEmpty() }
+
+        /**
+         * F37: the hotspot [camera] is in, from the same facts as the way of the check to it
+         * ([HomeNetworkRule.route]); null if it is in none.
+         */
+        public fun ofHotspotWith(
+            camera: String,
+            interfaces: List<LocalInterface>,
+            networkInterfaces: Set<String>,
+            homeLinks: List<Pair<String, Int>>,
+        ): SearchRange? = hotspots(interfaces, networkInterfaces, homeLinks).firstOrNull { it.holdsInWhole(camera) }
+
+        private fun hotspots(
             interfaces: List<LocalInterface>,
             networkInterfaces: Set<String>,
             homeLinks: List<Pair<String, Int>>,
@@ -47,24 +71,37 @@ public class SearchRange private constructor(
             .distinctBy { it.address }
             .map { hotspot ->
                 SearchRange(hotspot.address, hotspot.prefixLength) { address ->
+                    // The phone's own address in a home network is no camera.
                     homeLinks.none { (own, _) -> own == address } &&
                         HomeNetworkRule.hotspotFor(address, interfaces, networkInterfaces, homeLinks) == hotspot.address
                 }
             }
-            .filter { it.hosts().isNotEmpty() }
 
         /**
-         * Whether the search may ask a hotspot whose sockets are bound like [binding]. Bound to the
-         * hotspot's network, nothing can leave it. Bound to the address alone, a VPN that applies to
-         * the app can take the connection into its tunnel, and the address it leaves from does not
-         * show it: the search would ask hundreds of addresses on the far side. So then only where
-         * the default network is no VPN. [defaultTransports] is empty where there is no default
-         * network, and null where Android did not tell its kind.
+         * Whether the search and the questions may go into a hotspot whose sockets are bound like
+         * [binding]. Bound to the hotspot's network, nothing can leave it. Bound to the address
+         * alone, a VPN that applies to the app can take the connection into its tunnel, and the
+         * address it leaves from does not show it; the questions carry the sign-in. So then only
+         * where the default network is no VPN. [defaultTransports] is empty where there is no
+         * default network, and null where Android did not tell its kind, which counts as a VPN.
          */
-        public fun mayAskHotspot(binding: HotspotBinding, defaultTransports: Set<Transport>?): Boolean = when (binding) {
-            HotspotBinding.NETWORK -> true
-            HotspotBinding.ADDRESS -> defaultTransports != null && Transport.VPN !in defaultTransports
-            HotspotBinding.ADDRESS_CHECKED, HotspotBinding.NONE -> false
+        public fun access(binding: HotspotBinding, defaultTransports: Set<Transport>?): HotspotAccess = when (binding) {
+            HotspotBinding.NETWORK -> HotspotAccess.OPEN
+            HotspotBinding.ADDRESS ->
+                if (defaultTransports != null && Transport.VPN !in defaultTransports) HotspotAccess.OPEN else HotspotAccess.BEHIND_VPN
+            HotspotBinding.ADDRESS_CHECKED -> HotspotAccess.BEHIND_VPN
+            HotspotBinding.NONE -> HotspotAccess.GONE
         }
     }
+}
+
+/** F36, F37: whether the search and the questions to a camera may go into the phone's own hotspot. */
+public enum class HotspotAccess {
+    OPEN,
+
+    /** A VPN app could take them into its tunnel. */
+    BEHIND_VPN,
+
+    /** The hotspot has just gone. */
+    GONE,
 }

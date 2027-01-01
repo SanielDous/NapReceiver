@@ -8,6 +8,7 @@ import io.github.sanieldous.napreceiver.core.stream.LocalInterface
 import io.github.sanieldous.napreceiver.core.stream.PhoneNetwork
 import io.github.sanieldous.napreceiver.core.stream.Transport
 import io.github.sanieldous.napreceiver.core.stream.Transport.CELLULAR
+import io.github.sanieldous.napreceiver.core.stream.Transport.ETHERNET
 import io.github.sanieldous.napreceiver.core.stream.Transport.VPN
 import io.github.sanieldous.napreceiver.core.stream.Transport.WIFI
 import kotlin.test.Test
@@ -41,7 +42,7 @@ class SearchRangeTest {
     private val bothHotspots = listOf(hotspotNetwork, hotspotBefore)
 
     private class Facts(nets: List<Net>) {
-        private val networks = nets.mapNotNull { it.network }
+        val networks = nets.mapNotNull { it.network }
         private val homes = nets.filter { it.home }
         val interfaces = HomeNetworkRule.hotspotInterfaces(networks) + nets.map { it.localInterface }
         val networkInterfaces = HomeNetworkRule.foreignInterfaces(networks)
@@ -50,7 +51,10 @@ class SearchRangeTest {
     }
 
     private fun hotspots(vararg nets: Net): List<SearchRange> =
-        Facts(nets.toList()).let { SearchRange.hotspots(it.interfaces, it.networkInterfaces, it.homeLinks) }
+        Facts(nets.toList()).let { SearchRange.hotspotsToSearch(it.networks, it.homeLinks) }
+
+    private fun asked(camera: String, vararg nets: Net): SearchRange? =
+        Facts(nets.toList()).let { SearchRange.ofHotspotWith(camera, it.interfaces, it.networkInterfaces, it.homeLinks) }
 
     /** The way of the check to [camera] with the same networks. */
     private fun wayOfTheCheck(camera: String, vararg nets: Net): CameraRoute {
@@ -69,67 +73,91 @@ class SearchRangeTest {
 
     @Test
     fun `the hotspot is searched alone and beside a Wi-Fi, once, without the phone itself`() {
-        for (hotspot in bothHotspots) {
-            for (range in listOf(hotspots(hotspot, mobile).single(), hotspots(wifi, hotspot, mobile).single())) {
-                assertEquals("192.168.43.1", range.ownAddress)
-                assertEquals(253, range.hosts().size)
-                assertTrue(range.hosts().all { it.startsWith("192.168.43.") })
-                assertFalse("192.168.43.1" in range.hosts())
-                assertTrue(range.holds("192.168.43.10"))
-                assertFalse(range.holds("192.168.43.1"))
-                assertFalse(range.holds("192.168.1.10"))
-                assertFalse(range.holds("camera.example"))
-            }
+        for (range in listOf(hotspots(hotspotNetwork, mobile).single(), hotspots(wifi, hotspotNetwork, mobile).single())) {
+            assertEquals("192.168.43.1", range.ownAddress)
+            assertEquals(253, range.hosts().size)
+            assertTrue(range.hosts().all { it.startsWith("192.168.43.") })
+            assertFalse("192.168.43.1" in range.hosts())
+            assertTrue(range.holds("192.168.43.10"))
+            assertFalse(range.holds("192.168.43.1"))
+            assertFalse(range.holds("192.168.1.10"))
+            assertFalse(range.holds("camera.example"))
         }
+    }
+
+    /**
+     * Review of #434, S2: USB and Bluetooth tethering, a Wi-Fi Direct group and a hotspot without a
+     * network of its own look alike by their interfaces. None is searched; a typed address is asked.
+     */
+    @Test
+    fun `only a hotspot that Android reports itself over Wi-Fi is searched`() {
+        for (name in listOf("wlan1", "ap0", "rndis0", "bt-pan", "p2p-wlan0-0")) {
+            val unreported = Net(name, null, "192.168.43.1")
+            assertEquals(emptyList(), hotspots(unreported, mobile).map { it.ownAddress }, name)
+            assertEquals(emptyList(), hotspots(wifi, unreported).map { it.ownAddress }, name)
+            assertEquals("192.168.43.1", asked("192.168.43.10", wifi, unreported)?.ownAddress, name)
+        }
+        // Reported, but not over Wi-Fi: a cable, or a kind the rule does not name.
+        for (kind in listOf(setOf(ETHERNET), emptySet())) {
+            assertEquals(emptyList(), hotspots(Net("x0", kind, "192.168.43.1", local = true)).map { it.ownAddress }, "$kind")
+        }
+        // Beside the reported one, the other is still not searched.
+        assertEquals(listOf("192.168.43.1"), hotspots(hotspotNetwork, Net("rndis0", null, "192.168.42.1")).map { it.ownAddress })
     }
 
     @Test
     fun `without a hotspot there is none to search, whatever else the phone has`() {
         assertEquals(emptyList(), hotspots())
         assertEquals(emptyList(), hotspots(wifi, mobile, vpn).map { it.ownAddress })
+        assertEquals(null, asked("192.168.1.10", wifi, mobile, vpn))
         // Mobile data and a VPN with a private address and a range of some size are no hotspot,
         // also where Android calls a network the phone's own that runs over them.
         assertEquals(emptyList(), hotspots(mobile, vpn).map { it.ownAddress })
         assertEquals(emptyList(), hotspots(Net("x0", setOf(WIFI, VPN), "192.168.43.1", local = true)).map { it.ownAddress })
-        assertEquals(emptyList(), hotspots(Net("x0", setOf(CELLULAR), "192.168.43.1", local = true)).map { it.ownAddress })
+        assertEquals(emptyList(), hotspots(Net("x0", setOf(CELLULAR, WIFI), "192.168.43.1", local = true)).map { it.ownAddress })
         // A public address, and a link to one other end.
-        assertEquals(emptyList(), hotspots(Net("ap0", null, "192.0.2.1")).map { it.ownAddress })
-        assertEquals(emptyList(), hotspots(Net("ap0", null, "192.168.43.1", prefix = 31)).map { it.ownAddress })
+        assertEquals(emptyList(), hotspots(Net("ap0", setOf(WIFI), "192.0.2.1", local = true)).map { it.ownAddress })
+        assertEquals(emptyList(), hotspots(Net("ap0", setOf(WIFI), "192.168.43.1", prefix = 31, local = true)).map { it.ownAddress })
     }
 
     @Test
     fun `a VPN beside the hotspot adds nothing to what is searched`() {
-        for (hotspot in bothHotspots) {
-            assertEquals(listOf("192.168.43.1"), hotspots(hotspot, mobile, vpn).map { it.ownAddress })
-        }
+        assertEquals(listOf("192.168.43.1"), hotspots(hotspotNetwork, mobile, vpn).map { it.ownAddress })
     }
 
     @Test
     fun `an address both in the Wi-Fi and in the hotspot belongs to the Wi-Fi`() {
+        val same = Net("wlan0", setOf(WIFI), "192.168.43.20")
+        // A small Wi-Fi inside the range of the hotspot: only its part is left out.
+        val small = Net("wlan0", setOf(WIFI), "192.168.43.130", prefix = 25)
+        assertEquals(emptyList(), hotspots(same, hotspotNetwork).map { it.ownAddress })
+        val range = hotspots(small, hotspotNetwork).single()
+        assertEquals((2..127).map { "192.168.43.$it" }, range.hosts())
+        assertFalse(range.holds("192.168.43.200"))
         for (hotspot in bothHotspots) {
-            assertEquals(emptyList(), hotspots(Net("wlan0", setOf(WIFI), "192.168.43.20"), hotspot).map { it.ownAddress })
-            // A small Wi-Fi inside the range of the hotspot: only its part is left out.
-            val range = hotspots(Net("wlan0", setOf(WIFI), "192.168.43.130", prefix = 25), hotspot).single()
-            assertEquals((2..127).map { "192.168.43.$it" }, range.hosts())
-            assertFalse(range.holds("192.168.43.200"))
-            assertFalse(range.holdsInWhole("192.168.43.200"))
-            assertTrue(range.holdsInWhole("192.168.43.10"))
+            assertEquals(null, asked("192.168.43.10", same, hotspot))
+            assertEquals(null, asked("192.168.43.200", small, hotspot))
+            assertEquals("192.168.43.1", asked("192.168.43.10", small, hotspot)?.ownAddress)
         }
     }
 
     @Test
     fun `a hotspot larger than a 24 is cut down for the search and counts as a whole for one camera`() {
-        for (local in listOf(true, false)) {
-            val large = Net("wlan1", if (local) setOf(WIFI) else null, "172.20.5.1", prefix = 16, local = local)
-            val range = hotspots(wifi, large).single()
-            assertEquals(253, range.hosts().size)
-            assertTrue(range.hosts().all { it.startsWith("172.20.5.") })
-            assertFalse(range.holds("172.20.9.9"))
-            assertTrue(range.holdsInWhole("172.20.9.9"))
-            assertFalse(range.holdsInWhole("172.21.5.9"))
+        val large = Net("wlan1", setOf(WIFI), "172.20.5.1", prefix = 16, local = true)
+        val range = hotspots(wifi, large).single()
+        assertEquals(253, range.hosts().size)
+        assertTrue(range.hosts().all { it.startsWith("172.20.5.") })
+        assertFalse(range.holds("172.20.9.9"))
+        for (hotspot in listOf(large, Net("wlan1", null, "172.20.5.1", prefix = 16))) {
+            assertEquals("172.20.5.1", asked("172.20.9.9", wifi, hotspot)?.ownAddress)
+            assertEquals(null, asked("172.21.5.9", wifi, hotspot))
+            // Its own /24 lies in the Wi-Fi, the rest does not: nothing to search, one camera to ask.
+            val over = Net("wlan0", setOf(WIFI), "172.20.5.9")
+            assertEquals(emptyList(), hotspots(over, hotspot).map { it.ownAddress })
+            assertEquals("172.20.5.1", asked("172.20.9.9", over, hotspot)?.ownAddress)
         }
         // Larger than any hotspot: not searched at all, as the check does not go there either.
-        assertEquals(emptyList(), hotspots(Net("ap0", null, "10.1.2.3", prefix = 8)).map { it.ownAddress })
+        assertEquals(emptyList(), hotspots(Net("ap0", setOf(WIFI), "10.1.2.3", prefix = 8, local = true)).map { it.ownAddress })
     }
 
     /** One rule: whatever the search finds in the hotspot, the check looks for in the hotspot. */
@@ -148,13 +176,12 @@ class SearchRangeTest {
                 val searched = hotspots(*nets).flatMap { it.hosts() }.toSet()
                 for (last in 2..254) {
                     val address = "192.168.43.$last"
+                    val seen = "$address beside ${homes.map { it.address }}, ${hotspot.transports}"
                     // The phone itself is nobody to ask.
-                    if (homes.any { it.address == address }) {
-                        assertFalse(address in searched, address)
-                        continue
-                    }
-                    val byHotspot = wayOfTheCheck(address, *nets) == CameraRoute.Hotspot("192.168.43.1")
-                    assertEquals(byHotspot, address in searched, "$address beside ${homes.map { it.address }}")
+                    val byHotspot = homes.none { it.address == address } &&
+                        wayOfTheCheck(address, *nets) == CameraRoute.Hotspot("192.168.43.1")
+                    assertEquals(byHotspot, asked(address, *nets) != null, seen)
+                    assertEquals(byHotspot && hotspot == hotspotNetwork, address in searched, seen)
                 }
             }
         }
@@ -170,17 +197,19 @@ class SearchRangeTest {
         assertFalse(range.holdsInWhole("10.20.30.40"))
     }
 
+    /** Review of #434, M1: one gate for the search and for the questions that carry the sign-in. */
     @Test
-    fun `the search asks a hotspot only where no VPN could take the questions`() {
+    fun `a hotspot is asked only where no VPN could take the questions`() {
         val all = listOf(null, emptySet(), setOf(WIFI), setOf(CELLULAR), setOf(VPN), setOf(VPN, CELLULAR), setOf(VPN, WIFI))
         for (default in all) {
             // Bound to the hotspot's network, a VPN beside it does not matter.
-            assertTrue(SearchRange.mayAskHotspot(HotspotBinding.NETWORK, default))
-            // A VPN refused that network, or it has gone.
-            assertFalse(SearchRange.mayAskHotspot(HotspotBinding.ADDRESS_CHECKED, default))
-            assertFalse(SearchRange.mayAskHotspot(HotspotBinding.NONE, default))
+            assertEquals(HotspotAccess.OPEN, SearchRange.access(HotspotBinding.NETWORK, default))
+            // A VPN refused that network.
+            assertEquals(HotspotAccess.BEHIND_VPN, SearchRange.access(HotspotBinding.ADDRESS_CHECKED, default))
+            assertEquals(HotspotAccess.GONE, SearchRange.access(HotspotBinding.NONE, default))
             // The address alone: not with a VPN, and not where Android does not tell.
-            assertEquals(default != null && VPN !in default, SearchRange.mayAskHotspot(HotspotBinding.ADDRESS, default), "$default")
+            val open = default != null && VPN !in default
+            assertEquals(if (open) HotspotAccess.OPEN else HotspotAccess.BEHIND_VPN, SearchRange.access(HotspotBinding.ADDRESS, default), "$default")
         }
     }
 }

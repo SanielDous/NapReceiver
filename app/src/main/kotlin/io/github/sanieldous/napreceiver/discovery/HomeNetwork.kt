@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import io.github.sanieldous.napreceiver.core.discovery.SearchRange
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.NoHomeNetworkException
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -27,9 +28,10 @@ class HomeNetwork(context: Context) {
 
     /**
      * The home network or the phone's own hotspot as the search sees it: the way into it, and the
-     * addresses that count as its own, seen from the phone's IPv4 address there.
+     * addresses that count as its own, seen from the phone's IPv4 address there. [stillOpen] is
+     * asked again after every connect, before anything is sent ([check]).
      */
-    class Found(val route: CameraNetwork, val range: SearchRange) {
+    class Found(val route: CameraNetwork, val range: SearchRange, private val stillOpen: () -> Boolean = { true }) {
 
         /** A TCP socket that goes this way, not yet connected. */
         fun socket(): Socket = Socket().also { socket ->
@@ -47,6 +49,10 @@ class HomeNetwork(context: Context) {
          */
         fun check(socket: Socket) {
             if (socket.inetAddress?.isLoopbackAddress != true) route.checkConnected(socket)
+            if (!stillOpen()) {
+                runCatching { socket.close() }
+                throw NoHomeNetworkException()
+            }
         }
 
         /** A UDP socket on the phone's address in this network that goes this way. */
@@ -68,6 +74,18 @@ class HomeNetwork(context: Context) {
         fun addressOf(host: String): InetAddress = route.resolve(host).first()
     }
 
+    /**
+     * F36: where the search looks. [hotspot]: the phone's own hotspot is among [networks];
+     * [hotspotBehindVpn]: it is left out because a VPN app refuses it, and the user is told.
+     */
+    class ForSearch(val networks: List<Found>, val hotspot: Boolean, val hotspotBehindVpn: Boolean)
+
+    /**
+     * F37: the network a camera is asked in, null if there is none. [hotspotBehindVpn]: it is in the
+     * phone's own hotspot, where a VPN app could take the questions.
+     */
+    class ForQuestions(val network: Found?, val hotspotBehindVpn: Boolean = false)
+
     fun localNetworkAllowed(): Boolean =
         Build.VERSION.SDK_INT < ANDROID_17 ||
             ContextCompat.checkSelfPermission(context, PERMISSION_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
@@ -78,11 +96,11 @@ class HomeNetwork(context: Context) {
      */
     fun find(): Found? = routes.homeForSearch()
 
-    /** F36: every network the search looks in, the phone's own hotspot too. Empty if there is none. */
-    fun forSearch(): List<Found> = routes.forSearch()
+    /** F36: every network the search looks in, the phone's own hotspot too. */
+    fun forSearch(): ForSearch = routes.forSearch()
 
-    /** F37: the network the camera at [host] is asked in, as the check chooses it. Null if there is none. */
-    fun forQuestionsTo(host: String): Found? = routes.forQuestionsTo(host)
+    /** F37: the network the camera at [host] is asked in, as the check chooses it. */
+    fun forQuestionsTo(host: String): ForQuestions = routes.forQuestionsTo(host)
 
     /**
      * Where there is no network to search or ask in: whether the camera is reached through a VPN app over mobile data

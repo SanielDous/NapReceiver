@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 /**
  * F37, second half: a camera that does not answer ONVIF is asked for the usual stream paths of the
  * manufacturers (O6), on the RTSP port of the address the user typed. Runs only when the user asks
- * (F40), only against an address of the home network or the phone's own hotspot, and sends a digest of the password, never
- * the password itself.
+ * (F40), only against an address of the home network or the phone's own hotspot, and sends a digest
+ * of the password, never the password itself.
  *
  * A wrong sign-in can lock the account of a camera, also for the monitoring itself. So the first
  * sign-in that is refused, or stays without an answer, ends the whole question.
@@ -31,7 +31,9 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
         // An empty password would be a wrong sign-in at nearly every camera.
         if (user.isEmpty() || password.isEmpty()) return@withContext StreamsResult.SignInMissing
         if (!homeNetwork.localNetworkAllowed()) return@withContext StreamsResult.PermissionMissing
-        val home = homeNetwork.forQuestionsTo(host)
+        val asked = homeNetwork.forQuestionsTo(host)
+        if (asked.hotspotBehindVpn) return@withContext StreamsResult.HotspotBehindVpn
+        val home = asked.network
             ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
         val address = home.ipv4Of(host)
         val addressText = address?.hostAddress

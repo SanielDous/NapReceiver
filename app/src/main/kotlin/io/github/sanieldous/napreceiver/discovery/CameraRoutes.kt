@@ -10,6 +10,8 @@ import android.net.NetworkRequest
 import android.os.Handler
 import android.system.ErrnoException
 import android.system.OsConstants
+import io.github.sanieldous.napreceiver.Faults
+import io.github.sanieldous.napreceiver.core.discovery.HotspotAccess
 import io.github.sanieldous.napreceiver.core.discovery.SearchRange
 import io.github.sanieldous.napreceiver.core.stream.BindOutcome
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
@@ -126,8 +128,10 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
                 // The hotspot is no home network, but a camera in it may be back (F17). Android
                 // tells of it from Android 17 on.
                 HomeNetworks.Change.Came, HomeNetworks.Change.HotspotCame -> onHomeNetwork()
-                is HomeNetworks.Change.Went, is HomeNetworks.Change.HotspotWent ->
-                    if (networks.ends(network, change, hotspotWay, vpnOfWay != null)) onWayLost() else Unit
+                is HomeNetworks.Change.Went, is HomeNetworks.Change.HotspotWent -> {
+                    val told = change !is HomeNetworks.Change.HotspotWent || !Faults.hotspotLossNotTold
+                    if (told && networks.ends(network, change, hotspotWay, vpnOfWay != null)) onWayLost() else Unit
+                }
             }
         }
         following = runCatching { connectivity.registerNetworkCallback(request(), newCallback, handler) }
@@ -280,38 +284,34 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
     )
 
     /**
-     * F36: everywhere the search looks: the home network and the phone's own hotspot, each with
-     * the way into it. Nothing else, so neither mobile data nor a VPN ([SearchRange.mayAskHotspot]).
+     * F36: everywhere the search looks: the home network and the phone's own hotspot where Android
+     * has a network for it, each with the way into it. Nothing else, so neither mobile data nor a VPN.
      */
-    fun forSearch(): List<HomeNetwork.Found> {
+    fun forSearch(): HomeNetwork.ForSearch {
         val home = homeForSearch()
-        val hotspots = hotspotsForSearch()
+        val hotspots = mutableListOf<HomeNetwork.Found>()
+        var behindVpn = false
+        val phoneNetworks = if (Faults.hotspotNotSearched) emptyList() else phoneNetworks().orEmpty()
+        for (range in SearchRange.hotspotsToSearch(phoneNetworks, candidates().flatMap { it.links })) {
+            val network = HomeNetworkRule.hotspotNetwork(range.ownAddress, phoneNetworks) ?: continue
+            val binding = HomeNetworkRule.hotspotBinding(bindOutcome(network))
+            when (SearchRange.access(binding, transportsOfDefault())) {
+                HotspotAccess.OPEN -> hotspots += HomeNetwork.Found(hotspotWayFrom(range.ownAddress, network, binding), range)
+                HotspotAccess.BEHIND_VPN -> behindVpn = true
+                HotspotAccess.GONE -> Unit
+            }
+        }
         // Never an address (N4).
         val places = listOfNotNull(
             "the Wi-Fi or cable".takeIf { home != null },
             "the phone's own hotspot".takeIf { hotspots.isNotEmpty() },
         )
-        DiagnosticLog.add(LOG_TAG, "camera search in: ${places.joinToString(" and ").ifEmpty { "nothing, no network to search" }}")
-        return listOfNotNull(home) + hotspots
-    }
-
-    private fun hotspotsForSearch(): List<HomeNetwork.Found> {
-        val networks = phoneNetworks() ?: return emptyList()
-        val ranges = SearchRange.hotspots(
-            interfaces = HomeNetworkRule.hotspotInterfaces(networks) + localInterfaces(),
-            networkInterfaces = HomeNetworkRule.foreignInterfaces(networks),
-            homeLinks = candidates().flatMap { it.links },
+        DiagnosticLog.add(
+            LOG_TAG,
+            "camera search in: ${places.joinToString(" and ").ifEmpty { "no network" }}" +
+                if (behindVpn) "; not in the phone's own hotspot, a VPN refuses it" else "",
         )
-        return ranges.mapNotNull { range ->
-            val network = HomeNetworkRule.hotspotNetwork(range.ownAddress, networks)
-            val binding = HomeNetworkRule.hotspotBinding(network?.let { bindOutcome(it) })
-            if (SearchRange.mayAskHotspot(binding, transportsOfDefault())) {
-                HomeNetwork.Found(hotspotWayFrom(range.ownAddress, network, binding), range)
-            } else {
-                DiagnosticLog.add(LOG_TAG, "the phone's own hotspot is not searched: a VPN could take the questions, or it has just gone")
-                null
-            }
-        }
+        return HomeNetwork.ForSearch(listOfNotNull(home) + hotspots, hotspots.isNotEmpty(), behindVpn)
     }
 
     /** As [defaultTransports], but empty where there is no default network; null only where its kind is unknown. */
@@ -322,15 +322,25 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
 
     /**
      * F37: the way for the questions to the one camera at [host], which the user typed or picked:
-     * through the phone's own hotspot exactly where the check goes there ([decide]), else the home
-     * network. Null if there is neither.
+     * through the phone's own hotspot where the check goes there ([decide]), else the home network.
+     * Not where a VPN could take them: they carry the sign-in, and it would not show.
      */
-    fun forQuestionsTo(host: String): HomeNetwork.Found? {
+    fun forQuestionsTo(host: String): HomeNetwork.ForQuestions {
         val decision = decide(host)
-        val route = decision.route as? CameraRoute.Hotspot ?: return homeForSearch()
-        val range = SearchRange.hotspots(decision.interfaces, decision.networkInterfaces, decision.homeLinks)
-            .firstOrNull { it.ownAddress == route.localAddress } ?: return null
-        return HomeNetwork.Found(hotspotWayFrom(route.localAddress, decision.hotspot, decision.hotspotBinding), range)
+        val route = (decision.route as? CameraRoute.Hotspot)?.takeUnless { Faults.hotspotNotSearched }
+        val binding = decision.hotspotBinding
+        val range = SearchRange.ofHotspotWith(host, decision.interfaces, decision.networkInterfaces, decision.homeLinks)
+        if (route == null || binding == null || range == null) return HomeNetwork.ForQuestions(homeForSearch())
+        return when (SearchRange.access(binding, transportsOfDefault())) {
+            HotspotAccess.OPEN -> HomeNetwork.ForQuestions(
+                HomeNetwork.Found(hotspotWayFrom(route.localAddress, decision.hotspot, binding), range) {
+                    // Bound to the address alone, a VPN that came up since can have taken the connection.
+                    SearchRange.access(binding, transportsOfDefault()) == HotspotAccess.OPEN
+                },
+            )
+            HotspotAccess.BEHIND_VPN -> HomeNetwork.ForQuestions(null, hotspotBehindVpn = true)
+            HotspotAccess.GONE -> HomeNetwork.ForQuestions(null)
+        }
     }
 
     /** The home network for the search (F36), never the hotspot. Null if there is none or a VPN blocks it. */
