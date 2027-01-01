@@ -146,8 +146,11 @@ What the app talks to:
   camera for its stream addresses, the sign-in goes only to that camera and only
   if its address is in your own network or in the phone's own hotspot, and the
   password is sent as a digest, not as plain text. If the camera stops answering
-  at its address, the app looks for it again in your home network, not in the
-  phone's own hotspot (spec F38).
+  at its address during monitoring, the app looks for it again by itself (spec
+  F38): with the same ONVIF question to all devices, in your home network and,
+  where the search looks there too, in the phone's own hotspot, without user name
+  or password. It looks only for a camera whose ONVIF id it knows, and signs in
+  at a new address only if exactly one device answers with that id.
 - **The camera and your router, while the camera does not answer.** During an
   outage the app knocks at the camera's RTSP port about once a second to notice
   when it is back (spec F16), and asks the router of your own Wi-Fi whether it
