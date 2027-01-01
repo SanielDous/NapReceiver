@@ -8,7 +8,8 @@
 # With AFTER_EACH_RUN set to a script, that script runs after each run with <output>/rep-k.
 #
 # The results of run k land in <output directory>/rep-k: the JUnit XML with a logcat per test
-# and the HTML report. Every run is started, also after a failed one. Exits with 1 if any run
+# and the HTML report, and after a failed run the whole log of the emulator
+# (keep-connection-logs.sh). Every run is started, also after a failed one. Exits with 1 if any run
 # failed, after all runs.
 set -uo pipefail
 
@@ -40,6 +41,7 @@ for k in $(seq 1 "$runs"); do
   echo "$code" > "$out/rep-$k/status"
   [[ -d "$results" ]] && mv "$results" "$out/rep-$k/results"
   [[ -d "$reports" ]] && mv "$reports" "$out/rep-$k/report"
+  [[ "$code" != 0 ]] && bash "$(dirname "$0")/keep-connection-logs.sh" device "$out/rep-$k"
   [[ -n "${AFTER_EACH_RUN:-}" ]] && { bash "$AFTER_EACH_RUN" "$out/rep-$k" || echo "$AFTER_EACH_RUN failed."; }
   echo "::endgroup::"
 done

@@ -86,6 +86,10 @@ jobs:
       - name: Save the camera log
         if: always()
         run: mkdir -p nightly-results && { docker logs napreceiver-camera > nightly-results/camera.log 2>&1 || true; }
+      # Issues #413 and #429: a run that lost the emulator. Did adb drop it, or did the machine kill it?
+      - name: Save the log of adb and the memory of the machine
+        if: always()
+        run: bash e2e/keep-connection-logs.sh host nightly-results
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -274,6 +274,44 @@ expect_step "adb says so itself, but only late"      1 failed "adb: device offli
 expect_step "adbd wrote something else"               1 failed "" 1 8802 "$before" "12-31 06:51:55.904 537 537 I adbd    : authentication not required"
 expect_step "the step failed"                         1 failed $'INSTRUMENTATION_STATUS: stack=boom\nFAILURES!!!' 0 8802 "$begun"
 
+# expect_logs "<case>" <device|host> <file> <text it holds> [<exit code of the wait for the emulator>]
+# e2e/keep-connection-logs.sh with a fake adb and a fake dmesg: what it keeps, and that it never fails.
+expect_logs() {
+  local name=$1 part=$2 file=$3 want=$4 wait_code=${5:-0} work code got
+  work=$(mktemp -d)
+  mkdir -p "$work/bin"
+  cat > "$work/bin/adb" << FAKE
+#!/usr/bin/env bash
+case "\$*" in
+  wait-for-device) exit $wait_code ;;
+  logcat*) echo "$dropped" ;;
+  *uptime) echo "939.10 12.00" ;;
+  *"pidof system_server") echo 657 ;;
+  *"pidof adbd") echo 531 ;;
+esac
+FAKE
+  printf '#!/usr/bin/env bash\necho "[now] Out of memory: Killed process 3377 (qemu-system-x86)"\n' > "$work/bin/sudo"
+  printf '#!/usr/bin/env bash\necho "Mem: 16000"\n' > "$work/bin/free"
+  chmod +x "$work/bin/"*
+  echo "emulator-5554: connection terminated: read failed" > "$work/adb.$(id -u).log"
+  PATH="$work/bin:$PATH" TMPDIR="$work" bash "$here/../../e2e/keep-connection-logs.sh" "$part" "$work/out" > /dev/null
+  code=$?
+  case "$file" in *.gz) got=$(gzip -dc "$work/out/$file" 2>&1) ;; *) got=$(cat "$work/out/$file" 2>&1) ;; esac
+  if [[ "$code" == 0 && "$got" == *"$want"* ]]; then
+    echo "ok    logs: $name"
+  else
+    echo "FAIL  logs: $name: exit code $code, '$got'"
+    failures=$((failures + 1))
+  fi
+  rm -rf "$work"
+}
+
+expect_logs "the emulator's log names the drop"      device logcat.txt.gz "host-17: connection terminated"
+expect_logs "the emulator ran on"                    device device.txt $'uptime=939.10 12.00\nsystem_server=657\nadbd=531'
+expect_logs "the emulator stays away"                device device.txt "no device" 124
+expect_logs "the log of the adb server"              host adb.log "emulator-5554: connection terminated: read failed"
+expect_logs "the kernel killed the emulator"         host memory.txt "Killed process 3377 (qemu-system-x86)"
+
 if ((failures > 0)); then
   echo "$failures case(s) failed."
   exit 1
