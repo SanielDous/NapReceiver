@@ -23,6 +23,7 @@ import androidx.test.runner.lifecycle.Stage
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -92,19 +93,20 @@ class AlarmScreenFirstDrawTest {
     fun anEndedNoticeThatIsGoneClosesTheScreenOnlyAfterItsFirstDraw() = closesOnlyAfterTheFirstDraw(endedScreen())
 
     private fun closesOnlyAfterTheFirstDraw(intent: Intent) {
-        val seen = open(intent) { passes, heldMs -> passes >= HOLD_PASSES && heldMs >= HOLD_MS }
+        val seen = open(intent) { heldMs -> passes >= HOLD_PASSES && heldMs >= HOLD_MS }
         Phone.waitFor("the screen closes by itself ($seen)", CLOSE_MS) { seen.finishingAt != 0L }
         // A screen that finished early may still draw: the order decides, not that it drew.
         Phone.waitFor("the screen is gone", CLOSE_MS) { seen.destroyedAt != 0L }
         Log.i(TAG, seen.toString())
-        assertTrue("the draw was held back ($seen)", seen.passes >= HOLD_PASSES)
+        // The order first: a screen that finished early may be gone before the last of the passes.
         assertTrue("finished before its first draw ($seen)", seen.firstDrawAt != 0L && !seen.finishingAtFirstDraw)
+        assertTrue("the draw was held back ($seen)", seen.passes >= HOLD_PASSES)
     }
 
     /** The display is off again, for example: the screen must not wait for a draw that never comes. */
     @Test
     fun aScreenThatNeverDrawsClosesByTheLimit() {
-        val seen = open(Intent(context, AlarmActivity::class.java)) { _, _ -> false }
+        val seen = open(Intent(context, AlarmActivity::class.java)) { false }
         Phone.waitFor("a screen that never draws closes", CLOSE_MS) { seen.finishingAt != 0L }
         Phone.waitFor("the screen is gone", GONE_MS) { seen.destroyedAt != 0L }
         Log.i(TAG, seen.toString())
@@ -116,22 +118,27 @@ class AlarmScreenFirstDrawTest {
     /** The button finishes the screen itself: it does not wait for the draw. */
     @Test
     fun acknowledgingClosesTheScreenDuringTheWait() {
-        val seen = open(endedScreen()) { _, _ -> false }
-        var before: Boolean? = null
-        var after: Boolean? = null
-        Phone.waitFor("the button is there", CLOSE_MS) {
-            instrumentation.runOnMainSync {
-                val activity = seen.activity ?: return@runOnMainSync
-                val click = acknowledgeButton(activity.window.decorView) ?: return@runOnMainSync
-                before = activity.isFinishing
-                click()
-                after = activity.isFinishing
+        val tapped = AtomicReference<Pair<Boolean, Boolean>?>(null)
+        // From the second pass on the main thread, so a frame after the wait began, however slow the
+        // test's own thread is: the limit of the wait is far away then.
+        val seen = open(endedScreen()) {
+            if (passes == TAP_PASS) {
+                main.post {
+                    val activity = checkNotNull(activity)
+                    acknowledgeButton(activity.window.decorView)?.let { click ->
+                        val before = activity.isFinishing
+                        click()
+                        tapped.set(before to activity.isFinishing)
+                    }
+                }
             }
-            after != null
+            false
         }
+        Phone.waitFor("the button is there and tapped", CLOSE_MS) { tapped.get() != null }
+        val (before, after) = checkNotNull(tapped.get())
         Log.i(TAG, seen.toString())
-        assertEquals("the screen still waited for its first draw ($seen)", false, before)
-        assertEquals("acknowledging closed the screen at once", true, after)
+        assertFalse("the screen still waited for its first draw ($seen)", before)
+        assertTrue("acknowledging closed the screen at once ($seen)", after)
         Phone.waitFor("the screen is gone", GONE_MS) { seen.destroyedAt != 0L }
     }
 
@@ -139,9 +146,9 @@ class AlarmScreenFirstDrawTest {
 
     /**
      * Opens the alarm screen with [intent] and cancels every draw of its window until [mayDraw] says
-     * so, asked on each pass with the passes so far and the ms since the first.
+     * so, asked on each pass, on the main thread, with the ms since the first.
      */
-    private fun open(intent: Intent, mayDraw: (passes: Int, heldMs: Long) -> Boolean): Seen {
+    private fun open(intent: Intent, mayDraw: Seen.(heldMs: Long) -> Boolean): Seen {
         val seen = Seen()
         val cb = ActivityLifecycleCallback { activity, stage ->
             if (activity !is AlarmActivity) return@ActivityLifecycleCallback
@@ -158,14 +165,14 @@ class AlarmScreenFirstDrawTest {
         return seen
     }
 
-    private fun watch(seen: Seen, activity: Activity, mayDraw: (Int, Long) -> Boolean) {
+    private fun watch(seen: Seen, activity: Activity, mayDraw: Seen.(Long) -> Boolean) {
         val observer = activity.window.decorView.viewTreeObserver
         // Android asks before each draw; "false" cancels it and brings another pass.
         observer.addOnPreDrawListener(
             ViewTreeObserver.OnPreDrawListener {
                 val now = SystemClock.elapsedRealtime()
                 if (seen.firstPassAt == 0L) seen.firstPassAt = now
-                if (seen.firstDrawAt != 0L || mayDraw(seen.passes, now - seen.firstPassAt)) return@OnPreDrawListener true
+                if (seen.firstDrawAt != 0L || seen.mayDraw(now - seen.firstPassAt)) return@OnPreDrawListener true
                 seen.passes++
                 false
             },
@@ -198,9 +205,15 @@ class AlarmScreenFirstDrawTest {
     private companion object {
         const val TAG = "AlarmScreenFirstDraw"
 
-        /** Passes of the main thread, and time, in which the composition's effects have run; well under [FirstDraw.LIMIT_MS]. */
-        const val HOLD_PASSES = 5
+        /**
+         * Passes of the main thread, and time, in which the composition's effects have run: what it
+         * posted comes before the next pass. Few passes, so that also slow ones stay under [FirstDraw.LIMIT_MS].
+         */
+        const val HOLD_PASSES = 3
         const val HOLD_MS = 200L
+
+        /** The cancelled pass after which the button is tapped. */
+        const val TAP_PASS = 2
 
         /** What a slow emulator may add to the limit. */
         const val SLOW_MS = 1_500L

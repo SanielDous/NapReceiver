@@ -193,7 +193,7 @@ screen closed as well. Since then the loop waits for the first draw (`FirstDraw`
 that a window that never draws closes too.
 
 `AlarmScreenFirstDrawTest` (issue #425) makes the order certain instead of likely: it cancels the
-draws of the screen's window for at least 200 ms and five passes, so that whatever the composition
+draws of the screen's window for at least 200 ms and three passes, so that whatever the composition
 started has run, and expects the screen not to be finishing before it may draw. It does so for an alarm that is
 over and for the notice that monitoring ended (F41), and checks that a window that never draws
 closes by the limit and that "Acknowledge" closes the screen at once during the wait. It needs no
