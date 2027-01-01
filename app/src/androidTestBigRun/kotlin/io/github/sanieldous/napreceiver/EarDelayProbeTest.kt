@@ -38,8 +38,9 @@ import org.junit.runner.RunWith
  * The probe first waits until the speaker plays the test's own tone steadily and starts the app
  * while that tone holds the output open (as block 7 waits for its speaker). When the emulator's
  * audio driver still fails writes during the probe ("pcm_writei failed", the speaker then plays
- * nothing), or the speaker never steadies, nothing is measured and the probe is skipped with that
- * reason. The
+ * nothing), or the speaker never steadies, nothing is measured. The probe then measures once more in
+ * a new session; a measurement is never repeated, whatever it says. Without one in the second try it
+ * is skipped with that reason. The
  * API 35 and 36 images do that now and then, most in the first minutes after boot (2 of 6 probes
  * each in trial 51600394062), where e2e/big-run/allowed-skips.txt allows it "at times"; anywhere
  * else such a skip turns the run red, as every unexpected skip.
@@ -55,6 +56,22 @@ open class EarDelayProbeTest : ShortHoldSessions() {
 
     @Test
     fun theCamerasSoundReachesTheSpeakerInTime() {
+        var nothing = measure() ?: return
+        repeat(FURTHER_TRIES) {
+            Log.w(TAG_PROBE, "ear probe: once more, in a new session: $nothing")
+            // A session of its own, as if the test began anew: only the first hold of one counts.
+            tearDown()
+            setUp()
+            nothing = measure() ?: return
+        }
+        assumeTrue(nothing, false)
+    }
+
+    /**
+     * One measurement, which fails as the test does. Returns why nothing was measured when the emulator's
+     * audio driver failed, and only then; null once the delay was measured and is within the bound.
+     */
+    private fun measure(): String? {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val audio = context.getSystemService(AudioManager::class.java)
         val volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -70,7 +87,7 @@ open class EarDelayProbeTest : ShortHoldSessions() {
                 HostEar.waitUntilTheSpeakerIsSteady(context, STEADY_S, STEADY_WITHIN_MS) { startConnected() }
             }
             steady.exceptionOrNull()?.let { if (it !is HostAudioBroken) throw it }
-            assumeTrue("Nothing measured: ${steady.exceptionOrNull()?.message}", steady.isSuccess)
+            if (steady.isFailure) return "Nothing measured: ${steady.exceptionOrNull()?.message}"
             SystemClock.sleep(SETTLED_MS - LAST_STRETCH_MS)
             val dryBefore = lastDryLine()
             val stretch = NetworkSpan.begin(relay())
@@ -104,11 +121,10 @@ open class EarDelayProbeTest : ShortHoldSessions() {
                 "(bound $MAX_DELAY_MS ms); ${errors.size} driver write errors; the ear's stretch: ${stop.file}; " +
                 "at the hold: load $load; the player: $player; the output: $output"
             Log.i(TAG_PROBE, "ear probe: $result")
-            assumeTrue(
-                "Nothing measured: the emulator's audio driver failed ${errors.size} writes (\"pcm_writei failed\") during the " +
-                    "probe, so its speaker played nothing whatever the app did. $result",
-                errors.isEmpty(),
-            )
+            if (errors.isNotEmpty()) {
+                return "Nothing measured: the emulator's audio driver failed ${errors.size} writes (\"pcm_writei failed\") during the " +
+                    "probe, so its speaker played nothing whatever the app did. $result"
+            }
             assertTrue("The camera's tone was not heard at the speaker before the hold: $result", stop.toneBefore)
             // Review of #275, round 4, S2: "heard" needs -60 dBFS, "stopped" is the first 200 ms under
             // -50 dBFS; a tone between the two would stop at 0 ms having measured nothing. The tone
@@ -128,6 +144,7 @@ open class EarDelayProbeTest : ShortHoldSessions() {
                 "The camera's sound reached the speaker later than $MAX_DELAY_MS ms after the stream: $result",
                 delay != null && delay <= MAX_DELAY_MS,
             )
+            return null
         } finally {
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, volumeBefore, 0)
         }
@@ -164,6 +181,9 @@ open class EarDelayProbeTest : ShortHoldSessions() {
 
     private companion object {
         const val TAG_PROBE = "EarDelayProbe"
+
+        /** After a measurement that the emulator's audio driver spoiled. */
+        const val FURTHER_TRIES = 1
         const val OUTPUT_LINES = 40
         val OUTPUT_FIGURES = listOf("Latency", "Normal frame count", "Frames written", "Hal frame count", "Last write occurred", "Standby:")
 

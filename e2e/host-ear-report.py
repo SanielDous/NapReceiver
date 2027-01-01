@@ -25,8 +25,10 @@ The results directory holds the runs rep-1, rep-2, ... (repeat-tests.sh). For ea
 The verdict, written as NAME=<verdict> (with NAME_BROKEN, the number of failures of the
 environment) to
 $GITHUB_ENV:
-    app         a failure that is not marked, a run in which no test ran (only skipped
-                ones count as none), or no run at all: never repeated
+    app         a failure that is not marked: never repeated
+    nothing     no such failure, but a run in which no test ran (only skipped ones count as none), or
+                no run at all: the build, the emulator or the start of the app broke off; never
+                repeated either
     environment only failures of the environment: the workflow repeats the class on a fresh
                 emulator
     bound       a run whose tests all passed had more driver errors than BOUND: the driver got
@@ -47,6 +49,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 MARKS = {"Host audio broken": "host audio", "Harness: ear unreachable": "ear unreachable"}
+NO_TEST = "no test ran"
 EXTRA_TRY = "the ear answered the connection only in try"
 ERROR = "pcm_writei failed"
 CLOSE = ("entering standby", "stopping PCM stream", "consumeThread: exiting")
@@ -171,7 +174,7 @@ def failures(run):
     if not cases:
         # The run broke off before a test ended, or every test was skipped (AudibleSoundE2eTest
         # without audibleSound=true): nothing was heard, so nothing was proven.
-        found.append(("no test ran", None))
+        found.append((NO_TEST, None))
     return found
 
 
@@ -203,7 +206,7 @@ def report(results, marks):
         f"| Failed tests | host audio | ear unreachable | further connection tries |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    app = broken = 0
+    app = broken = silent = 0
     over = []
     loops = []
     found = runs(results)
@@ -216,7 +219,9 @@ def report(results, marks):
         unreachable = sum(1 for _, kind in failed if kind == "ear unreachable")
         tries = extra_tries(run)
         broken += len(marked)
-        app += len(failed) - len(marked)
+        without = sum(1 for name, kind in failed if name == NO_TEST and not kind)
+        silent += without
+        app += len(failed) - len(marked) - without
         # A run with a marked failure is repeated anyway; the bound watches the runs that passed,
         # where a driver that got worse would otherwise go unnoticed.
         if total > BOUND and not failed:
@@ -229,8 +234,10 @@ def report(results, marks):
         loops.append((number, gaps, restarts, volume))
         lines.append(f"| {number} | {total} | {counts['listening']} | {counts['at close']} | {counts['other']} "
                      f"| {len(failed)} | {host} | {unreachable} | {tries} |")
-    if not found or app:
+    if app:
         verdict = "app"
+    elif silent or not found:
+        verdict = "nothing"
     elif broken:
         verdict = "environment"
     elif over:

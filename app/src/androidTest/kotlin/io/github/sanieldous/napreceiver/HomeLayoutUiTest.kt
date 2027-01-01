@@ -106,6 +106,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -751,6 +752,7 @@ class HomeLayoutUiTest {
      */
     @Test
     fun duringAnAlarmWithoutItsToneTheSentenceStandsWholeInEveryLanguage() {
+        assumeTrue("Only the debug build lets a test set the sentence about the alarm tone (AlarmToneNotes)", BuildConfig.DEBUG)
         class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets)
         val storeBars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
         val cases = listOf(
@@ -836,6 +838,7 @@ class HomeLayoutUiTest {
      */
     @Test
     fun anAlarmUnderAModeThatSilencesAlarmsKeepsThePictureAndTheAcknowledge() {
+        assumeTrue("Only the debug build lets a test set the sentence about the alarm tone (AlarmToneNotes)", BuildConfig.DEBUG)
         class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets)
         val cases = listOf(
             Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)),

@@ -130,10 +130,9 @@ action's default options without `-noaudio` and `-no-window`.
   `ShortHoldE2eTest`'s held sound and its controlling hold) applies there too; the station lines
   log the player, the controller and the tap side by side. The owner decided so on 24.12.2026
   (issue #348); the other images keep the bound by the position. Every other assertion stays. A
-  release build cannot read the track's size (its probe is a stub), so on such an image it fails
-  by design (`LiveLag.trackBufferMs`); the big run's release block runs on API 37.2 only. The big
-  run's `suite.sh` passes the argument from `e2e/big-run/images.txt` (`position-late 33`) on the
-  branch `ci/big-run`. This list is the one place for such images.
+  release build cannot read the track's size (its probe is a stub), so on such an image the
+  test is skipped (`LiveLag.trackBufferMs`; block 10 of the big run on API 33, `allowed-skips.txt`).
+  The big run's `suite.sh` passes the argument from `e2e/big-run/images.txt` (`position-late 33`). This list is the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
@@ -329,9 +328,10 @@ on any branch, in blocks: 1 `versions` (the whole suite on Android 13, 15, 16 an
 (two hours), 3 `lifecycle` (real process death, reboot, update, Doze), 4 `network` (every network
 fault), 5 `cameras` (formats, rtsps, several cameras, the camera variety), 6 `screens` (every screen
 in every language, font scale and window), 7 `audible` (the sound heard), 8 `release` (the suite
-against the release build), and `counter-proof` (builds broken on purpose). The table of
+against the release build, as far as it needs no switch for tests), 9 `shipped` (the APK as it ships,
+from outside), 10 `switches` (the rest of the suite on a build with R8), and `counter-proof` (builds broken on purpose). The table of
 [big-run/README.md](big-run/README.md) says which test classes each block runs. Each test runs
-three times (the soak and the counter-proof once); a flaky or unexpectedly skipped test fails it. To
+three times (the soak, block 10 and the counter-proof once); a flaky or unexpectedly skipped test fails it. To
 run it on a branch before a merge:
 
 ```sh
@@ -387,7 +387,8 @@ has played out, the real delay from the stream to the speaker. It must be at mos
 specification allows the sound 2 s behind the camera, twice the most measured above (1000 ms).
 Only the first hold of a session counts; later holds in run 51579623294 heard no gap. When the
 emulator's audio driver fails writes during the probe ("pcm_writei failed", the speaker then plays
-nothing) the probe measures nothing and skips. The API 35 and 36 images do that now and then, most
+nothing) the probe measures nothing, tries once more in a new session, and skips if that measured
+nothing either. A measurement is never repeated. The API 35 and 36 images do that now and then, most
 in the first minutes after boot, so there a skip beside measured runs is allowed ("at times:" in
 `big-run/allowed-skips.txt`); on 33 or 37.2 such a skip is red like any other. In the first trial
 (51600394062, the three runs of shard 1, early and late) the ear heard the tone stop 640 to 1020 ms

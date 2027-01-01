@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -468,7 +469,7 @@ root = HERE.parent.parent
 debug = (root / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
 release = (root / "app/src/release/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
 for fault in faults:
-    if faults[fault][0] == ["shipped"]:
+    if faults[fault][0][0] in plan.RULES:
         check(f"the rules for R8 of {fault} exist", (HERE / "shipped-faults" / f"{fault}.pro").is_file())
     else:
         check(f"the debug Faults.kt knows {fault}", f'"counterproof:{fault}"' in debug)
@@ -560,7 +561,7 @@ n=$(cat calls 2> /dev/null || echo 0)
 echo $((n + 1)) > calls
 if ((n < LOST)); then printf '%s' "$HALF"; echo "adb: device offline" >&2; exit "$CODE"; fi
 pidof() { [[ $PIDS == none ]] && return 1; echo "$PIDS"; }
-dumpsys() { printf 'one\\r\\ntwo\\r\\n'; }
+dumpsys() { [[ $1 == nothing ]] && { echo "Can't find service: nothing"; return 0; }; [[ $1 == slow ]] && { echo half; echo "*** SERVICE 'slow' DUMP TIMEOUT (10000ms) EXPIRED ***"; return 0; }; [[ $1 == empty ]] && return 0; [[ $1 == long ]] && { yes 'uid=10216 userId=0 pkg=some.thing key=0 tag=null' | head -n 9000; return 0; }; [[ $1 == broken ]] && { echo some; return 1; }; printf 'one\\r\\ntwo\\r\\n'; }
 input() { echo tapped; }
 date() { echo "$CLOCK"; }
 su() { printf 'ExoPlayer:Playb'; }
@@ -599,6 +600,11 @@ check("without the phone's clock, or without the time of the death, a limit is o
       look("1000", lost=9, call="since_phone")[0] == look("''", call="since_phone", clock="5000")[0] == "3600000"
       and "no whole answer" in look("1000", lost=9, call="since_phone")[3])
 check("no answer at all is a failure, not \"none\"", (lambda a: a[:3] == ("", 1, 3) and "no whole answer" in a[3])(look("dumpsys notification", lost=9)))
+check("a dumpsys without its service, without an answer in time or without any text is a failure, though it ends with 0, and is not repeated",
+      all(a[:3] == ("", 1, 1) and "no whole answer" in a[3] for a in (look(f"dumpsys {what}") for what in ("nothing", "slow", "empty", "broken"))))
+began = time.monotonic()
+check("a long dump is read at once, as a case has only seconds for it (run 53090480184)",
+      look("dumpsys long")[1:] == (0, 1, "") and time.monotonic() - began < 8)
 check("what is no look is never repeated", all(look(command, lost=1) == ("", 1, 1, "") for command in ("input tap 1 1", "dumpsys battery reset")))
 check("the clean-up after the last case looks too, outside any case", look("dumpsys power", lost=1, folder_of="out") == ("one\ntwo", 0, 2, ""))
 bounds_spec = importlib.util.spec_from_file_location("soak_bounds", HERE / "soak_bounds.py")
@@ -626,6 +632,16 @@ check("a value that was not measured is no pass",
 check("the counter-proof of the shipped APK is a job on it",
       [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
       == [("release", "shipped", "kill-under-alarm")])
+Arguments.blocks = "10"
+_, jobs = plan.plan(Arguments())
+of_block = {api: [name for job in jobs if job["api"] == api for name in verdict.planned_classes(job["arguments"])] for api in ("33", "36", "37.2")}
+check("block 10 runs each class that block 8 leaves out, once, on a build that is debuggable by its manifest (issue #423)",
+      all(sorted(names) == sorted(set(left_out) - {"StoreScreenshotsTest"}) for names in of_block.values())
+      and all((job["kind"], job["build"], job["lifecycle_build"], job["runs"]) == ("suite", "release", "r8-tests", 1) for job in jobs))
+check("the counter-proof of block 10 is a job on its build",
+      [(job["build"], job["lifecycle_build"], verdict.planned_classes(job["arguments"])) for job in
+       plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "tone-check-blind"})())[1]]
+      == [("release", "r8-tests", {"AlarmPlayerTest"})])
 Arguments.blocks = "2"
 chosen, jobs = plan.plan(Arguments())
 check("a block by number", chosen == ["soak"] and len(jobs) == 2 and "soakMinutes=120" in jobs[0]["arguments"])

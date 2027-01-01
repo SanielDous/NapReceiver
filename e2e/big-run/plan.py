@@ -52,6 +52,9 @@ class Block:
     sharded: bool = False  # the whole suite in the shards of e2e/shard-args.sh
     arguments: list = field(default_factory=list)  # Gradle arguments that pick the tests
     build: str = "debug"  # debug or release
+    # Build release, sharded: the build is debuggable by its manifest alone, and the classes are those that
+    # cannot run against the release build without that (release_classes).
+    switches: bool = False
     repeats: bool = True  # each test runs --repeats times; False for the long ones
     timeout: int = 150  # minutes for the job
     # Classes of app/src/androidTestBigRun that run with a sharded block, in a job of their own
@@ -138,6 +141,12 @@ BLOCKS = [
     # Block 9: the APK exactly as it ships (issue #417). R8 has renamed it, so no test attaches to it;
     # the cases of block 3 judge it from outside (e2e/big-run/shipped.sh). The jobs are in SHIPPED.
     Block("shipped", "9", "Shipped APK", "shipped", build="release"),
+    # Block 10: what block 8 leaves out, the tests that need a switch for tests or the empty activity, on
+    # a build with R8 that is debuggable by its manifest alone (issue #423). Once: what R8 does is the same
+    # in every run, and what is only sometimes red shows in the three runs of block 1. The oldest and
+    # the newest Android as well, since R8 also works on code that runs only there.
+    Block("switches", "10", "Release build with switches", "suite", apis=["33", "36", "37.2"], sharded=True,
+          build="release", switches=True, repeats=False),
 ]
 
 
@@ -214,9 +223,13 @@ def release_classes(root):
     return runnable, left_out
 
 
+# The targets of the counter-proof whose faults are rules for R8.
+RULES = ("shipped", "switches")
+
+
 def faults(root):
     """The faults of the counter-proof: name -> (targets, expected catchers). The expected text after
-    " | " is verdict.py's business; its words are no test names. A fault of the target `shipped` is no
+    " | " is verdict.py's business; its words are no test names. A fault of the targets of RULES is no
     switch of the debug build but a file of rules for R8 (e2e/big-run/shipped-faults)."""
     result = {}
     switches = (root / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
@@ -227,7 +240,7 @@ def faults(root):
         name, targets, *expected = line.partition(" | ")[0].split()
         if not re.fullmatch(r"[a-z-]+", name):  # what app/build.gradle.kts and check-no-faults.sh accept
             raise SystemExit(f"faults.txt: a fault name has only small letters and hyphens, not {name!r}")
-        if targets == "shipped":
+        if targets in RULES:
             if not (root / f"e2e/big-run/shipped-faults/{name}.pro").is_file():
                 raise SystemExit(f"faults.txt: no rules for the fault {name!r} in e2e/big-run/shipped-faults")
         elif f'"counterproof:{name}"' not in switches:
@@ -264,7 +277,8 @@ def job(block, api, shard, arguments, runs, fault="", label="", ear=False):
         "ear": "true" if ear else "",
         "cases": "",
         # Which build lifecycle.sh drives (LIFECYCLE_BUILD), and the length of the soak among its cases.
-        "lifecycle_build": "debug",
+        # r8-tests: R8 with rules for the tests, debuggable by its manifest; block 10 runs the suite on it.
+        "lifecycle_build": "r8-tests" if block.switches else "debug",
         "soak_minutes": 0,
     }
 
@@ -301,8 +315,9 @@ def suite_jobs(block, apis, shards, runs, root, fault="", tests=()):
             for shard in shards:
                 arguments = [without_big_run_classes(shard_argument(shard), root)]
                 if block.build == "release":
-                    runnable, _ = release_classes(root)
-                    picked = set(runnable) & set(shard_classes(shard, root))
+                    runnable, left_out = release_classes(root)
+                    of_build = set(left_out) - set(WORKFLOW_CLASSES) if block.switches else set(runnable)
+                    picked = of_build & set(shard_classes(shard, root))
                     if not picked:
                         continue
                     arguments = [f"{RUNNER_ARGUMENT}.class=" + ",".join(f"{PACKAGE}.{name}" for name in sorted(picked))]
@@ -323,6 +338,8 @@ def suite_jobs(block, apis, shards, runs, root, fault="", tests=()):
 
 # Test classes of app/src/androidTest that only a called block runs (block 7, audible-sound.yml).
 CALLED_CLASSES = ["AudibleSoundE2eTest"]
+# Those that only another workflow runs (the store screenshots): they skip everywhere else.
+WORKFLOW_CLASSES = ["StoreScreenshotsTest"]
 
 
 def without_big_run_classes(argument, root):
@@ -436,6 +453,9 @@ def plan(arguments, root=HERE.parent.parent):
                 elif target == "shipped":
                     jobs.append(dict(job(by_name["shipped"], NEWEST, "", [], 1, fault), kind="lifecycle",
                                      cases="kill-under-alarm", lifecycle_build="shipped"))
+                elif target == "switches":
+                    classes = sorted({name.split(".")[0] for name in known[fault][1]})
+                    jobs += suite_jobs(by_name["switches"], [NEWEST], [], 1, root, fault, classes)
                 else:
                     raise SystemExit(f"fault {fault}: unknown target {target!r}")
     variants = variant_sets(getattr(arguments, "variants", ""))
@@ -478,7 +498,7 @@ def main(argv=None):
     print(f"audible_release={'true' if heard else 'false'}")
     # The fault the job "Compile" builds with: one of the debug build that the run picked, else the newest.
     picked = ([item["fault"] for item in jobs if item["fault"] and item["build"] == "debug"]
-              or [name for name, (targets, _) in faults(HERE.parent.parent).items() if targets != ["shipped"]])
+              or [name for name, (targets, _) in faults(HERE.parent.parent).items() if targets[0] not in RULES])
     print(f"fault={picked[-1]}")
     print(f"summary=Blocks: {', '.join(chosen)}; {len(jobs)} jobs; each test {arguments.repeats} times "
           "(the soak and the counter-proof once).")

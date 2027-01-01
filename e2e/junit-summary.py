@@ -165,7 +165,13 @@ def message_block(lines):
     return ["```text"] + [line.replace("```", "'''") for line in lines] + ["```", ""]
 
 
-def single_report(title, directory, expected, budget=None, classes=None):
+def started_tests(directory):
+    """How many tests had started: Android's Gradle plugin keeps a logcat-<class>-<method>.txt for each
+    from its start, while the result files come only at the end of the whole run."""
+    return len({path.name for path in directory.rglob("logcat-*.txt")}) if directory.is_dir() else 0
+
+
+def single_report(title, directory, expected, budget=None, classes=None, cancelled=False):
     files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
     unreadable = []
     cases = list(read_cases(files, unreadable))
@@ -199,6 +205,12 @@ def single_report(title, directory, expected, budget=None, classes=None):
         errors += budget_errors
         over = bool(budget_errors)
     missing_report, missing_errors = missing_classes_report(classes or set(), cases)
+    if cancelled and not files:
+        # Every class is missing then, which names no cause.
+        lines = [f"The job was cancelled, at its time limit or by a newer push. {started_tests(directory)} tests had started; "
+                 "their results are written only at the end of the run."]
+        missing_report = ["#### Cancelled before the end of the tests", ""] + message_block(lines)
+        missing_errors = [("Cancelled before the end of the tests", lines)]
     report += missing_report
     errors += missing_errors
     if total and total == skipped:
@@ -311,6 +323,7 @@ def main(arguments=None):
                         help="the tests that may be skipped (default: expected-skips.txt next to this script)")
     parser.add_argument("--budget", type=int, help="fail when the tests took more seconds than this (single run only)")
     parser.add_argument("--classes", type=Path, help="fail when a test class named in this file has no result")
+    parser.add_argument("--job-status", default="", help="job.status of the workflow; \"cancelled\" explains missing results (single run only)")
     parser.add_argument("title")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args(arguments)
@@ -322,7 +335,8 @@ def main(arguments=None):
     if args.repeats:
         report, errors, status = repeats_report(args.title, args.directory, expected, classes)
     else:
-        report, errors, status = single_report(args.title, args.directory, expected, args.budget, classes)
+        report, errors, status = single_report(args.title, args.directory, expected, args.budget, classes,
+                                               args.job_status == "cancelled")
 
     text = "\n".join(report)
     print(text)

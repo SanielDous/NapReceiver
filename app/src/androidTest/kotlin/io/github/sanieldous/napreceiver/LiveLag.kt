@@ -12,6 +12,7 @@ import io.github.sanieldous.napreceiver.playback.PlayerProbe
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assume.assumeTrue
 
 /**
  * N3 (at most 2 s behind the camera): how far behind the camera the player plays the sound of the
@@ -64,10 +65,13 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
      * #309, round 4; the tap's own figure can be below zero, -81 ms on API 33, where the camera
      * delivered ahead of the clock; without the track the controlling hold of [ShortHoldE2eTest]
      * was 400 ms against a track of 4000 frames of the decoder's 8 kHz, about 500 ms, and did not
-     * run the output dry on API 33, big run 51656579230). Fails without a track.
+     * run the output dry on API 33, big run 51656579230). Fails without a track. A release build has no
+     * probe, so there the test is skipped: on an image that reports its position late nothing else tells the lag.
      */
-    fun trackBufferMs(): Long =
-        checkNotNull(PlayerProbe.trackBufferMs()) { "the session has no audio track to read the buffer of (a release build cannot read it)" }
+    fun trackBufferMs(): Long {
+        assumeTrue("Only the debug build has the probe that reads the audio track's buffer (PlayerProbe)", BuildConfig.DEBUG)
+        return checkNotNull(PlayerProbe.trackBufferMs()) { "the session has no audio track to read the buffer of" }
+    }
 
     /** Whether [measureMs] reads the service player's own position: in debug builds, which have the probe. */
     val fromPlayer: Boolean get() = BuildConfig.DEBUG && !positionReportedLate

@@ -33,17 +33,24 @@ sh() {
     if [[ "${answer##*$'\n'}" =~ ^end-of-look\ ([0-9]+)$ ]]; then
       code=${BASH_REMATCH[1]}
       answer=${answer%$'\n'"end-of-look $code"}
+      # A dumpsys that found no service or got no answer from it in time saw nothing either. It says so in
+      # its text and still ends with 0, and the callers would read "nothing there". Only patterns that match:
+      # replacing in the dump of the notifications, 400 kB, takes bash 25 s (run 53090480184).
+      if [[ "$*" == "dumpsys "* ]] && { ((code != 0)) || [[ "$answer" != *[![:space:]]* || "$answer" == *"DUMP TIMEOUT"* || "$answer" == *"Can't find service"* ]]; }; then
+        code="$code: $(grep -m 1 -E "DUMP TIMEOUT|Can't find service" <<< "$answer" || echo "no text")"
+        break
+      fi
       printf '%s' "$answer"
       return "$code"
     fi
     # A look that ran into its time limit is no lost connection: it may be the phone that hangs.
-    ((code != 124)) || break
+    [[ "$code" != 124 ]] || break
     echo "adb gave no whole answer to \"$*\" (try $try, exit $code): $(head -n 1 "$where/look-error.txt")" >> "$where/system-out.txt"
     timeout 30 adb wait-for-device
   done
   # Not by `fail`: its words would become the answer.
-  echo "FAILED: adb gave no whole answer to \"$*\" (exit $code)" >> "$where/system-out.txt"
-  [[ -s "$where/failure.txt" ]] || echo "adb gave no whole answer to \"$*\" (exit $code)" > "$where/failure.txt"
+  echo "FAILED: no whole answer to \"$*\" (exit $code)" >> "$where/system-out.txt"
+  [[ -s "$where/failure.txt" ]] || echo "no whole answer to \"$*\" (exit $code)" > "$where/failure.txt"
   return 1
 }
 

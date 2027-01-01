@@ -11,6 +11,8 @@
 #                    lifecycle: the steps of block 3
 #                    shipped: kill-under-alarm of block 9; the fault is a file of rules for R8
 #                    (shipped-faults/<fault>.pro), not a switch of the debug build
+#                    switches: the classes of the tests named here, on the build of block 10; the
+#                    fault is a file of rules for R8 too
 # A fault is caught only when every test named here ran and failed (verdict.py, counter_proof). With
 # a text, the failure must carry it, and a test that fails for another reason (the camera did not
 # come up) catches nothing; without one, any failure counts, and the report says "caught by test
@@ -44,3 +46,4 @@ restarting-notice-first suite             WedgedPlaybackE2eTest.aRefusedRestartR
 ended-alarm-same-id  lifecycle            Lifecycle.give-up-under-alarm | the alarm screen is not in front
 alarm-rewrite-lost   suite                AlarmToneMissingE2eTest.aLostRewriteOfTheAlarmNotificationIsWrittenAgain | the notification of the test says the tone is missing
 shipped-alarm-stripped shipped             LifecycleShipped.kill-under-alarm | waiting until the alarm is heard
+tone-check-blind     switches             AlarmPlayerTest.aToneThatStopsIsStartedAgain | waiting until the tone is started again

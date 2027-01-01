@@ -24,7 +24,7 @@ on:
     inputs:
       blocks:
         description: >-
-          Blocks, by name or number: versions (1), soak (2), lifecycle (3), network (4), cameras (5), screens (6), audible (7), release (8), shipped (9),
+          Blocks, by name or number: versions (1), soak (2), lifecycle (3), network (4), cameras (5), screens (6), audible (7), release (8), shipped (9), switches (10),
           counter-proof; or all
         type: string
         default: all
@@ -160,7 +160,7 @@ jobs:
             echo "## Plan"
             sed -n 's/^summary=//p' "$RUNNER_TEMP/plan.txt"
             echo
-            echo "Not run against the release build (they need the switches of debug builds): $(sed -n 's/^release_left_out=//p' "$RUNNER_TEMP/plan.txt")"
+            echo "Not run in block 8 but in block 10 (they need a switch for tests or the empty activity): $(sed -n 's/^release_left_out=//p' "$RUNNER_TEMP/plan.txt")"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # One cheap job without an emulator before the matrix takes its runners: what does not compile
@@ -274,14 +274,18 @@ jobs:
         env:
           RELEASE_TESTS_INSTRUMENTED: ${{ matrix.kind == 'suite' || matrix.lifecycle_build == 'r8-tests' }}
           RELEASE_TESTS_DEBUGGABLE: ${{ matrix.lifecycle_build == 'r8-tests' }}
-          # A fault of the shipped APK is a file of rules for R8, not a switch of the debug build.
+          # A fault of the builds with R8 is a file of rules for R8, not a switch of the debug build.
           RELEASE_FAULT: ${{ matrix.fault && format('e2e/big-run/shipped-faults/{0}.pro', matrix.fault) || '' }}
         run: |
           bash e2e/release-tests.sh "$BUILDS" $GRADLE_ARGS
+          mkdir -p "$BIG_RUN_OUT/build"
           bash e2e/big-run/check-shipped-fault.sh "${FAULT:-none}" "$BUILDS/shipped.apk"
+          if [[ "$RELEASE_TESTS_INSTRUMENTED" == true ]]; then
+            cp "$BUILDS/tests-mapping.txt" "$BIG_RUN_OUT/build/"
+            bash e2e/big-run/check-shipped-fault.sh "${FAULT:-none}" "$(ls app/build/outputs/apk/play/release/*.apk)"
+          fi
           # What a reader of the evidence needs of the build: which it was, its resources, its names.
           # The app itself stays on the runner (spec 12.3 and R4).
-          mkdir -p "$BIG_RUN_OUT/build"
           (cd "$BUILDS" && sha256sum shipped.apk) > "$BIG_RUN_OUT/build/shipped.sha256"
           cp "$BUILDS/shipped-resources.txt" "$BUILDS/shipped-mapping.txt" "$BIG_RUN_OUT/build/"
           if [[ -f "$BUILDS/gradle-args" ]]; then

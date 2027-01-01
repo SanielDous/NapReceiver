@@ -1008,11 +1008,8 @@ run_classes() {
   grep -qE '^OK \([1-9][0-9]* tests?\)' <<< "$output" || fail "tests failed ($case.txt): $(grep -m 5 -E '^(INSTRUMENTATION_STATUS: stack=|There was|[0-9]+\) )' <<< "$output")"
 }
 
-# Left out: aQuietCameraWithAHealthyPlayerDoesNotAlarm proves by PlayerProbe that the player stood
-# ready, and a release build has only a stub of it that knows no player (run 53024285942).
 case_wedge-tests() {
-  run_classes "io.github.sanieldous.napreceiver.WedgedPlaybackE2eTest,io.github.sanieldous.napreceiver.StuckPlayerE2eTest" \
-    -e notClass "io.github.sanieldous.napreceiver.StuckPlayerE2eTest#aQuietCameraWithAHealthyPlayerDoesNotAlarm"
+  run_classes "io.github.sanieldous.napreceiver.WedgedPlaybackE2eTest,io.github.sanieldous.napreceiver.StuckPlayerE2eTest"
 }
 
 # Issue #414: what the alarm says when its tone does not play, and a rewrite that Android lost.

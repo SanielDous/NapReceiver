@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Whether the shipped APK grew during its soak: soak_bounds.py <soak-samples.csv>.
 
-The bounds come from three full hours, one of 51 minutes and a soak of 15 minutes (runs 53027491445,
-53054662163, 53058147870, 53046673016, 53055296312, December 2026). From before monitoring to after it, PSS
-grew by 8.4 to 9.0 MB, already after 15 minutes, which is unexplained; the Java heap by 0.2 MB, threads by 0 to 2, open files by
+The bounds come from four full hours, one of 51 minutes and a soak of 15 minutes (runs 53027491445,
+53054662163, 53058147870, 53068088814, 53046673016, 53055296312, December 2026). From before monitoring to after it, PSS
+grew by 8.4 to 9.3 MB, already after 15 minutes, which is unexplained; the Java heap by 0.2 MB, threads by 0 to 2, open files by
 at most 2. Prints one line and exits 1 if a value grew more than its bound or was not measured.
 """
 import csv
