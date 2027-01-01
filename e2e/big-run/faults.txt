@@ -45,5 +45,6 @@ connect-not-reported suite                SilentNetworkE2eTest.aSilentNetworkAft
 restarting-notice-first suite             WedgedPlaybackE2eTest.aRefusedRestartRingsUnderTheSummaryThatStands | the summary is the one that stood, not posted again
 ended-alarm-same-id  lifecycle            Lifecycle.give-up-under-alarm | the alarm screen is not in front
 alarm-rewrite-lost   suite                AlarmToneMissingE2eTest.aLostRewriteOfTheAlarmNotificationIsWrittenAgain | the notification of the test says the tone is missing
+alarm-screen-closes-at-once suite       AlarmScreenFirstDrawTest.anAlarmThatIsOverClosesTheScreenOnlyAfterItsFirstDraw AlarmScreenFirstDrawTest.anEndedNoticeThatIsGoneClosesTheScreenOnlyAfterItsFirstDraw | finished before its first draw
 shipped-alarm-stripped shipped             LifecycleShipped.kill-under-alarm | waiting until the alarm is heard
 tone-check-blind     switches             AlarmPlayerTest.aToneThatStopsIsStartedAgain | waiting until the tone is started again
