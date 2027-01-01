@@ -563,7 +563,9 @@ emulator (issue #413). The artifact then says which part went (`keep-connection-
 process ids in both: the emulator ran on; both also compare the emulator's clock with the machine's),
 and beside the runs the log of the adb server (`adb.log`), the load and memory of the machine every
 second (`load.txt`) and `memory.txt` (what its kernel killed for want of memory, and the end of its log). The output of the emulator itself
-is in the log of the job.
+is in the log of the job. The difference
+between the two clocks is not constant (0.53 to 0.87 s within one job), so the logs tell which side
+lost the connection first only if the corrected times differ by clearly more than about 0.3 s.
 
 Every shard of a pull request, the release smoke and every nightly shard fail when Android dropped
 an update of one of the app's notifications (`shed-notifications.py`, issue #370). Android drops
