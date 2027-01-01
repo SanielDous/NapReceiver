@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by lifecycle.sh when it runs against the APK exactly as it ships (LIFECYCLE_BUILD=shipped,
-# block 8, issue #417). R8 has shrunk and renamed that app, so no test can attach to it: the cases stay
+# block 9, issue #417). R8 has shrunk and renamed that app, so no test can attach to it: the cases stay
 # those of lifecycle.sh, but every step of LifecycleSteps is replaced by a function below that looks from
 # outside: at the connections to the test camera, at what Android plays, at the notifications, the
 # screen in front and the process.
@@ -12,6 +12,40 @@
 #
 # shellcheck shell=bash
 # shellcheck disable=SC2154,SC2034,SC2329
+
+# As `sh` in lifecycle.sh, but a look (dumpsys, pidof, the phone's clock, what the root shell reads) counts only
+# once its whole answer has come. adb loses the emulator now and then for less than a second (issue #413), and an empty answer reads as "the process
+# ended" (big run 53046673016) or, worse, as "no alarm stands". Such a look is taken again, at most twice, and
+# noted; without an answer the case is red. Only looks: nothing that does something is ever repeated.
+sh() {
+  # The clean-up after the last case looks too, outside any case.
+  local where=${dir:-$out}
+  case "$*" in
+    "dumpsys battery "*) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
+    "dumpsys "* | "pidof "* | "date "* | "su 0 cat "* | "su 0 ls "* | "su 0 sh -c 'cat "*) ;;
+    *) timeout 120 adb shell "$@" | tr -d '\r'; return ;;
+  esac
+  local answer code try
+  for try in 1 2 3; do
+    answer=$(timeout 120 adb shell "$*; code=\$?; echo; echo \"end-of-look \$code\"" 2> "$where/look-error.txt")
+    code=$?
+    answer=${answer//$'\r'/}
+    if [[ "${answer##*$'\n'}" =~ ^end-of-look\ ([0-9]+)$ ]]; then
+      code=${BASH_REMATCH[1]}
+      answer=${answer%$'\n'"end-of-look $code"}
+      printf '%s' "$answer"
+      return "$code"
+    fi
+    # A look that ran into its time limit is no lost connection: it may be the phone that hangs.
+    ((code != 124)) || break
+    echo "adb gave no whole answer to \"$*\" (try $try, exit $code): $(head -n 1 "$where/look-error.txt")" >> "$where/system-out.txt"
+    timeout 30 adb wait-for-device
+  done
+  # Not by `fail`: its words would become the answer.
+  echo "FAILED: adb gave no whole answer to \"$*\" (exit $code)" >> "$where/system-out.txt"
+  [[ -s "$where/failure.txt" ]] || echo "adb gave no whole answer to \"$*\" (exit $code)" > "$where/failure.txt"
+  return 1
+}
 
 # step <name> [-e key value ...], as in lifecycle.sh, judged from outside.
 step() {
@@ -56,7 +90,12 @@ alarm_stands() { has_notification 2; }
 no_alarm_stands() { ! has_notification 2 && ! has_notification 11; }
 
 # Milliseconds since the time <ms> on the phone's clock.
-since_phone() { echo $(($(sh date +%s%3N) - $1)); }
+# Without both times the answer is an hour: a limit worked out from it is then over, never endless.
+since_phone() {
+  local now
+  now=$(sh date +%s%3N)
+  if [[ "$now" =~ ^[0-9]+$ && "$1" =~ ^[0-9]+$ ]]; then echo $((now - $1)); else echo 3600000; fi
+}
 
 # The stored settings are those of `prepare`.
 settings_kept() {
@@ -64,6 +103,11 @@ settings_kept() {
   [[ -s "$dir/settings-before.txt" ]] || { fail "the stored settings were not read before; the case would prove nothing"; return 1; }
   cmp -s "$dir/settings-before.txt" "$dir/settings-now.txt" || fail "the stored settings changed (settings-before.txt, settings-now.txt)"
 }
+
+# A new notification can stand over the screen for about 6 seconds. While it closes, Android's window
+# can take a tap anywhere on the screen, and the app never sees it (big run 53038624064, trial
+# 53044789396; for about 70 to 200 ms in each of 8 closings, trial 53046669325). So a tap that is made only once waits until it is gone.
+heads_up_gone() { sleep 10; }
 
 # Taps the button if the window in front shows it now.
 tap_now() { # tap_now <text>
@@ -172,6 +216,7 @@ outside_expectAlarmAgain() {
 
 # "Acknowledge" on the alarm screen, by a tap: the sound and the notification go and stay away.
 acknowledged_by_hand() { # acknowledged_by_hand <id>
+  heads_up_gone
   tap "$(words action_acknowledge)" || return 1
   wait_for 10 "the alarm is silent once acknowledged" alarm_is_silent || return 1
   local until=$((SECONDS + 6)) looks=0
@@ -368,9 +413,7 @@ soak_hang() { # shorter than detection time and grace period (3 + 10 s): no alar
 
 soak_stop() {
   open_app || return 1
-  # The end of an alarm brings a notification that stands over the app for about 6 seconds. While
-  # it closes, a tap anywhere on the screen can be lost to it.
-  sleep 10
+  heads_up_gone
   tap "$(words action_stop)" || return 1
   # The question's button has the name of the one that asked, so the question itself is looked for.
   shows "question" "$(words stop_question_title)" || { fail "one tap on stop did not bring the question"; return 1; }
@@ -425,4 +468,7 @@ case_soak() {
   [[ "$(app_pid)" == "$pid" ]] || { fail "the process ended meanwhile"; return 1; }
   soak_sample "after" || return 1
   note "$(cat "$dir/soak-samples.csv")"
+  local grown
+  grown=$(python3 -I "$here/soak_bounds.py" "$dir/soak-samples.csv") || { fail "${grown:-the growth of the app could not be judged}"; return 1; }
+  note "$grown"
 }

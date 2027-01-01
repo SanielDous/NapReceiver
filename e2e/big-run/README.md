@@ -171,7 +171,8 @@ Every case begins clean (`am force-stop`, `pm clear`, permissions granted again,
 installed) and puts the device back in a trap (Doze, battery, standby bucket, battery saver, Wi-Fi,
 screen). A failed case does not stop the next. The evidence of each case is in
 `<out>/rep-<k>/evidence/<case>/`: the output of every step, the services and notifications of the app
-before and after, the window and a screenshot when a step failed, the logcat, and the app's log as
+before and after, the window and a screenshot when a step failed, the logcat, the event log (`events.txt`; its
+`input_interaction` lines say which window got a tap), and the app's log as
 each step saw it (`app-log/`).
 
 The workflow builds the current build with `-PappVersion=99.0.0` (it must have the higher
@@ -191,6 +192,14 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   Android lists as started, with their usage and process (`dumpsys audio`), the notifications by id and text,
   the screen in front and the process. "Acknowledge" is a tap.
 - **Lost against block 3:** the app's own log and its inner state.
+- **Taps and notifications:** while a heads-up notification closes, Android's own window takes every tap on
+  the screen for about 70 to 200 ms, and the app never sees it (measured on API 36 in each of 8 closings,
+  trial 53046669325). `heads_up_gone` waits for that before a tap that is made only once. `events.txt` says
+  which window got a tap (`input_interaction`).
+- **When adb loses the emulator** (issue #413): a look (`dumpsys`, `pidof`, the phone's clock, what the root shell reads) counts only once its whole answer
+  has come. Otherwise it is taken again, at most twice, and the case's output says so; without an answer
+  the case is red. A process that is gone while adb answers is gone at the first look. Nothing that does
+  something, such as a tap, is repeated.
 - **Not on the shipped APK:** `wedge`, `wedge-open` and `wedge-off`. Only a switch for tests makes the
   playback thread stand still, and an app that is not debuggable ignores it. They run with
   `WedgedPlaybackE2eTest` and `StuckPlayerE2eTest` on a build with R8 and rules for what the tests use
@@ -202,8 +211,10 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
 - **`soak`:** one hour with the screen off, an alarm or a hang of 6 s every five minutes. The root shell
   of the test image reads PSS, threads, players (by the name of their thread), open files and wake locks into
   `soak-samples.csv`. The Java heap is read after a collection asked for with SIGUSR1, and stands as "not
-  measured" where ART does not log that it ran. Players and wake locks have bounds; the others
-  are recorded until bounds follow from measured runs. After a stop the service and one idle player stay as
+  measured" where ART does not log that it ran. Players and wake locks have bounds at
+  every sample; the growth of the others is judged at the end (`soak_bounds.py`, with the measured values;
+  about 9 MB of PSS stay after monitoring, which is unexplained),
+  and a value it needs that was not measured is red. After a stop the service and one idle player stay as
   long as the main screen exists, which cannot be closed from outside; so "before" and "after" are both
   measured with that screen there, and a second player is a leak.
 - **Audible sound:** `audible-sound.yml` with `build: release`, the build with rules for the tests.

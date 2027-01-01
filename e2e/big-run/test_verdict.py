@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -550,6 +551,78 @@ check("block 9 runs the shipped APK, the deaths under an alarm also on 33 and 35
 check("every case of block 9 exists", [case for job in jobs for case in job["cases"].split() if f"case_{case}() {{" not in script] == [])
 check("no case that needs a switch for tests runs on the shipped APK",
       not any(case.startswith("wedge") or case.endswith("-tests") for job in jobs if job["lifecycle_build"] == "shipped" for case in job["cases"].split()))
+# Issue #413: adb loses the emulator now and then. A look of shipped.sh is taken again then, and only then:
+# a process that is gone while adb answers stays gone.
+FAKE_ADB = """#!/usr/bin/env bash
+[[ $1 == wait-for-device ]] && exit 0
+shift
+n=$(cat calls 2> /dev/null || echo 0)
+echo $((n + 1)) > calls
+if ((n < LOST)); then printf '%s' "$HALF"; echo "adb: device offline" >&2; exit "$CODE"; fi
+pidof() { [[ $PIDS == none ]] && return 1; echo "$PIDS"; }
+dumpsys() { printf 'one\\r\\ntwo\\r\\n'; }
+input() { echo tapped; }
+date() { echo "$CLOCK"; }
+su() { printf 'ExoPlayer:Playb'; }
+eval "$*"
+"""
+
+
+def look(command, lost=0, pids="4738", half="", folder_of="dir", code=1, call="sh", clock="0"):
+    """What `sh <command>` of shipped.sh answers: the answer, the exit code, the calls of adb, the failure."""
+    with tempfile.TemporaryDirectory() as folder:
+        Path(folder, "adb").write_text(FAKE_ADB, encoding="utf-8", newline="\n")
+        Path(folder, "adb").chmod(0o755)
+        guard = "".join(re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", (HERE / "shipped.sh").read_text(encoding="utf-8"), re.M | re.S).group(0) for name in ("sh", "since_phone"))
+        Path(folder, "look.sh").write_text(f"set -uo pipefail\nPATH=$PWD:$PATH\n{folder_of}=.\n{guard}{call} {command}\n", encoding="utf-8", newline="\n")
+        done = subprocess.run(["bash", "look.sh"], cwd=folder, capture_output=True, text=True,
+                              env={**os.environ, "LOST": str(lost), "PIDS": pids, "HALF": half, "CODE": str(code), "CLOCK": clock})
+        failure = Path(folder, "failure.txt")
+        return (done.stdout.strip(), done.returncode, int(Path(folder, "calls").read_text()),
+                failure.read_text(encoding="utf-8").strip() if failure.is_file() else "")
+
+
+check("a look of shipped.sh gives the answer and the exit code", look("pidof app") == ("4738", 0, 1, "") and look("dumpsys audio") == ("one\ntwo", 0, 1, ""))
+check("what the root shell reads in /proc is a look too (players, threads, files of the soak)",
+      look("\"su 0 sh -c 'cat /proc/1/task/*/comm'\"", lost=1) == ("ExoPlayer:Playb", 0, 2, "")
+      and "no whole answer" in look("\"su 0 ls /proc/1/task\"", lost=9)[3])
+check("a process that is gone while adb answers is gone at the first look", look("pidof app", pids="none") == ("", 1, 1, ""))
+check("a look is taken again when adb lost the emulator, also in the middle of the answer",
+      look("pidof app", lost=1) == ("4738", 0, 2, "") and look("dumpsys audio", lost=1, half="on") == ("one\ntwo", 0, 2, ""))
+check("a process that died or was replaced during the loss is seen",
+      look("pidof app", lost=1, pids="none") == ("", 1, 2, "") and look("pidof app", lost=1, pids="9999") == ("9999", 0, 2, ""))
+check("an answer that is cut off is none, whatever adb says of it, also inside the mark of its end",
+      all(look("pidof app", lost=1, half=half, code=code) == ("4738", 0, 2, "") for code in (0, 1) for half in ("47", "4738\n", "4738\n\nend-of-lo", "4738\n\nend-of-look ")))
+check("a look that ran into its time limit is not taken again", (lambda a: a[:3] == ("", 1, 1) and "exit 124" in a[3])(look("dumpsys audio", lost=1, code=124)))
+check("the time since a death is the phone's, also when adb lost the emulator once", look("1000", lost=1, call="since_phone", clock="5000")[:3] == ("4000", 0, 2))
+check("without the phone's clock, or without the time of the death, a limit is over and not endless",
+      look("1000", lost=9, call="since_phone")[0] == look("''", call="since_phone", clock="5000")[0] == "3600000"
+      and "no whole answer" in look("1000", lost=9, call="since_phone")[3])
+check("no answer at all is a failure, not \"none\"", (lambda a: a[:3] == ("", 1, 3) and "no whole answer" in a[3])(look("dumpsys notification", lost=9)))
+check("what is no look is never repeated", all(look(command, lost=1) == ("", 1, 1, "") for command in ("input tap 1 1", "dumpsys battery reset")))
+check("the clean-up after the last case looks too, outside any case", look("dumpsys power", lost=1, folder_of="out") == ("one\ntwo", 0, 2, ""))
+bounds_spec = importlib.util.spec_from_file_location("soak_bounds", HERE / "soak_bounds.py")
+soak_bounds = importlib.util.module_from_spec(bounds_spec)
+bounds_spec.loader.exec_module(soak_bounds)
+
+
+def soak_rows(minutes=61, leak=0, **after):
+    """Samples of a soak near those of run 53058147870, with PSS growing by `leak` kB a minute."""
+    names = ("label", "minute", "pss_kb", "heap_kb", "threads", "fds", "fds_without_graphics")
+    rows = [("before", 1, 36678, 4266, 37, 130, 105)]
+    rows += [("monitoring", minute, 45255 + leak * minute, 5108, 45, 153, 110) for minute in range(2, minutes + 1)]
+    rows = [dict(zip(names, map(str, row))) for row in rows + [("after", minutes + 1, 45680, 4450, 38, 128, 105)]]
+    rows[-1].update(after)
+    return rows
+
+
+check("the soak of the shipped APK is bounded, and what was measured is within",
+      soak_bounds.judge(soak_rows())[0] and soak_bounds.judge(soak_rows(minutes=16))[0])
+check("a leak during the hour is found", soak_bounds.judge(soak_rows(leak=150))[1].startswith("the app grew too much, pss_kb while monitoring:"))
+check("what stays after the stop is bounded", all(not soak_bounds.judge(soak_rows(**{name: value}))[0] for name, value in
+                                                  {"pss_kb": "52000", "heap_kb": "5300", "threads": "43", "fds": "136"}.items()))
+check("a value that was not measured is no pass",
+      not soak_bounds.judge(soak_rows(heap_kb="not measured"))[0] and not soak_bounds.judge(soak_rows()[:-1])[0])
 check("the counter-proof of the shipped APK is a job on it",
       [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
       == [("release", "shipped", "kill-under-alarm")])

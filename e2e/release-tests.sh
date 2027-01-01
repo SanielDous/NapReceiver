@@ -19,7 +19,7 @@
 # connectedPlayReleaseAndroidTest needs are the same ones plus those in <out>/gradle-args.
 # With RELEASE_TESTS_INSTRUMENTED=false it stops after build 2.
 # With RELEASE_TESTS_DEBUGGABLE=true build 3 is debuggable by its manifest alone, so that the app's
-# switches for tests work in it (the wedge, block 8 of the big run).
+# switches for tests work in it (the wedge and the alarm tone, block 9 of the big run).
 # With RELEASE_FAULT=<file> build 2 gets rules that break it on purpose (counter-proof of the big run).
 set -euo pipefail
 
