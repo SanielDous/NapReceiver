@@ -125,6 +125,14 @@ class Judge(unittest.TestCase):
                      line("AndroidRuntime", "Process: com.example.other, PID: 9")]
         self.assertEqual(self.judge(log=log), [])
 
+    def test_what_the_run_before_left_may_end_where_the_tests_begin(self):
+        # Big run 53153510796, runs 2 and 3: after the line of the start.
+        reason = f"stop {APP} due to start instr"
+        self.assertEqual(self.judge(log=[BEGIN, START, line("ActivityManager", f"Killing 3700:{APP}/u0a216 (adj 905): {reason}"), TEST, LOST]), [])
+        self.setUp()
+        self.assertEqual(self.judge(log=LOG + [line("ActivityManager", f"Killing 3823:{APP}/u0a216 (adj 0): {reason}")]),
+                         ["no crash, ANR or kill of the app, no failed test"])
+
     def test_the_trouble_of_an_earlier_run_does_not_count(self):
         self.assertEqual(self.judge(log=[line("ActivityManager", f"ANR in {APP}").replace("14:48:59", "14:40:00")] + LOG), [])
 

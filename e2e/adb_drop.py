@@ -97,11 +97,13 @@ def crash_of_the_app(tag, text, package, test_pid):
         if re.match(rf"ANR in {own}", text) or re.match(rf"Process {own}.*has died", text) or re.match(rf"Process {own}.*has crashed", text):
             return text
         # "Killing 4711:<process>/u0a216 (adj 905): <reason>"
-        killed = re.match(rf"Killing (\d+):({own}[\w.:]*)/\S+ \(adj (-?\d+)\)", text)
+        killed = re.match(rf"Killing (\d+):({own}[\w.:]*)/\S+ \(adj (-?\d+)\): (.*)", text)
         if killed:
             # The test APK's own process only shows an empty activity; Android ends it once cached.
             spare = killed.group(2) == package + ".test" and killed.group(1) != test_pid and int(killed.group(3)) >= 900
-            return None if spare else text
+            # What an earlier run or the installation left of the app ends where the tests begin.
+            left_over = killed.group(1) != test_pid and killed.group(4).endswith("due to start instr")
+            return None if spare or left_over else text
         if re.match(rf"Force stopping {own}", text):
             return text
     return None
