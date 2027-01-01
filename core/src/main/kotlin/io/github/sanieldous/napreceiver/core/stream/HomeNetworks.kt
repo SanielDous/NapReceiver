@@ -24,6 +24,9 @@ public class HomeNetworks<N> {
         /** A home network came (F17). */
         public data object Came : Change
 
+        /** The phone's own hotspot came: no home network, but a camera in it may be back (F17). */
+        public data object HotspotCame : Change
+
         /** A home network went or is none any more; [left] others are still there (F21). */
         public data class Went(val left: Int) : Change
     }
@@ -41,11 +44,14 @@ public class HomeNetworks<N> {
     /** Android has a new network, or reports one of [reset] for the first time. */
     public fun available(network: N): Unit = synchronized(this) { announced.add(network) }
 
-    /** The capabilities of [network]; [home] is whether they are those of a home network. */
-    public fun capabilities(network: N, home: Boolean): Change = synchronized(this) {
+    /**
+     * The capabilities of [network]: whether they are those of a [home] network, or of the phone's
+     * own [hotspot], which never counts.
+     */
+    public fun capabilities(network: N, home: Boolean, hotspot: Boolean = false): Change = synchronized(this) {
         val new = announced.remove(network)
         when {
-            !home -> gone(network)
+            !home -> gone(network).let { if (it == Change.None && new && hotspot) Change.HotspotCame else it }
             new -> {
                 // The newest stands last, also if it was known from before.
                 counted.remove(network)
