@@ -578,8 +578,8 @@ count, and only if `adb_drop.py` finds all of its evidence (the list is at the t
 with a result of its own, a crash, ANR or kill of the app, a new boot, an emulator that ended or a log
 that cannot be read stays red. So does a drop during a test that hung: the last start or end of a test
 must lie at most 180 s before the drop (`LONGEST_TEST_SECONDS`; the slowest of about 10,500
-passed tests of the nights 52496211434, 52725061410 and 52942782242 and of big runs up to 53126953195
-took 130 s, `SoundLagE2eTest.aLinkTooSlowForTheStream…`).
+passed tests of the nights 52496211434, 52725061410 and 52942782242 and of big runs up to 53174990127
+took 132 s, `SoundLagE2eTest.aLinkTooSlowForTheStream…`).
 A test slower than that needs a new limit, or a drop during it stays red. Every drop is listed with its evidence and how the repeat ended, in
 green runs too; the logs and the broken-off results are in the artifact under `adb-drops/<n>/`.
 The evidence is a snapshot a few seconds after the drop; what the running test would have done later

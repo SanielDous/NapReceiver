@@ -310,6 +310,8 @@ jobs:
         run: bash e2e/emulator-audio-failed.sh "$RUNNER_TEMP/emulator-audio"
       - name: Run the tests in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          DROP_JOB: shard ${{ matrix.shard }}  # for the line in "CI result"
         with:
           api-level: 36
           arch: x86_64

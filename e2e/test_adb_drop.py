@@ -237,6 +237,14 @@ class Frequency(unittest.TestCase):
     def test_nothing_is_said_without_a_drop(self):
         self.assertEqual(self.frequency([])[:2], (0, ""))
 
+    def test_a_single_shard_of_a_pull_request_has_its_name(self):
+        # GitHub unpacks a single artifact straight into the folder: lost/1/drop.json.
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "lost" / "1").mkdir(parents=True)
+        (root / "lost" / "1" / "drop.json").write_text(json.dumps({"label": "the run", "job": "shard 4", "repeat": True, "checks": []}), encoding="utf-8")
+        self.assertEqual(DROP.repeated_jobs(root / "lost"), ["shard 4"])
+
     def test_a_pull_request_only_says_it(self):
         code, text, _ = self.frequency(["adb-drops-shard-1", "adb-drops-shard-2", "adb-drops-shard-3"], limit=None, layout="{}/1")
         self.assertEqual(code, 0)
@@ -301,7 +309,7 @@ class RunShard(unittest.TestCase):
             path.chmod(0o755)
         (root / "log").write_text("\n".join(LOG[1:]) + "\n", encoding="utf-8", newline="\n")
         (root / "broken.xml").write_text(results_xml(), encoding="utf-8")
-        environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid, "STUCK": stuck}
+        environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid, "STUCK": stuck, "DROP_JOB": "shard 7"}
         environment.pop("GITHUB_ACTIONS", None)
         script = f'PATH="$(cd "$FAKE/bin" && pwd):$PATH"; export PATH; bash "{(HERE / "run-shard.sh").as_posix()}" adb-drops {arguments}'
         ended = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) for _ in range(times)]
@@ -336,6 +344,7 @@ class RunShard(unittest.TestCase):
         self.assertEqual((codes, runs, [(d["repeat"], d["repeat_code"]) for d in drops]), ([0], 2, [(True, 0)]))
         self.assertIn("whole", (root / "app/build/outputs/androidTest-results/TEST-a.xml").read_text())
         self.assertTrue((root / "adb-drops/1/results/TEST-a.xml").is_file())
+        self.assertEqual(DROP.repeated_jobs(root / "adb-drops"), ["shard 7"])
         report = "\n".join(DROP.drops_report(drops))
         self.assertIn("1 time(s) (issue #413)", report)
         self.assertIn("repeated once, the repeat passed", report)

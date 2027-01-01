@@ -41,7 +41,7 @@ RUNNING_TEST = "Test failed with status -1"
 LINE = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+\d+ \w ([^:]*?)\s*: (.*)")
 TITLE = "adb lost the emulator"
 # A test that hangs is a finding, and a drop during the hang must not repeat it away.
-# The slowest of about 10,500 passed tests (nights and big runs of December 2026) took 130 s.
+# The slowest of about 10,500 passed tests (nights and big runs of December 2026) took 132 s.
 LONGEST_TEST_SECONDS = 180
 # More jobs than this with a repeat in one night or one big run are a finding about the set-up.
 REPEATED_JOBS = 2
@@ -223,12 +223,15 @@ def read_drop(path):
 
 
 def repeated_jobs(directory):
-    """The jobs below a directory that repeated a run: <job>/adb-drops/<n>/drop.json, or <job>/<n>/drop.json."""
+    """The jobs below a directory that repeated a run: as drop.json names them (DROP_JOB), else by the
+    folder, <job>/adb-drops/<n>/drop.json. Folders alone do not do for a pull request: GitHub unpacks a
+    single artifact without its name."""
     jobs = set()
     for path in Path(directory).rglob("drop.json"):
         top = path.parent.parent
-        if read_drop(path)["repeat"]:
-            jobs.add(top.parent.name if top.name == "adb-drops" else top.name)
+        drop = read_drop(path)
+        if drop["repeat"]:
+            jobs.add(drop.get("job") or (top.parent.name if top.name == "adb-drops" else top.name))
     return sorted(jobs)
 
 
@@ -295,7 +298,7 @@ def main(argv=None):
     earlier = [json.loads(other.read_text(encoding="utf-8")) for other in arguments.directory.parent.glob("*/drop.json") if other != path]
     checks = judge(arguments.directory, Path(arguments.argument), arguments.app, any(drop["repeat"] for drop in earlier))
     repeat = all(shown for _, shown, _ in checks)
-    drop = {"label": arguments.label, "repeat": repeat, "checks": checks}
+    drop = {"label": arguments.label, "job": os.environ.get("DROP_JOB", ""), "repeat": repeat, "checks": checks}
     path.write_text(json.dumps(drop, indent=1), encoding="utf-8")
     print("\n".join(drops_report([drop])).replace("the repeat did not end", "the repeat starts now"))
     if os.environ.get("GITHUB_ACTIONS") == "true":
