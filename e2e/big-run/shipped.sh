@@ -34,8 +34,9 @@ sh() {
       code=${BASH_REMATCH[1]}
       answer=${answer%$'\n'"end-of-look $code"}
       # A dumpsys that found no service or got no answer from it in time saw nothing either. It says so in
-      # its text and still ends with 0, and the callers would read "nothing there".
-      if [[ "$*" == "dumpsys "* ]] && { ((code != 0)) || [[ -z "${answer//[[:space:]]/}" || "$answer" == *"DUMP TIMEOUT"* || "$answer" == *"Can't find service"* ]]; }; then
+      # its text and still ends with 0, and the callers would read "nothing there". Only patterns that match:
+      # replacing in the dump of the notifications, 400 kB, takes bash 25 s (run 53090480184).
+      if [[ "$*" == "dumpsys "* ]] && { ((code != 0)) || [[ "$answer" != *[![:space:]]* || "$answer" == *"DUMP TIMEOUT"* || "$answer" == *"Can't find service"* ]]; }; then
         code="$code: $(grep -m 1 -E "DUMP TIMEOUT|Can't find service" <<< "$answer" || echo "no text")"
         break
       fi

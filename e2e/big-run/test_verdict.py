@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -560,7 +561,7 @@ n=$(cat calls 2> /dev/null || echo 0)
 echo $((n + 1)) > calls
 if ((n < LOST)); then printf '%s' "$HALF"; echo "adb: device offline" >&2; exit "$CODE"; fi
 pidof() { [[ $PIDS == none ]] && return 1; echo "$PIDS"; }
-dumpsys() { [[ $1 == nothing ]] && { echo "Can't find service: nothing"; return 0; }; [[ $1 == slow ]] && { echo half; echo "*** SERVICE 'slow' DUMP TIMEOUT (10000ms) EXPIRED ***"; return 0; }; [[ $1 == empty ]] && return 0; [[ $1 == broken ]] && { echo some; return 1; }; printf 'one\\r\\ntwo\\r\\n'; }
+dumpsys() { [[ $1 == nothing ]] && { echo "Can't find service: nothing"; return 0; }; [[ $1 == slow ]] && { echo half; echo "*** SERVICE 'slow' DUMP TIMEOUT (10000ms) EXPIRED ***"; return 0; }; [[ $1 == empty ]] && return 0; [[ $1 == long ]] && { yes 'uid=10216 userId=0 pkg=some.thing key=0 tag=null' | head -n 9000; return 0; }; [[ $1 == broken ]] && { echo some; return 1; }; printf 'one\\r\\ntwo\\r\\n'; }
 input() { echo tapped; }
 date() { echo "$CLOCK"; }
 su() { printf 'ExoPlayer:Playb'; }
@@ -601,6 +602,9 @@ check("without the phone's clock, or without the time of the death, a limit is o
 check("no answer at all is a failure, not \"none\"", (lambda a: a[:3] == ("", 1, 3) and "no whole answer" in a[3])(look("dumpsys notification", lost=9)))
 check("a dumpsys without its service, without an answer in time or without any text is a failure, though it ends with 0, and is not repeated",
       all(a[:3] == ("", 1, 1) and "no whole answer" in a[3] for a in (look(f"dumpsys {what}") for what in ("nothing", "slow", "empty", "broken"))))
+began = time.monotonic()
+check("a long dump is read at once, as a case has only seconds for it (run 53090480184)",
+      look("dumpsys long")[1:] == (0, 1, "") and time.monotonic() - began < 8)
 check("what is no look is never repeated", all(look(command, lost=1) == ("", 1, 1, "") for command in ("input tap 1 1", "dumpsys battery reset")))
 check("the clean-up after the last case looks too, outside any case", look("dumpsys power", lost=1, folder_of="out") == ("one\ntwo", 0, 2, ""))
 bounds_spec = importlib.util.spec_from_file_location("soak_bounds", HERE / "soak_bounds.py")
