@@ -10,6 +10,7 @@ import android.net.NetworkRequest
 import android.os.Handler
 import android.system.ErrnoException
 import android.system.OsConstants
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.core.stream.BindOutcome
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
 import io.github.sanieldous.napreceiver.core.stream.CameraRoute
@@ -125,8 +126,10 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
                 // The hotspot is no home network, but a camera in it may be back (F17). Android
                 // tells of it from Android 17 on.
                 HomeNetworks.Change.Came, HomeNetworks.Change.HotspotCame -> onHomeNetwork()
-                is HomeNetworks.Change.Went, is HomeNetworks.Change.HotspotWent ->
-                    if (networks.ends(network, change, hotspotWay, vpnOfWay != null)) onWayLost() else Unit
+                is HomeNetworks.Change.Went, is HomeNetworks.Change.HotspotWent -> {
+                    val told = change !is HomeNetworks.Change.HotspotWent || !Faults.hotspotLossNotTold
+                    if (told && networks.ends(network, change, hotspotWay, vpnOfWay != null)) onWayLost() else Unit
+                }
             }
         }
         following = runCatching { connectivity.registerNetworkCallback(request(), newCallback, handler) }
