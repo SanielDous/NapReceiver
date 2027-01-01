@@ -64,6 +64,8 @@ class Block:
     # LIFECYCLE_CASES); the versions of `apis` run every case.
     other_apis: list = field(default_factory=list)
     other_cases: str = ""
+    # Kind suite: cases of lifecycle.sh that run with the block, in a job of their own per version.
+    lifecycle_cases: str = ""
     # The shard whose job also runs the ear's probe of the real delay to the speaker, first and
     # last (EAR_CLASSES; e2e/README.md, "Images that report their play position late"); 0 for none.
     ear_shard: int = 0
@@ -131,7 +133,36 @@ BLOCKS = [
     Block(
         "release", "8", "Release build", "suite", sharded=True, build="release",
         arguments=[f"{RUNNER_ARGUMENT}.releaseSmoke=true"],
+        lifecycle_cases="update-to-minified",
     ),
+    # Block 9: the APK exactly as it ships (issue #417). R8 has renamed it, so no test attaches to it;
+    # the cases of block 3 judge it from outside (e2e/big-run/shipped.sh). The jobs are in SHIPPED.
+    Block("shipped", "9", "Shipped APK", "shipped", build="release"),
+]
+
+
+@dataclass
+class ShippedJob:
+    """One job of block 9."""
+    label: str
+    lifecycle_build: str  # LIFECYCLE_BUILD of lifecycle.sh
+    cases: str
+    apis: list = field(default_factory=lambda: [NEWEST])
+    repeats: bool = True
+    timeout: int = 150
+    soak_minutes: int = 0
+
+
+SHIPPED = [
+    # Not here: wedge, wedge-open and wedge-off (the next but one), update-from-release (block 8's
+    # update-to-minified), app-standby and battery-saver, which block 3 only records.
+    ShippedJob("lifecycle", "shipped", "kill crash takeover kill-under-alarm kill-camera-gone give-up-under-alarm "
+               "force-stop force-stop-reminder reboot reboot-off update-same doze"),
+    # The deaths under an alarm also on the versions that handle its notification differently, as in block 3.
+    ShippedJob("deaths under an alarm", "shipped", "kill-under-alarm give-up-under-alarm", apis=["33", "35"]),
+    # What only a switch for tests can cause, on a build with R8 that is debuggable by its manifest.
+    ShippedJob("wedge and alarm tone, on the build for tests", "r8-tests", "wedge wedge-open wedge-off wedge-tests alarm-tone-tests"),
+    ShippedJob("soak of one hour", "shipped", "soak", repeats=False, soak_minutes=60),
 ]
 
 # Classes that cannot run against the release build: it is not debuggable, so the switches for tests
@@ -185,7 +216,8 @@ def release_classes(root):
 
 def faults(root):
     """The faults of the counter-proof: name -> (targets, expected catchers). The expected text after
-    " | " is verdict.py's business; its words are no test names."""
+    " | " is verdict.py's business; its words are no test names. A fault of the target `shipped` is no
+    switch of the debug build but a file of rules for R8 (e2e/big-run/shipped-faults)."""
     result = {}
     switches = (root / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
     for line in (root / "e2e/big-run/faults.txt").read_text(encoding="utf-8").splitlines():
@@ -195,7 +227,10 @@ def faults(root):
         name, targets, *expected = line.partition(" | ")[0].split()
         if not re.fullmatch(r"[a-z-]+", name):  # what app/build.gradle.kts and check-no-faults.sh accept
             raise SystemExit(f"faults.txt: a fault name has only small letters and hyphens, not {name!r}")
-        if f'"counterproof:{name}"' not in switches:
+        if targets == "shipped":
+            if not (root / f"e2e/big-run/shipped-faults/{name}.pro").is_file():
+                raise SystemExit(f"faults.txt: no rules for the fault {name!r} in e2e/big-run/shipped-faults")
+        elif f'"counterproof:{name}"' not in switches:
             raise SystemExit(f"faults.txt: no switch in Faults.kt reads the fault {name!r}")
         result[name] = (targets.split(","), expected)
     return result
@@ -228,6 +263,9 @@ def job(block, api, shard, arguments, runs, fault="", label="", ear=False):
         "scope": f"{block.name if not fault else 'counter-proof'}@{api}",
         "ear": "true" if ear else "",
         "cases": "",
+        # Which build lifecycle.sh drives (LIFECYCLE_BUILD), and the length of the soak among its cases.
+        "lifecycle_build": "debug",
+        "soak_minutes": 0,
     }
 
 
@@ -352,6 +390,12 @@ def plan(arguments, root=HERE.parent.parent):
             for api in apis_override or block.apis + block.other_apis:
                 some = "" if api in block.apis else block.other_cases
                 jobs.append(dict(job(block, api, "", [], runs, label=some), cases=some))
+        elif block.kind == "shipped":
+            for item in SHIPPED:
+                jobs += [dict(job(block, api, "", [], runs if item.repeats else 1, label=item.label), kind="lifecycle",
+                              cases=item.cases, lifecycle_build=item.lifecycle_build, timeout=item.timeout,
+                              soak_minutes=item.soak_minutes)
+                         for api in item.apis if api in (apis_override or item.apis)]
         else:
             extra = []
             if name == "soak":
@@ -367,6 +411,10 @@ def plan(arguments, root=HERE.parent.parent):
                     f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest#anHourWithThePictureInTheSmallWindowLeavesNothingBehind",
                     f"{RUNNER_ARGUMENT}.soakMinutes=60", f"{RUNNER_ARGUMENT}.soakEventMinutes=2"]))
                     for item in suite_jobs(block, apis, shards, runs, root)]
+            # Not in a run narrowed to some tests or shards: it checks one finding.
+            if block.lifecycle_cases and not split(getattr(arguments, "tests", "")) and not split(arguments.shards):
+                jobs += [dict(job(block, api, "", [], runs, label=block.lifecycle_cases),
+                              kind="lifecycle", cases=block.lifecycle_cases, lifecycle_build="update") for api in apis]
 
     if "counter-proof" in chosen:
         known = faults(root)
@@ -385,6 +433,9 @@ def plan(arguments, root=HERE.parent.parent):
                 elif target == "lifecycle":
                     lifecycle = by_name["lifecycle"]
                     jobs.append(job(lifecycle, NEWEST, "", [], 1, fault))
+                elif target == "shipped":
+                    jobs.append(dict(job(by_name["shipped"], NEWEST, "", [], 1, fault), kind="lifecycle",
+                                     cases="kill-under-alarm", lifecycle_build="shipped"))
                 else:
                     raise SystemExit(f"fault {fault}: unknown target {target!r}")
     variants = variant_sets(getattr(arguments, "variants", ""))
@@ -422,8 +473,12 @@ def main(argv=None):
     print(f"blocks={' '.join(chosen)}")
     print("matrix=" + json.dumps({"include": jobs}, separators=(",", ":")))
     print(f"audible={'true' if 'audible' in called else 'false'}")
-    # The fault the job "Compile" builds with: one the run picked, else the newest.
-    picked = [item["fault"] for item in jobs if item["fault"]] or list(faults(HERE.parent.parent))
+    # Block 9 also hears the release build with R8 (audible-sound.yml, build release), on its one version.
+    heard = "shipped" in chosen and split(arguments.apis) in ([], ["37.2"])
+    print(f"audible_release={'true' if heard else 'false'}")
+    # The fault the job "Compile" builds with: one of the debug build that the run picked, else the newest.
+    picked = ([item["fault"] for item in jobs if item["fault"] and item["build"] == "debug"]
+              or [name for name, (targets, _) in faults(HERE.parent.parent).items() if targets != ["shipped"]])
     print(f"fault={picked[-1]}")
     print(f"summary=Blocks: {', '.join(chosen)}; {len(jobs)} jobs; each test {arguments.repeats} times "
           "(the soak and the counter-proof once).")

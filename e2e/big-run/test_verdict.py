@@ -445,6 +445,9 @@ with tempfile.TemporaryDirectory() as folder:
     with contextlib.redirect_stdout(io.StringIO()):
         green = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r.md"), "--audible-result", "success"])
         red = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r.md"), "--audible-result", "failure"])
+        release_red = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r9.md"), "--audible-release-result", "failure"])
+        release_green = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r9g.md"), "--audible-release-result", "success"])
+    check("the audible sound on the release build counts", release_red == 1 and release_green == 0)
     check("block 7 green in both is green", green == 0)
     check("block 7 red in audible-sound.yml is red in the report", red == 1 and "audible-sound.yml" in (root / "r.md").read_text(encoding="utf-8"))
 
@@ -464,7 +467,10 @@ root = HERE.parent.parent
 debug = (root / "app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
 release = (root / "app/src/release/kotlin/io/github/sanieldous/napreceiver/Faults.kt").read_text(encoding="utf-8")
 for fault in faults:
-    check(f"the debug Faults.kt knows {fault}", f'"counterproof:{fault}"' in debug)
+    if faults[fault][0] == ["shipped"]:
+        check(f"the rules for R8 of {fault} exist", (HERE / "shipped-faults" / f"{fault}.pro").is_file())
+    else:
+        check(f"the debug Faults.kt knows {fault}", f'"counterproof:{fault}"' in debug)
 for line in debug.splitlines():
     if line.strip().startswith("val ") and "counterproof:" in line:
         name = line.split()[1].rstrip(":")
@@ -530,6 +536,23 @@ check("a class with a switch for tests that carries a unit stays out of the rele
 switch = re.compile(r"\b\w+ForTests\w*\b")
 check("no class run against the release build names a switch for tests",
       [name for name in runnable if switch.search(plan.code_of(plan.test_classes(root / "app/src/androidTest")[name]))] == [])
+Arguments.blocks = "8"
+_, jobs = plan.plan(Arguments())
+check("block 8 also updates a release without R8 to the build as it ships, in one job (issue #417)",
+      [(job["kind"], job["build"], job["api"]) for job in jobs if job["cases"] == "update-to-minified"] == [("lifecycle", "release", "36")]
+      and all(job["kind"] == "suite" for job in jobs if not job["cases"]))
+Arguments.blocks = "9"
+_, jobs = plan.plan(Arguments())
+script = (HERE / "lifecycle.sh").read_text(encoding="utf-8") + (HERE / "shipped.sh").read_text(encoding="utf-8")
+check("block 9 runs the shipped APK, the deaths under an alarm also on 33 and 35 (issue #417)",
+      {job["api"] for job in jobs if "give-up-under-alarm" in job["cases"].split()} == {"33", "35", "36"}
+      and all(job["build"] == "release" and job["kind"] == "lifecycle" for job in jobs))
+check("every case of block 9 exists", [case for job in jobs for case in job["cases"].split() if f"case_{case}() {{" not in script] == [])
+check("no case that needs a switch for tests runs on the shipped APK",
+      not any(case.startswith("wedge") or case.endswith("-tests") for job in jobs if job["lifecycle_build"] == "shipped" for case in job["cases"].split()))
+check("the counter-proof of the shipped APK is a job on it",
+      [(job["build"], job["lifecycle_build"], job["cases"]) for job in plan.plan(type("A", (Arguments,), {"blocks": "counter-proof", "faults": "shipped-alarm-stripped"})())[1]]
+      == [("release", "shipped", "kill-under-alarm")])
 Arguments.blocks = "2"
 chosen, jobs = plan.plan(Arguments())
 check("a block by number", chosen == ["soak"] and len(jobs) == 2 and "soakMinutes=120" in jobs[0]["arguments"])

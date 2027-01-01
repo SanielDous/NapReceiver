@@ -3725,7 +3725,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(
             LOG_TAG,
             (if (afterUpdate) "started after an update of the app: " else "started again by Android after the process ended: ") +
-                decision.javaClass.simpleName + (crash?.let { ", last crash: ${it.line}" } ?: ""),
+                decision.logName + (crash?.let { ", last crash: ${it.line}" } ?: ""),
         )
         // The notices say "after an error in the app" only for a crash the app noted itself.
         val afterError = crash != null && !afterUpdate

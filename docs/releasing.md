@@ -5,7 +5,8 @@ NapReceiver is released by the workflow `.github/workflows/release.yml` with
 sections 12.3 and 12.7, and issue #33.
 
 **A GitHub release contains no app file.** It is the tag, the source code GitHub packs for every
-tag, and the release notes. The finished app will be available only through Google Play
+tag, the release notes, and the two [mapping files of R8](#r8-and-the-mapping-file). They hold names
+of the public source code and nothing anybody could install. The finished app will be available only through Google Play
 (decision of 12 December 2026, spec 12.3). The workflows for Play are in use since 17 December
 2026; they run only by hand, with the set-up in [Google Play](#google-play). Anybody can build the
 app from the source (see the [README](../README.md#building)).
@@ -18,12 +19,12 @@ Pull requests are squash-merged, so their titles become the commits on `main`
 1. Reads the commits since the last release tag and works out whether a new version is due
    (job **Work out the version**).
 2. If one is due, and only then: builds the `foss` release APK with that version, signs it with
-   the release key and checks it (version, valid signature, not the debug key) (job **Build and
+   the release key and checks it (version, R8 with its mapping file, valid signature, not the debug key) (job **Build and
    check the signed APK**). This build is a gate: if it or its checks fail, no tag and no release
    are created. The APK is not uploaded, neither to the release nor as a run artifact, and is
    deleted from the runner.
-3. Tags the commit (`v0.4.1`), and creates a GitHub release with the release notes (job
-   **Publish the release**). It stops before the tag if semantic-release now works out another
+3. Tags the commit (`v0.4.1`), creates a GitHub release with the release notes and attaches the
+   mapping files (job **Publish the release**). It stops before the tag if semantic-release now works out another
    version than the one that was built.
 
 **Who holds what.** The three steps are three jobs on fresh runners, so that the release tooling
@@ -90,6 +91,49 @@ shared debug key (debug). The pipeline passes the version as `-PappVersion=1.4.2
 through the environment variables `NAPRECEIVER_KEYSTORE_FILE`, `NAPRECEIVER_KEYSTORE_PASSWORD`,
 `NAPRECEIVER_KEY_ALIAS` and `NAPRECEIVER_KEY_PASSWORD`. A release build never falls back to the
 debug key.
+
+## R8 and the mapping file
+
+R8 shrinks, optimises and obfuscates the release build of both variants (issue #417, spec R11). The
+project's rules, each with its reason, are in `app/proguard-rules.pro`.
+
+Every build has its own mapping file, which turns the names in a stack trace back into those of the
+source. Its id (`pg_map_id`) stands in the file's head and in the DEX files of the build;
+`.github/release/check_mapping.py` checks that both agree. `.github/release/check_access.py` reads the
+finished code of an APK and refuses it when a class uses something that R8 left it no access to.
+
+| Where | Which | How long |
+|---|---|---|
+| In the App Bundle | `play`, for the crash reports in the Play Console. Nothing to upload by hand | with the version in Google Play |
+| GitHub release, `NapReceiver-<version>-play-mapping.txt.gz` and `…-foss-mapping.txt.gz` | `play` and `foss`, from the build of the release (decision of 31 December 2026) | for good |
+| Run of **Play: upload the app bundle**, artifact `napreceiver-mapping-play-<version>` | `play`, taken out of the very bundle; also from a dry run | 90 days |
+| Run of **Release**, artifact `napreceiver-mapping-<version>` | `foss` and `play` | 90 days (3 for a pull request) |
+
+`play-bundle.yml` stops, in a dry run too, when the bundle has no mapping file or that of another
+build. So it no longer builds a tag from before R8 (0.16.23, for one).
+
+The Play workflow builds the tag again. The file at the GitHub release fits that build as long as both
+carry the same `pg_map_id`; both runs print it ("R8 mapping …"). Should they ever differ, take the file
+of the Play run and attach it to the release by hand.
+
+### Read a stack trace of a release
+
+The first lines of a log that a user sends name the version and the variant. With the mapping file of
+that build and `retrace` from the Android SDK command-line tools:
+
+```sh
+gh release download v<version> --pattern '*-play-mapping.txt.gz'
+gunzip -c NapReceiver-<version>-play-mapping.txt.gz > mapping.txt
+retrace mapping.txt stacktrace.txt
+```
+
+The log's line about the last crash (F43) holds one place in a short form, without the app's package,
+for example `IllegalStateException at playback.a.b:455`. Write it as a stack trace first:
+
+```text
+java.lang.IllegalStateException
+    at io.github.sanieldous.napreceiver.playback.a.b(SourceFile:455)
+```
 
 ## Safety: three things must be in place
 
@@ -342,7 +386,7 @@ checked twice, and why a release is a draft by default, which waits until you ro
   `gradle-9.9.4-bin.zip.sha256` on services.gradle.org and the list on gradle.org.
 - **The bundle is checked before anything leaves the runner, and again before the upload**
   (`.github/play/verify-bundle.sh`): package name `io.github.sanieldous.napreceiver`, versionName
-  and versionCode from the tag (spec R3), not debuggable, signed with exactly one certificate, no
+  and versionCode from the tag (spec R3), not debuggable, built with R8 and with its mapping file inside, signed with exactly one certificate, no
   unsigned entries, not a debug certificate, and that certificate's SHA-256 equals the repository
   variable `PLAY_UPLOAD_CERT_SHA256`.
 - **Where the bundle goes.** In a dry run it never leaves the build runner. For a real upload it is
@@ -939,6 +983,8 @@ behind, by job:
   out another version than the one built): no tag. **Re-run failed jobs** runs only the publish
   job again, against the APK check that already passed for the same commit; the key is not needed
   again.
+- **Publish fails with "Mapping files missing"**: tag and release exist, only the two files are not
+  attached. **Re-run failed jobs** attaches them and changes nothing else.
 - **Publish fails after the tag** (semantic-release pushes the tag before it creates the GitHub
   release, so for example GitHub does not accept the release): the tag exists without a release.
   A re-run or a new run sees the tag and releases nothing, because for semantic-release the

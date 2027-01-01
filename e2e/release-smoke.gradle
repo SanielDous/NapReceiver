@@ -1,15 +1,147 @@
-// Init script of the job "Release build smoke" in ci.yml (review T2). The emulator tests build their
-// test APK against the debug build; this one builds it against the release build, so that
-// ReleaseSmokeTest runs in the release build of the app as it goes to Google Play. Android lets a
-// test instrument an app that is not debuggable when both carry the same signature: the job signs
-// the release build with the public debug key of the repository through the NAPRECEIVER_KEY*
-// variables, and the test APK is signed like the app it tests. No secret is involved, and nothing
-// built with this script leaves the runner. It never takes part in a real build.
+// Init script of the builds of e2e/release-tests.sh (review T2; the job "Release build smoke" of
+// ci.yml and block 8 of the big run). The emulator tests build their test APK against the debug
+// build; this one builds it against the release build, so that the tests run in the release build of
+// the app as it goes to Google Play. Android lets a test instrument an app that is not debuggable when
+// both carry the same signature: the jobs sign the release build with the public debug key of the
+// repository through the NAPRECEIVER_KEY* variables, and the test APK is signed like the app it tests.
+// No secret is involved, and nothing built with this script leaves the runner. It never takes part
+// in a real build.
+//
+// Switches for the release build with R8 (issue #417; e2e/release-tests.sh says why):
+//   -PreleaseWithoutR8=true         R8 off, every name as in the source
+//   -PreleaseTestKeepRules=<file>   R8 on, with these rules on top of the app's own
+//   -PreleaseTestDebuggable=true    debuggable by the finished manifest alone: the app's switches for
+//                                   tests work, and R8 still optimises (`debuggable` of the build type
+//                                   would turn that off)
+//   -PreleaseFault=<file>           R8 on, with rules that break the app on purpose, for the
+//                                   counter-proof (e2e/big-run/shipped-faults)
+// and the task :app:traceTestReferences, which writes such rules: it lists what the test APK uses of
+// the app, with the R8 of the Android Gradle plugin itself
+//   -PtraceTest=<test.apk> -PtraceOut=<file>, the APK built without R8. The app comes as the classes
+// that go into R8: for the side that is referred to, TraceReferences reads class files only and
+// takes an APK for empty, without a word.
+
+/** The classes of the app and of its libraries before R8, in one file. */
+abstract class AppClassesJar extends DefaultTask {
+    @Classpath
+    abstract ListProperty<RegularFile> getClassJars()
+
+    @Classpath
+    abstract ListProperty<Directory> getClassDirectories()
+
+    @OutputFile
+    abstract RegularFileProperty getJar()
+
+    @TaskAction
+    void pack() {
+        def names = new HashSet<String>()
+        jar.get().asFile.withOutputStream { file ->
+            def out = new java.util.zip.ZipOutputStream(file)
+            def add = { String name, InputStream content ->
+                if (!name.endsWith('.class') || name.startsWith('META-INF/') || name.endsWith('module-info.class')) return
+                if (!names.add(name)) return
+                out.putNextEntry(new java.util.zip.ZipEntry(name))
+                out << content
+                out.closeEntry()
+            }
+            classJars.get().each { source ->
+                new java.util.zip.ZipFile(source.asFile).withCloseable { zip ->
+                    zip.entries().each { entry -> zip.getInputStream(entry).withCloseable { add(entry.name, it) } }
+                }
+            }
+            classDirectories.get().each { source ->
+                def root = source.asFile
+                root.eachFileRecurse(groovy.io.FileType.FILES) { found ->
+                    found.withInputStream { add(root.toPath().relativize(found.toPath()).toString().replace('\\', '/'), it) }
+                }
+            }
+            out.finish()
+        }
+        if (names.isEmpty()) throw new GradleException('The app has no classes to trace against')
+        logger.lifecycle("Classes of the app and its libraries: ${names.size()}")
+    }
+}
+
+/** Writes android:debuggable="true" into the merged manifest. */
+abstract class DebuggableManifest extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getMergedManifest()
+
+    @OutputFile
+    abstract RegularFileProperty getDebuggableManifest()
+
+    @TaskAction
+    void write() {
+        def text = mergedManifest.get().asFile.getText('UTF-8')
+        if (text.contains('android:debuggable')) throw new GradleException('The manifest already says whether the app is debuggable')
+        def parts = text.split('<application(?=\\s)', -1)
+        if (parts.length != 2) throw new GradleException('Expected one <application> in the merged manifest')
+        debuggableManifest.get().asFile.setText(parts.join('<application android:debuggable="true"'), 'UTF-8')
+    }
+}
 
 allprojects {
     pluginManager.withPlugin('com.android.application') {
-        extensions.getByName('androidComponents').finalizeDsl { android ->
+        def components = extensions.getByName('androidComponents')
+        def withoutR8 = providers.gradleProperty('releaseWithoutR8').getOrElse('false') == 'true'
+        def keepRules = providers.gradleProperty('releaseTestKeepRules').getOrNull()
+        def fault = providers.gradleProperty('releaseFault').getOrNull()
+        components.finalizeDsl { android ->
             android.testBuildType = 'release'
+            def release = android.buildTypes.getByName('release')
+            if (withoutR8) {
+                release.minifyEnabled = false
+                release.shrinkResources = false
+            }
+            if (fault != null && !withoutR8) {
+                def rules = rootProject.file(fault)
+                if (!rules.isFile()) throw new GradleException("releaseFault: $rules is missing")
+                release.proguardFiles.add(rules)
+            }
+            if (keepRules != null) {
+                def rules = new File(keepRules)
+                if (!rules.isFile() || rules.length() == 0) {
+                    throw new GradleException("releaseTestKeepRules: $rules is missing or empty")
+                }
+                release.proguardFiles.add(rules)
+                release.testProguardFiles.add(rootProject.file('e2e/release-test-apk.pro'))
+            }
+        }
+        def loader = components.class.classLoader
+        def appClasses = tasks.register('traceAppClasses', AppClassesJar) { task ->
+            task.jar = layout.buildDirectory.file('trace-test-references/app-classes.jar')
+        }
+        def all = loader.loadClass('com.android.build.api.variant.ScopedArtifacts$Scope').getField('ALL').get(null)
+        def classes = loader.loadClass('com.android.build.api.artifact.ScopedArtifact$CLASSES').getField('INSTANCE').get(null)
+        components.onVariants(components.selector().withName('playRelease')) { variant ->
+            variant.artifacts.forScope(all).use(appClasses)
+                .toGet(classes, { it.classJars }, { it.classDirectories })
+        }
+        if (providers.gradleProperty('releaseTestDebuggable').getOrElse('false') == 'true') {
+            def manifest = loader.loadClass('com.android.build.api.artifact.SingleArtifact$MERGED_MANIFEST').getField('INSTANCE').get(null)
+            def debuggable = tasks.register('makeManifestDebuggable', DebuggableManifest)
+            components.onVariants(components.selector().withName('playRelease')) { variant ->
+                variant.artifacts.use(debuggable)
+                    .wiredWithFiles({ it.mergedManifest }, { it.debuggableManifest })
+                    .toTransform(manifest)
+            }
+        }
+        def r8 = loader.loadClass('com.android.tools.r8.tracereferences.TraceReferences')
+        def r8Jar = new File(r8.protectionDomain.codeSource.location.toURI())
+        tasks.register('traceTestReferences', JavaExec) { task ->
+            task.description = 'Writes keep rules for what the test APK uses of the app.'
+            task.inputs.files(appClasses)
+            task.classpath = files(r8Jar)
+            task.mainClass = 'com.android.tools.r8.tracereferences.TraceReferences'
+            task.argumentProviders.add({
+                // A reference to nothing in the app or in Android belongs to a library of the tests
+                // that is not there at run time either.
+                ['--keep-rules', '--map-diagnostics:MissingDefinitionsDiagnostic', 'error', 'info'] +
+                    components.sdkComponents.bootClasspath.get().collectMany { ['--lib', it.asFile.path] } +
+                    ['--target', appClasses.get().jar.get().asFile.path,
+                     '--source', providers.gradleProperty('traceTest').get(),
+                     '--output', providers.gradleProperty('traceOut').get()]
+            } as CommandLineArgumentProvider)
         }
     }
 }

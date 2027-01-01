@@ -152,7 +152,12 @@ android {
             buildConfigField("String", "FAULT", "\"${if (counterProof.isEmpty()) "" else "counterproof:$counterProof"}\"")
         }
         release {
-            isMinifyEnabled = false
+            // Issue #417, spec R11: R8 removes unused code and resources, optimises and obfuscates.
+            // What must keep its name, and why, is in proguard-rules.pro. No resource is looked up by
+            // name (no getIdentifier, no android.resource address), so unused ones can go; assets stay.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }

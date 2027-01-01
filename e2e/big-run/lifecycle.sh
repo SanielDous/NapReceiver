@@ -36,6 +36,12 @@
 #                        names the update and has no sound (F44)
 #   update-from-release  the debug build of the last release tag (LAST_RELEASE_APK) monitors, the
 #                        current build is installed over it: camera and settings survive, resumed (F44)
+#   update-to-minified   only in block 8 (LIFECYCLE_CASES): the release build of the last version before
+#                        R8 monitors (BEFORE_R8_APK), and the release build with R8, as it ships
+#                        (BUILDS/shipped.apk), is installed over it. Everything after the update is
+#                        looked at from outside, because no test can attach to a shrunk app: cameras,
+#                        credentials and settings, the alarm in the stored time, the settings screen
+#                        and a setting written anew (issue #417)
 #   doze                 screen off, unplugged, `deviceidle force-idle` for HOLD_S seconds: still
 #                        connected, no outage (N6)
 #   wedge                playback stuck in the process (test hook) while monitoring: the alarm, then,
@@ -61,10 +67,30 @@
 # shellcheck disable=SC2329
 set -uo pipefail
 
+# A late release that was built without R8 (issue #417). It stays: a phone can come from it, or
+# from an older one, at any time, and `prepare` can only drive a build whose names are not changed.
+before_r8=v0.16.23
+if [[ "${1:-}" == --before-r8 ]]; then
+  echo "$before_r8"
+  exit 0
+fi
+
 runs=$1
 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
-pkg=io.github.sanieldous.napreceiver.debug
+# The build the cases run on:
+#   debug      the debug build (block 3)
+#   shipped    the release build with R8, byte for byte as release-tests.sh leaves it (block 8, issue
+#              #417): no test attaches to it, every step is judged from outside (shipped.sh)
+#   r8-tests   the release build with R8 and rules for what the tests use, debuggable by its manifest
+#              alone: the switches for tests work in it, so it runs what `shipped` cannot (the wedge)
+#   update     only the case update-to-minified, which brings its own builds
+build=${LIFECYCLE_BUILD:-debug}
+case "$build" in
+  debug) pkg=io.github.sanieldous.napreceiver.debug ;;
+  shipped | r8-tests | update) pkg=io.github.sanieldous.napreceiver ;;
+  *) echo "::error::LIFECYCLE_BUILD must be debug, shipped, r8-tests or update, not '$build'."; exit 2 ;;
+esac
 runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
 steps=io.github.sanieldous.napreceiver.LifecycleSteps
 activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
@@ -72,6 +98,13 @@ app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
 read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash takeover kill-under-alarm give-up-under-alarm wedge wedge-open wedge-off force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+if [[ "$build" == shipped ]]; then app_apk=${BUILDS:?}/shipped.apk; fi
+# The name the results carry, so that the report tells the builds apart.
+case "$build" in
+  shipped) class=LifecycleShipped ;;
+  r8-tests) class=LifecycleR8 ;;
+  *) class=Lifecycle ;;
+esac
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -203,7 +236,9 @@ EOF2
 
 # The window in front, as uiautomator reads it, and a picture of it.
 screen() { # screen <label>
-  sh uiautomator dump /sdcard/bigrun-window.xml > /dev/null 2>&1
+  # Without the last one first: a dump that fails would leave it to be read as the window of now.
+  rm -f "$dir/window-$1.xml"
+  sh "rm -f /sdcard/bigrun-window.xml; uiautomator dump /sdcard/bigrun-window.xml" > /dev/null 2>&1
   a pull /sdcard/bigrun-window.xml "$dir/window-$1.xml" > /dev/null 2>&1
   a exec-out screencap -p > "$dir/screen-$1.png" 2> /dev/null
 }
@@ -498,9 +533,11 @@ ended_by_sigkill() { # ended_by_sigkill <pid>
 case_give-up-under-alarm() {
   # Android 14+ allows the alarm screen only to apps that may use full-screen notifications (F24).
   sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
-  # Android waits longer before each restart after repeated crashes; restore_device takes this back.
-  sh am service-restart-backoff disable "$pkg" > /dev/null 2>&1
   open_app && step prepare -e grace 10 -e detection 3 || return 1
+  # Android waits longer before each restart after repeated crashes, 30 minutes after the second one;
+  # restore_device takes this back. After the step: Android drops the exception when the app is
+  # installed anew, as the step does for the shipped build (run 53024285942).
+  sh am service-restart-backoff disable "$pkg" > "$dir/restart-backoff.txt" 2>&1
   to_background
   local round pid began=$SECONDS
   for round in 1 2; do
@@ -766,6 +803,216 @@ case_update-from-release() {
   step expectResumed -e after update
 }
 
+# --- the update to the release build with R8 (issue #417) ---
+
+# A stored file of the app, one value per line, sorted: the order in the file is that of a hash map.
+# The root shell of the test image reads it; a release build is not debuggable.
+stored() { sh su 0 cat "/data/data/$pkg/shared_prefs/$1.xml" | grep -E '<(string|int|long|boolean|float|set) ' | sed 's/^ *//' | sort; }
+
+# How often the camera was read since the time $1 (docker's clock is the runner's). It asks for user
+# name and password, so a reader proves credentials that could be decrypted.
+readers_since() { docker logs --since "$1" "$camera" 2>&1 | grep -c "is reading from path 'cam'"; }
+host_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# A player with the usage of an alarm that has started, of the app or, as Ringtone may do it, of SystemUI.
+alarm_plays() { local dump; dump=$(sh dumpsys audio | grep -E 'AudioPlaybackConfiguration .*usage=USAGE_ALARM'); grep -q 'state:started' <<< "$dump"; }
+
+wait_for() { # wait_for <seconds> <what> <command ...>
+  local limit=$1 what=$2 started=$SECONDS
+  shift 2
+  until "$@"; do
+    ((SECONDS - started < limit)) || { evidence "timeout"; screen "timeout"; fail "timed out after $limit s waiting until $what"; return 1; }
+    sleep 1
+  done
+  note "$what: after $((SECONDS - started)) s"
+}
+
+# The middle of what has this text or description in the window last looked at (window-tap.xml).
+middle_of() { # middle_of <text>
+  python3 -I - "$dir/window-tap.xml" "$1" <<'EOF3'
+import re, sys
+import xml.etree.ElementTree as ET
+try:
+    nodes = ET.parse(sys.argv[1]).getroot().iter("node")
+except (OSError, ET.ParseError):
+    nodes = []
+for node in nodes:
+    if sys.argv[2] in (node.get("text"), node.get("content-desc")):
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+        if right > left and bottom > top:
+            print((left + right) // 2, (top + bottom) // 2)
+            break
+EOF3
+}
+
+# Taps what has this text or description, scrolling down for it. 1 if it is not there.
+tap() { # tap <text>
+  local try at
+  for try in 1 2 3 4 5 6; do
+    screen "tap"
+    at=$(middle_of "$1")
+    if [[ -n "$at" ]]; then
+      sh input tap "$at" > /dev/null
+      note "tapped \"$1\" at $at"
+      sleep 2
+      return 0
+    fi
+    ((try > 1)) && sh input swipe 500 1400 500 700 400 > /dev/null
+    sleep 1
+  done
+  cp "$dir/window-tap.xml" "$dir/window-not-found.xml" 2> /dev/null
+  cp "$dir/screen-tap.png" "$dir/screen-not-found.png" 2> /dev/null
+  fail "\"$1\" is not on the screen (window-not-found.xml)"
+}
+
+notice_says() { # notice_says <text>: a notification of the app has it, whatever part of it
+  local dump
+  dump=$(notifications)
+  grep -qF "$1" <<< "$dump"
+}
+camera_is_read_since() { (($(readers_since "$1") > 0)); }
+alarm_rings() { has_notification 2 && alarm_plays; }
+alarm_is_over() { ! has_notification 2 && ! alarm_plays; }
+alarm_is_silent() { ! alarm_plays; }
+no_crash() {
+  timeout 60 adb logcat -d -b crash > "$dir/crash.txt" 2>&1
+  if grep -q "$pkg" "$dir/crash.txt"; then fail "the app crashed (crash.txt): $(grep -m 3 -A 3 "$pkg" "$dir/crash.txt" | tr '\n' ' ')"; fi
+}
+
+case_update-to-minified() {
+  update_to_minified
+  local result=$?
+  no_crash
+  timeout 60 adb logcat -d > "$dir/logcat-release.txt" 2>&1
+  camera_back
+  a uninstall "$pkg.test" > /dev/null 2>&1
+  a uninstall "$pkg" > /dev/null 2>&1
+  return "$result"
+}
+
+update_to_minified() {
+  local shipped=${BUILDS:?}/shipped.apk
+  [[ -f "${BEFORE_R8_APK:-}" ]] || { fail "no release build of $before_r8 (BEFORE_R8_APK)"; return 1; }
+  a uninstall "$pkg" > /dev/null 2>&1
+  a install "$BEFORE_R8_APK" > "$dir/install-old.txt" 2>&1 || { fail "could not install $before_r8: $(cat "$dir/install-old.txt")"; return 1; }
+  a install -r -t "$BUILDS/plain-test.apk" > "$dir/install-test.txt" 2>&1 || { fail "could not install the test: $(cat "$dir/install-test.txt")"; return 1; }
+  grant
+  sh appops set "$pkg" USE_FULL_SCREEN_INTENT allow > /dev/null 2>&1
+  note "installed the release build of $before_r8 ($(installed_version))"
+  # Detection 3 s and grace 10 s: an alarm after about 13 s, where the defaults give 35 s. And every
+  # setting that is stored as the name of an enum, away from its default.
+  open_app && step prepare -e grace 10 -e detection 3 -e names other || return 1
+  to_background
+  local pid cameras settings since
+  pid=$(app_pid)
+  evidence "before"
+  cameras=$(stored cameras)
+  settings=$(stored settings)
+  # The camera's address stands there without credentials, which are encrypted: nothing secret.
+  printf '%s\n' "$cameras" > "$dir/cameras-before.txt"
+  printf '%s\n' "$settings" > "$dir/settings-before.txt"
+  if ! grep -q 'ALWAYS_MAXIMUM' <<< "$settings" || ! grep -q '\.password"' <<< "$cameras"; then
+    fail "the stored files could not be read before the update; the case would prove nothing"
+    return 1
+  fi
+
+  since=$(host_now)
+  sleep 1
+  a install -r "$shipped" > "$dir/install.txt" 2>&1 || { fail "adb install -r of the shipped build failed: $(cat "$dir/install.txt")"; return 1; }
+  note "installed the release build with R8 over it ($(installed_version))"
+  wait_new_process "$pid" 90 "after the update" || return 1
+  wait_for 60 "the camera is read again with its user name and password" camera_is_read_since "$since" || return 1
+  wait_for 60 "\"Monitoring runs again\" stands (F44)" has_notification 7 || return 1
+  evidence "after"
+  notice_says "$(words notice_resumed_title)" || fail "F41: the notice does not say \"$(words notice_resumed_title)\""
+  notice_says "$(words notice_after_update)" || fail "F44: the notice does not name the update"
+  ! has_notification 2 || fail "an alarm stands after the update"
+  stored cameras > "$dir/cameras-after.txt"
+  stored settings > "$dir/settings-after.txt"
+  [[ "$(cat "$dir/cameras-after.txt")" == "$cameras" ]] || fail "the stored cameras changed with the update (cameras-before.txt, cameras-after.txt)"
+  [[ "$(cat "$dir/settings-after.txt")" == "$settings" ]] || fail "the stored settings changed with the update (settings-before.txt, settings-after.txt)"
+
+  # The alarm, in the stored time.
+  local cut rang
+  camera_away || { fail "the test camera did not stop"; return 1; }
+  cut=$SECONDS
+  wait_for 60 "the alarm rings and its notification stands" alarm_rings || return 1
+  rang=$((SECONDS - cut))
+  note "the alarm rang $rang s after the camera had gone"
+  # The camera is gone up to 2 s before the clock starts (docker stop -t 2); a look takes about a second.
+  ((rang >= 9)) || fail "the alarm came after $rang s, before detection time and grace period (3 + 10 s) were over"
+  ((rang <= 25)) || fail "the alarm came after $rang s, not after the stored 3 + 10 s (the defaults are 5 + 30 s)"
+  wait_for 10 "the alarm screen is in front (F24)" alarm_screen_in_front || return 1
+  screen "alarm"
+  tap "$(words action_acknowledge)" || return 1
+  wait_for 10 "the alarm is silent once acknowledged" alarm_is_silent || return 1
+  since=$(host_now)
+  camera_back || return 1
+  wait_for 60 "the camera is read again after the outage" camera_is_read_since "$since" || return 1
+  wait_for 30 "no alarm is left" alarm_is_over || return 1
+
+  # The screens, and a setting written anew by the renamed code: all others must be written as they were.
+  sh input keyevent KEYCODE_HOME > /dev/null
+  sh am force-stop "$pkg" > /dev/null
+  open_app || return 1
+  tap "$(words action_settings)" || return 1
+  screen "settings"
+  local expected
+  for expected in "Alarm after 10 s" "$(words settings_summary_full_volume)" "$(words settings_summary_calls_quieter)" "$(words settings_summary_noise_always)"; do
+    sees "$expected" || fail "the settings do not show \"$expected\" (window-settings.xml, window-settings-2.xml)"
+  done
+  tap "$(words settings_group_display)" || return 1
+  tap "$(words setting_theme_title)" || return 1
+  sleep 2
+  stored settings > "$dir/settings-written.txt"
+  local changed
+  changed=$(diff "$dir/settings-before.txt" "$dir/settings-written.txt" | grep '^[<>]')
+  note "written anew: $(tr '\n' ' ' <<< "$changed")"
+  [[ "$(grep -c '^' <<< "$changed")" == 2 && "$(grep -c 'name="theme"' <<< "$changed")" == 2 ]] ||
+    fail "the settings written by the build with R8 differ in more than the theme (settings-before.txt, settings-written.txt)"
+  [[ "$(stored cameras)" == "$cameras" ]] || fail "the stored cameras changed"
+}
+
+# Whether the settings list has the text in some row; it is longer than the window.
+sees() { # sees <text>
+  if [[ ! -f "$dir/window-settings-2.xml" ]]; then
+    sh input swipe 500 1500 500 600 400 > /dev/null
+    sleep 1
+    screen "settings-2"
+    sh input swipe 500 600 500 1700 400 > /dev/null
+    sleep 1
+  fi
+  grep -qF -- "$1" "$dir/window-settings.xml" "$dir/window-settings-2.xml"
+}
+
+# The instrumented tests of the wedge (scenarios of WedgedPlaybackE2eTest and StuckPlayerE2eTest) in one
+# run of the runner; only for the build r8-tests, the debug build runs them in its shards.
+# run_classes <class,class ...> [am instrument argument ...]: test classes of the app on the build as it
+# is installed, none skipped. The output is <case>.txt.
+run_classes() {
+  local classes=$1 output
+  shift
+  output=$(timeout 1500 adb shell am instrument -w -r "$@" -e class "$classes" "$runner" 2>&1)
+  output=${output//$'\r'/}
+  echo "$output" > "$dir/$case.txt"
+  note "$(tail -n 4 <<< "$output")"
+  if grep -qE 'INSTRUMENTATION_STATUS_CODE: -[34]' <<< "$output"; then fail "a test was skipped ($case.txt)"; return 1; fi
+  grep -qE '^OK \([1-9][0-9]* tests?\)' <<< "$output" || fail "tests failed ($case.txt): $(grep -m 5 -E '^(INSTRUMENTATION_STATUS: stack=|There was|[0-9]+\) )' <<< "$output")"
+}
+
+# Left out: aQuietCameraWithAHealthyPlayerDoesNotAlarm proves by PlayerProbe that the player stood
+# ready, and a release build has only a stub of it that knows no player (run 53024285942).
+case_wedge-tests() {
+  run_classes "io.github.sanieldous.napreceiver.WedgedPlaybackE2eTest,io.github.sanieldous.napreceiver.StuckPlayerE2eTest" \
+    -e notClass "io.github.sanieldous.napreceiver.StuckPlayerE2eTest#aQuietCameraWithAHealthyPlayerDoesNotAlarm"
+}
+
+# Issue #414: what the alarm says when its tone does not play, and a rewrite that Android lost.
+case_alarm-tone-tests() { run_classes "io.github.sanieldous.napreceiver.AlarmToneMissingE2eTest"; }
+
+# shellcheck source=e2e/big-run/shipped.sh
+if [[ "$build" == shipped ]]; then source "$here/shipped.sh"; fi
+
 # hold_in <what> <command to enter> <command to check>: screen off, unplugged, the state for $hold s.
 hold_in() {
   local what=$1 enter=$2 check=$3 waited=0
@@ -843,14 +1090,15 @@ run_case() { # in a subshell
 
 # --- the runs ------------------------------------------------------------------------------------
 
-write_results() { # write_results <run dir> <case> ...
+write_results() { # write_results <run dir> <class> <case> ...
   python3 -I - "$@" <<'EOF'
 import sys
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 run = Path(sys.argv[1])
-cases = sys.argv[2:]
+group = "io.github.sanieldous.napreceiver." + sys.argv[2]
+cases = sys.argv[3:]
 parts, failures, total = [], 0, 0.0
 for case in cases:
     folder = run / "evidence" / case
@@ -866,12 +1114,12 @@ for case in cases:
         failures += 1
         body += f"<failure message={quoteattr(failure.splitlines()[0][:300])}>{escape(failure)}</failure>"
     body += f"<system-out>{escape(out)}</system-out>"
-    parts.append(f'<testcase classname="io.github.sanieldous.napreceiver.Lifecycle" name={quoteattr(case)} time="{seconds:.1f}">{body}</testcase>')
+    parts.append(f'<testcase classname="{group}" name={quoteattr(case)} time="{seconds:.1f}">{body}</testcase>')
 results = run / "results"
 results.mkdir(parents=True, exist_ok=True)
 (results / "TEST-lifecycle.xml").write_text(
     '<?xml version="1.0" encoding="UTF-8"?>\n'
-    f'<testsuite name="io.github.sanieldous.napreceiver.Lifecycle" tests="{len(cases)}" failures="{failures}" errors="0" skipped="0" time="{total:.1f}">\n'
+    f'<testsuite name="{group}" tests="{len(cases)}" failures="{failures}" errors="0" skipped="0" time="{total:.1f}">\n'
     + "\n".join(parts) + "\n</testsuite>\n",
     encoding="utf-8",
 )
@@ -879,8 +1127,16 @@ print(f"{len(cases)} cases, {failures} failed")
 EOF
 }
 
-a install -r -t "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
-a install -r -t "$test_apk" || { echo "::error::Could not install the tests."; exit 1; }
+if [[ "$build" == update ]]; then
+  # The case installs its own builds, and nothing of $app_apk is there to clean.
+  clean_app() { :; }
+elif [[ "$build" == shipped ]]; then
+  # The steps bring the test APK only to store the camera (outside_prepare).
+  a install -r "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
+else
+  a install -r -t "$app_apk" || { echo "::error::Could not install the app."; exit 1; }
+  a install -r -t "$test_apk" || { echo "::error::Could not install the tests."; exit 1; }
+fi
 current_version=$(installed_version)
 echo "Installed the current build ($current_version)."
 bash "$here/../quiet-emulator.sh"
@@ -900,7 +1156,7 @@ for k in $(seq 1 "$runs"); do
     echo "$((SECONDS - started))" > "$run/evidence/$c/seconds"
     echo "--- $c: $( [[ "$(cat "$run/evidence/$c/result")" == 0 ]] && echo passed || echo FAILED) in $((SECONDS - started)) s"
   done
-  write_results "$run" "${cases[@]}"
+  write_results "$run" "$class" "${cases[@]}"
   if grep -q '<failure' "$run/results/TEST-lifecycle.xml"; then
     echo 1 > "$run/status"
     status=1

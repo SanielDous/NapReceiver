@@ -134,6 +134,13 @@ jobs:
         run: |
           shellcheck .github/release/version-code.sh .github/release/test-scripts.sh .github/release/last-tag.sh
           bash .github/release/test-scripts.sh
+      # Issue #417: the mapping file of a release belongs to its code.
+      - name: Check the check of the mapping file
+        run: |
+          shellcheck .github/release/verify-apk.sh .github/release/pack-mapping.sh e2e/release-tests.sh
+          python3 -I .github/release/test_check_resources.py
+          python3 -I .github/release/test_check_mapping.py
+          python3 -I .github/release/test_check_access.py
 
   fast:
     name: Unit tests
@@ -356,7 +363,7 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request' &&
       (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       # The highest version the scheme of spec R3 allows: the check of the APK below compares
       # Gradle's versionCode with .github/release/version-code.sh (review T3).
@@ -365,8 +372,9 @@ jobs:
       NAPRECEIVER_KEYSTORE_PASSWORD: android
       NAPRECEIVER_KEY_ALIAS: androiddebugkey
       NAPRECEIVER_KEY_PASSWORD: android
+      # Where e2e/release-tests.sh leaves its builds: the APK as it ships (R8) among them.
+      BUILDS: ${{ github.workspace }}/release-tests
       GRADLE_ARGS: >-
-        --init-script e2e/release-smoke.gradle
         --init-script .github/actions/e2e-prepare/resolve-test-platform.gradle --console=plain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -384,16 +392,15 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Build the release app and its test
         # GRADLE_ARGS is unquoted on purpose: it holds several arguments.
-        run: >-
-          ./gradlew :app:assemblePlayRelease :app:assemblePlayReleaseAndroidTest :app:resolveTestPlatform
-          -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS
+        # The script also checks that the APK as it ships was built with R8 (issue #417).
+        run: bash e2e/release-tests.sh "$BUILDS" -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS
       - name: Check the release build has no probe of the player
-        run: bash e2e/check-no-probe.sh app/build/outputs/apk/play/release/*.apk
+        run: bash e2e/check-no-probe.sh "$BUILDS/shipped.apk" app/build/outputs/apk/play/release/*.apk
       - name: Check the versionCode of the build and of the scripts agree
         run: |
           expected=$(bash .github/release/version-code.sh "$SMOKE_VERSION")
           build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          badging=$("$build_tools/aapt2" dump badging app/build/outputs/apk/play/release/*.apk | head -n 1)
+          badging=$("$build_tools/aapt2" dump badging "$BUILDS/shipped.apk" | head -n 1)
           echo "$badging"
           [[ "$badging" == *"package: name='io.github.sanieldous.napreceiver' versionCode='$expected' versionName='$SMOKE_VERSION'"* ]] || {
             echo "::error::Gradle and .github/release/version-code.sh disagree on the versionCode of $SMOKE_VERSION ($expected)."
@@ -412,7 +419,7 @@ jobs:
           echo "Gradle and the scripts agree: $SMOKE_VERSION -> $expected, 0.100.0 refused."
       # The counter-proof of the big run has switches in debug builds only (Faults.kt).
       - name: Check that the release build carries no fault of the counter-proof
-        run: bash e2e/big-run/check-no-faults.sh release app/build/outputs/apk/play/release/*.apk
+        run: bash e2e/big-run/check-no-faults.sh release "$BUILDS/shipped.apk" app/build/outputs/apk/play/release/*.apk
       - name: Start the test camera
         run: bash e2e/start-camera.sh
       # The audio path's packages come from a cache keyed on the runner image, so that a crawling
@@ -455,7 +462,8 @@ jobs:
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
             bash e2e/watch-sheds.sh shed-watch
-            ./gradlew :app:connectedPlayReleaseAndroidTest --offline -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ReleaseSmokeTest -Pandroid.testInstrumentationRunnerArguments.releaseSmoke=true && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
+            ./gradlew :app:connectedPlayReleaseAndroidTest --offline -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS --init-script e2e/release-smoke.gradle "$(cat "$BUILDS/gradle-args")" -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ReleaseSmokeTest -Pandroid.testInstrumentationRunnerArguments.releaseSmoke=true && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
+            LIFECYCLE_BUILD=shipped LIFECYCLE_CASES=open bash e2e/big-run/lifecycle.sh 1 shipped-open
       - name: List the failed tests
         if: always()
         run: python3 -I e2e/junit-summary.py "Release build smoke" app/build/outputs/androidTest-results/
@@ -479,6 +487,7 @@ jobs:
             app/build/outputs/androidTest-results/
             camera.log
             shed-watch/
+            shipped-open/
           if-no-files-found: warn
 
   # The required check. It passes when every shard passed, or when the shards were skipped because

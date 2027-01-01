@@ -4,6 +4,10 @@
 #   verify-apk.sh <version> <signed|unsigned>
 #
 # - versionName and versionCode match the version (spec R3: 1.4.2 -> 10402).
+# - it was built with R8, and the mapping file beside it belongs to its code (issue #417, spec R11);
+#   that file is copied to build/mapping/NapReceiver-<version>-foss-mapping.txt.
+# - no code in it uses a class, method or field it has no access to after R8 (check_access.py).
+# - the languages, icons and layouts of the sources are still in it (check_resources.py).
 # - signed: the APK carries a valid v2/v3 signature, and it is not the debug key.
 # - unsigned: the APK carries no signature at all.
 set -euo pipefail
@@ -19,7 +23,7 @@ if (( ${#apks[@]} != 1 )); then
 fi
 apk="${apks[0]}"
 
-build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+build_tools="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -n 1)"
 
 expected_code=$(bash "$(dirname "$0")/version-code.sh" "$version") || {
   echo "::error::Version $version has no versionCode (spec R3)"
@@ -32,6 +36,12 @@ if [[ "$badging" != *"versionCode='$expected_code' versionName='$version'"* ]]; 
   echo "::error::$apk does not carry versionName $version and versionCode $expected_code"
   exit 1
 fi
+
+mkdir -p build/mapping
+python3 -I "$(dirname "$0")/check_mapping.py" "$apk" app/build/outputs/mapping/fossRelease/mapping.txt \
+  --out "build/mapping/NapReceiver-$version-foss-mapping.txt" || exit 1
+python3 -I "$(dirname "$0")/check_access.py" "$apk" || exit 1
+python3 -I "$(dirname "$0")/check_resources.py" "$apk" || exit 1
 
 if [[ "$mode" == signed ]]; then
   certs="$("$build_tools/apksigner" verify --verbose --print-certs "$apk")"

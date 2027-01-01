@@ -940,6 +940,15 @@ def command_report(arguments):
                   "more audio driver errors than the bound in a passing run, or a test that failed while the ear listened).", ""]
         red = True
 
+    # The same tests on the release build with R8 (block 9), judged by audible-sound.yml alone.
+    release_heard = getattr(arguments, "audible_release_result", "")
+    if release_heard == "success":
+        lines += ["- Block 9: the audible sound on the release build with R8 passed (`audible-sound.yml`).", ""]
+    elif release_heard not in ("", "skipped"):
+        lines += [f"- **Block 9: the audible sound on the release build with R8 ended `{release_heard}`** "
+                  "(see its job).", ""]
+        red = True
+
     # Per block.
     normal = [job for job in jobs if not job["meta"]["fault"]]
     lines += ["| Job | Verdict | Tests | Failed | Flaky | Skipped | Incomplete | Known failures |",
@@ -1160,6 +1169,8 @@ def main(argv=None):
     report.add_argument("--narrowed", action="store_true")
     # needs.audible.result of big-run.yml, when block 7 was planned.
     report.add_argument("--audible-result", default="")
+    # needs.audible-release.result, when block 9 was planned.
+    report.add_argument("--audible-release-result", default="")
     arguments = parser.parse_args(argv)
     return command_job(arguments) if arguments.command == "job" else command_report(arguments)
 
