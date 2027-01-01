@@ -78,7 +78,8 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
         if (where.networks.isEmpty()) {
             val problem = when {
                 where.hotspotBehindVpn -> SearchProblem.HOTSPOT_BEHIND_VPN
-                homeNetwork.onlyThroughVpn() -> SearchProblem.THROUGH_VPN
+                // With a hotspot the search cannot look in, the camera may be there and not behind the VPN.
+                homeNetwork.onlyThroughVpn() && !homeNetwork.hasHotspot() -> SearchProblem.THROUGH_VPN
                 else -> SearchProblem.NO_WIFI
             }
             send(SearchState(finished = true, problem = problem))
@@ -106,7 +107,7 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
                         launch {
                             askOnvif(network, sockets) { device ->
                                 // Only devices of this network; see WsDiscovery.parseAnswer.
-                                if (network.range.holds(device.host)) report { add(device) }
+                                network.range.believed(device)?.let { report { add(it) } }
                             }
                         }
                         launch { askPorts(network, sockets) { host, port -> report { addRtspPort(host, port) } } }

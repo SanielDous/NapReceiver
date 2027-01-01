@@ -93,7 +93,7 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
             val asked = homeNetwork.forQuestionsTo(host)
             if (asked.hotspotBehindVpn) return@withContext StreamsResult.HotspotBehindVpn
             val home = asked.network
-                ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
+                ?: return@withContext noNetworkFor(homeNetwork)
             // F36: names are looked up in the home network too. The address found here is the one
             // every request goes to, so a name cannot point somewhere else a moment later.
             val address = home.ipv4Of(host)
@@ -204,4 +204,14 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
         val USUAL_PORTS = listOf(80, 2020, 8000, 8080, 8899)
         val HTTP_ADDRESS = Regex("^http://[^/:?#\\[\\]@]+(?::(\\d{1,5}))?(/[^?#]*)?(?:[?#].*)?$", RegexOption.IGNORE_CASE)
     }
+}
+
+/**
+ * F37: why a camera is asked nowhere: it is reached only through a VPN app, or the phone has a
+ * hotspot and the camera is not in it, or the phone is in no network at all.
+ */
+internal fun noNetworkFor(homeNetwork: HomeNetwork): StreamsResult = when {
+    homeNetwork.onlyThroughVpn() -> StreamsResult.ThroughVpn
+    homeNetwork.hasHotspot() -> StreamsResult.OutsideHomeNetwork
+    else -> StreamsResult.NoWifi
 }

@@ -343,6 +343,16 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         }
     }
 
+    /**
+     * Whether the phone has a hotspot by the rule for a typed address ([HomeNetworkRule.hotspots]),
+     * searched or not. Only for the text shown where there is no network to search or ask in.
+     */
+    fun hasHotspot(): Boolean {
+        val networks = phoneNetworks() ?: return false
+        val interfaces = HomeNetworkRule.hotspotInterfaces(networks) + localInterfaces()
+        return HomeNetworkRule.hotspots(interfaces, HomeNetworkRule.foreignInterfaces(networks)).isNotEmpty()
+    }
+
     /** The home network for the search (F36), never the hotspot. Null if there is none or a VPN blocks it. */
     fun homeForSearch(): HomeNetwork.Found? {
         val candidates = candidates()

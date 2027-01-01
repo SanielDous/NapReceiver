@@ -187,6 +187,25 @@ class SearchRangeTest {
         }
     }
 
+    /**
+     * F38: one camera with an entry for the home and one for the hotspot. With its id, the entry for
+     * the hotspot, started at home, would be moved to the address at home and be lost for the next trip.
+     */
+    @Test
+    fun `a camera found in the hotspot comes without the id that would move it`() {
+        fun device(host: String) = OnvifDevice(host = host, deviceId = "urn:uuid:1", name = "Camera", model = "M", serviceAddresses = listOf("http://$host/"))
+        val inHotspot = hotspots(wifi, hotspotNetwork).single()
+        val found = inHotspot.believed(device("192.168.43.10"))
+        assertEquals(device("192.168.43.10").copy(deviceId = ""), found)
+        val policy = RelocationPolicy()
+        assertFalse(policy.due(hasDeviceId = found?.deviceId.orEmpty().isNotEmpty(), attempt = 10, refused = false, nowMs = 0))
+        assertEquals(null, inHotspot.believed(device("192.168.1.10")))
+        // At home it keeps it.
+        val atHome = SearchRange.home("192.168.1.20", 24)
+        assertEquals(device("192.168.1.10"), atHome.believed(device("192.168.1.10")))
+        assertEquals(null, atHome.believed(device("192.168.43.10")))
+    }
+
     @Test
     fun `the home network is searched as before`() {
         val range = SearchRange.home("10.20.30.40", 16)

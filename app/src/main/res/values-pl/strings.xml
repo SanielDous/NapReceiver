@@ -314,7 +314,7 @@
     <string name="camera_search_title">Kamery w twojej sieci</string>
     <string name="camera_search_running">Wyszukiwanie, najwyżej dziesięć sekund…</string>
     <string name="camera_search_nothing">Nie znaleziono żadnej kamery. Niektóre kamery odpowiadają dopiero po włączeniu RTSP lub ONVIF w aplikacji producenta. Ukrywa je też sieć Wi-Fi dla gości, która oddziela urządzenia od siebie. Adres możesz też wpisać ręcznie.</string>
-    <string name="camera_search_through_vpn">Wyszukiwanie i zapytania do kamery działają tylko w sieci Wi-Fi, w której jest telefon, i we własnym hotspocie telefonu, a nie przez aplikację VPN – a telefon łączy się teraz z kamerą tylko przez aplikację VPN. Wpisz adres ręcznie albo spróbuj ponownie w sieci Wi-Fi kamery.</string>
+    <string name="camera_search_through_vpn">Wyszukiwanie i zapytania do kamery nie przechodzą przez aplikację VPN – a telefon łączy się teraz z kamerą tylko przez aplikację VPN. Wpisz adres ręcznie albo spróbuj ponownie w sieci Wi-Fi kamery.</string>
     <string name="camera_search_no_wifi">Telefon nie jest połączony z Wi-Fi i nie ma własnego hotspotu, który aplikacja mogłaby przeszukać.</string>
     <string name="camera_hotspot_behind_vpn">Aplikacja VPN na telefonie nie pozwala aplikacji szukać kamery we własnym hotspocie telefonu ani pytać jej o strumienie. Jeśli twoja kamera tam jest, wyłącz aplikację VPN, wyklucz w niej NapReceiver (w wielu aplikacjach ta opcja to wykluczanie aplikacji lub split tunneling) albo wpisz adres strumienia ręcznie.</string>
     <string name="camera_search_unnamed">Kamera bez nazwy</string>
@@ -500,7 +500,7 @@
     <string name="settings_test_alarm_bar">Alarm testowy dzwoni</string>
     <string name="settings_group_connection">Połączenie z kamerą</string>
     <string name="setting_vpn_mobile_title">Łącz się z kamerą także przez aplikację VPN na danych mobilnych</string>
-    <string name="setting_vpn_mobile_text">Wyłączone: aplikacja łączy się z kamerą tylko przez Wi-Fi, kabel sieciowy lub własny hotspot telefonu. Włączone: gdy żadna z tych dróg nie jest dostępna, połączenie idzie przez aplikację VPN, na przykład z innego miejsca do twojej sieci domowej. Wyszukiwanie i zapytania do kamery nadal działają tylko w Wi-Fi i we własnym hotspocie telefonu. W obcej sieci Wi-Fi aplikacja łączy się z dowolnym urządzeniem, które ma tam adres kamery, z VPN czy bez: nie potrafi odróżnić tej sieci Wi-Fi od twojej.</string>
+    <string name="setting_vpn_mobile_text">Wyłączone: aplikacja łączy się z kamerą tylko przez Wi-Fi, kabel sieciowy lub własny hotspot telefonu. Włączone: gdy żadna z tych dróg nie jest dostępna, połączenie idzie przez aplikację VPN, na przykład z innego miejsca do twojej sieci domowej. Wyszukiwanie i zapytania do kamery nigdy nie przechodzą przez aplikację VPN. W obcej sieci Wi-Fi aplikacja łączy się z dowolnym urządzeniem, które ma tam adres kamery, z VPN czy bez: nie potrafi odróżnić tej sieci Wi-Fi od twojej.</string>
     <string name="setting_vpn_mobile_running">Monitorowanie działa: ten przełącznik dotyczy trwającego monitorowania od następnej próby połączenia, zarówno włączony, jak i wyłączony. Istniejące połączenie pozostaje bez zmian.</string>
     <string name="setting_vpn_mobile_warning">Włączone: obraz, dźwięk oraz dane logowania do kamery mogą przechodzić przez tunel aplikacji VPN w sieci komórkowej. Bez aplikacji VPN NapReceiver nigdy nie używa danych mobilnych.</string>
     <string name="setting_vpn_mobile_confirm_title">Łączyć się przez aplikację VPN na danych mobilnych?</string>

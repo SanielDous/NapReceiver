@@ -109,6 +109,9 @@ class HomeNetwork(context: Context) {
      */
     fun onlyThroughVpn(): Boolean = runCatching { routes.onlyThroughVpnOverMobileData() }.getOrDefault(false)
 
+    /** Whether the phone has a hotspot of its own, also one the search does not look in (F36). */
+    fun hasHotspot(): Boolean = runCatching { routes.hasHotspot() }.getOrDefault(false)
+
     private companion object {
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

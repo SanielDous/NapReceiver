@@ -34,7 +34,7 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
         val asked = homeNetwork.forQuestionsTo(host)
         if (asked.hotspotBehindVpn) return@withContext StreamsResult.HotspotBehindVpn
         val home = asked.network
-            ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
+            ?: return@withContext noNetworkFor(homeNetwork)
         val address = home.ipv4Of(host)
         val addressText = address?.hostAddress
         if (address == null || addressText == null ||

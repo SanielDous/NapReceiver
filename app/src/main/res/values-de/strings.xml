@@ -308,7 +308,7 @@
     <string name="camera_search_title">Kameras in deinem Netz</string>
     <string name="camera_search_running">Suche läuft, höchstens zehn Sekunden …</string>
     <string name="camera_search_nothing">Keine Kamera gefunden. Manche Kameras antworten erst, wenn RTSP oder ONVIF in der App des Herstellers eingeschaltet ist. Auch ein Gäste-WLAN, das Geräte voneinander trennt, verbirgt sie. Du kannst die Adresse auch von Hand eingeben.</string>
-    <string name="camera_search_through_vpn">Suche und Fragen an die Kamera gehen nur im WLAN, in dem das Handy ist, und im eigenen Hotspot des Handys, nicht durch eine VPN-App – und das Handy erreicht die Kamera gerade nur durch die VPN-App. Gib die Adresse von Hand ein oder versuche es im WLAN der Kamera.</string>
+    <string name="camera_search_through_vpn">Suche und Fragen an die Kamera gehen nicht durch eine VPN-App – und das Handy erreicht die Kamera gerade nur durch die VPN-App. Gib die Adresse von Hand ein oder versuche es im WLAN der Kamera.</string>
     <string name="camera_search_no_wifi">Das Handy ist in keinem WLAN und hat keinen eigenen Hotspot, den die App durchsuchen kann.</string>
     <string name="camera_hotspot_behind_vpn">Eine VPN-App auf dem Handy verhindert, dass die App eine Kamera im eigenen Hotspot des Handys sucht oder nach ihren Streams fragt. Ist deine Kamera dort, schalte die VPN-App aus, nimm NapReceiver in ihr aus (oft „Apps ausschließen“ oder „Split-Tunneling“) oder trage die Adresse des Streams von Hand ein.</string>
     <string name="camera_search_unnamed">Kamera ohne Namen</string>
@@ -485,7 +485,7 @@
     <string name="settings_test_alarm_bar">Probealarm läuft</string>
     <string name="settings_group_connection">Verbindung zur Kamera</string>
     <string name="setting_vpn_mobile_title">Kamera auch durch eine VPN-App über mobile Daten erreichen</string>
-    <string name="setting_vpn_mobile_text">Aus: Die App verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys. An: Gibt es keinen dieser Wege, geht die Verbindung durch eine VPN-App, etwa von unterwegs in dein Heimnetz. Suche und Fragen an die Kamera gehen weiter nur im WLAN und im eigenen Hotspot. In einem fremden WLAN verbindet sich die App mit dem Gerät, das dort die Adresse der Kamera hat, ob VPN oder nicht: Sie kann dieses WLAN nicht von deinem unterscheiden.</string>
+    <string name="setting_vpn_mobile_text">Aus: Die App verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys. An: Gibt es keinen dieser Wege, geht die Verbindung durch eine VPN-App, etwa von unterwegs in dein Heimnetz. Suche und Fragen an die Kamera gehen nie durch die VPN-App. In einem fremden WLAN verbindet sich die App mit dem Gerät, das dort die Adresse der Kamera hat, ob VPN oder nicht: Sie kann dieses WLAN nicht von deinem unterscheiden.</string>
     <string name="setting_vpn_mobile_running">Die Überwachung läuft: Dieser Schalter gilt für die laufende Überwachung ab dem nächsten Verbindungsaufbau, an wie aus. Eine bestehende Verbindung bleibt.</string>
     <string name="setting_vpn_mobile_warning">An: Bild, Ton und die Anmeldung bei der Kamera können durch den Tunnel der VPN-App über das Mobilfunknetz gehen. Ohne VPN-App nutzt die App nie mobile Daten.</string>
     <string name="setting_vpn_mobile_confirm_title">Durch eine VPN-App über mobile Daten verbinden?</string>

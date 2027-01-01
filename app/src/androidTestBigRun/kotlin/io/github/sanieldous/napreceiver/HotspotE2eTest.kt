@@ -94,12 +94,19 @@ class HotspotE2eTest {
             Cleanup.stopMonitoring(context)
         } finally {
             try {
-                if (vpn) stopVpn()
-                relay?.close()
-                onvif?.close()
-                camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
-                closeHotspot()
-                Phone.shell("su 0 svc wifi enable")
+                try {
+                    if (vpn) stopVpn()
+                } finally {
+                    // Also with a VPN that did not go: what comes after needs the phone as it was.
+                    relay?.close()
+                    onvif?.close()
+                    camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
+                    try {
+                        closeHotspot()
+                    } finally {
+                        Phone.shell("su 0 svc wifi enable")
+                    }
+                }
                 // What comes after must not run over mobile data.
                 waitFor("the Wi-Fi is back and the default network", NETWORK_MS) { wifi().let { it != null && it == connectivity.activeNetwork } }
                 waitFor("the test camera answers over the Wi-Fi", NETWORK_MS) { cameraAnswers() }
@@ -204,6 +211,7 @@ class HotspotE2eTest {
         assertEquals("by its RTSP port, $seen", listOf(SEARCHED_PORT), found.rtspPorts)
         assertTrue("by the question to all devices, asked ${onvif?.questions} times, $seen", found.onvif)
         assertEquals("with its name, $seen", OnvifCamera.NAME, found.name)
+        assertEquals("without the id it gave, so that it is not moved to a home address later (F38), $seen", "", found.deviceId)
         assertEquals("the search ran, $seen", null, end.problem)
         assertTrue("the search ended after ten seconds, $seen", end.finished && took < SEARCH_MS + AT_ONCE_MS)
         assertTrue("the log says where it searched, $seen", "camera search in: the phone's own hotspot" in DiagnosticLog.text())
@@ -232,7 +240,7 @@ class HotspotE2eTest {
         waitFor("the camera was asked for a usual path", AT_ONCE_MS) { checkNotNull(relay).rtsp.size > before }
         // An address outside is still refused, and no mobile data is tried.
         val outside = runBlocking { OnvifClient(home).streams("192.0.2.10", emptyList(), "tester", "secret") }
-        assertEquals("an address outside the hotspot is not asked", StreamsResult.NoWifi, outside)
+        assertEquals("an address outside is not asked, and the hotspot is not denied", StreamsResult.OutsideHomeNetwork, outside)
     }
 
     /**
@@ -270,7 +278,9 @@ class HotspotE2eTest {
     }
 
     private fun stopVpn() {
-        Phone.shell("su 0 am startservice -n ${instrumentation.context.packageName}/$VPN_APP")
+        val tests = instrumentation.context.packageName
+        Phone.shell("su 0 am startservice -n $tests/$VPN_APP")
+        Phone.shell("su 0 appops set $tests ACTIVATE_VPN default")
         waitFor("the VPN is gone", NETWORK_MS) { !overVpn() }
         vpn = false
     }

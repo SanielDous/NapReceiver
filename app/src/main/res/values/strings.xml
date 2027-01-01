@@ -311,7 +311,7 @@
     <string name="camera_search_title">Cameras in your network</string>
     <string name="camera_search_running">Searching, at most ten seconds…</string>
     <string name="camera_search_nothing">No camera found. Some cameras only answer after RTSP or ONVIF has been switched on in the app of the manufacturer. A guest Wi-Fi that keeps devices apart hides them too. You can also enter the address by hand.</string>
-    <string name="camera_search_through_vpn">The search and the questions to the camera work only in the Wi-Fi network the phone is in and in the phone\'s own hotspot, not through a VPN app – and right now the phone reaches the camera only through the VPN app. Enter the address by hand, or try again in the Wi-Fi network of the camera.</string>
+    <string name="camera_search_through_vpn">The search and the questions to the camera do not go through a VPN app – and right now the phone reaches the camera only through the VPN app. Enter the address by hand, or try again in the Wi-Fi network of the camera.</string>
     <string name="camera_search_no_wifi">The phone is not connected to Wi-Fi and has no hotspot of its own that the app can search.</string>
     <string name="camera_hotspot_behind_vpn">A VPN app on the phone keeps the app from searching for a camera in the phone\'s own hotspot or asking it for its streams. If your camera is there, switch the VPN app off, exclude NapReceiver in it (often called \"Exclude apps\" or \"Split tunneling\") or enter the address of the stream by hand.</string>
     <string name="camera_search_unnamed">Camera without a name</string>
@@ -488,7 +488,7 @@
     <string name="settings_test_alarm_bar">Test alarm sounding</string>
     <string name="settings_group_connection">Connection to the camera</string>
     <string name="setting_vpn_mobile_title">Also reach the camera through a VPN app over mobile data</string>
-    <string name="setting_vpn_mobile_text">Off: the app connects to the camera only over Wi-Fi, a network cable or the phone\'s own hotspot. On: where none of these is there, the connection goes through a VPN app, for example from elsewhere into your home network. The search and the questions to the camera still work only in the Wi-Fi and in the phone\'s own hotspot. In a foreign Wi-Fi the app connects to whatever device has the camera\'s address there, VPN or not: it cannot tell that Wi-Fi from yours.</string>
+    <string name="setting_vpn_mobile_text">Off: the app connects to the camera only over Wi-Fi, a network cable or the phone\'s own hotspot. On: where none of these is there, the connection goes through a VPN app, for example from elsewhere into your home network. The search and the questions to the camera never go through the VPN app. In a foreign Wi-Fi the app connects to whatever device has the camera\'s address there, VPN or not: it cannot tell that Wi-Fi from yours.</string>
     <string name="setting_vpn_mobile_running">Monitoring is running: this switch applies to it from the next connection attempt, on or off. A connection that stands stays.</string>
     <string name="setting_vpn_mobile_warning">On: picture, sound and the sign-in to the camera may travel through the tunnel of the VPN app over the mobile network. Without a VPN app the app never uses mobile data.</string>
     <string name="setting_vpn_mobile_confirm_title">Connect through a VPN app over mobile data?</string>

@@ -15,6 +15,7 @@ import io.github.sanieldous.napreceiver.core.stream.Transport
 public class SearchRange private constructor(
     public val ownAddress: String,
     public val prefixLength: Int,
+    private val inHotspot: Boolean,
     private val reachedHere: (String) -> Boolean,
 ) {
     /** The addresses to ask on the RTSP ports (F35), at most the /24 around the phone. */
@@ -28,9 +29,17 @@ public class SearchRange private constructor(
     public fun holdsInWhole(address: String): Boolean =
         PortProbe.inOwnNetwork(ownAddress, prefixLength, address, wholeNetwork = true) && reachedHere(address)
 
+    /**
+     * What the search believes of an answer: null if [device] is not in this range. One in the
+     * hotspot comes without its id (F38): the id would let the app find the same camera in the home
+     * network later and replace the hotspot address the user keeps an entry for.
+     */
+    public fun believed(device: OnvifDevice): OnvifDevice? =
+        device.takeIf { holds(it.host) }?.let { if (inHotspot) it.copy(deviceId = "") else it }
+
     public companion object {
         /** The home network, in which the phone has [ownAddress]. */
-        public fun home(ownAddress: String, prefixLength: Int): SearchRange = SearchRange(ownAddress, prefixLength) { true }
+        public fun home(ownAddress: String, prefixLength: Int): SearchRange = SearchRange(ownAddress, prefixLength, inHotspot = false) { true }
 
         /**
          * The phone's own hotspots the search looks in: only those Android reports itself, as a
@@ -70,7 +79,7 @@ public class SearchRange private constructor(
             // Where Android has a network for the hotspot, its interface names the same address again.
             .distinctBy { it.address }
             .map { hotspot ->
-                SearchRange(hotspot.address, hotspot.prefixLength) { address ->
+                SearchRange(hotspot.address, hotspot.prefixLength, inHotspot = true) { address ->
                     // The phone's own address in a home network is no camera.
                     homeLinks.none { (own, _) -> own == address } &&
                         HomeNetworkRule.hotspotFor(address, interfaces, networkInterfaces, homeLinks) == hotspot.address

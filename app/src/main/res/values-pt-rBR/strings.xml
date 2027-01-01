@@ -315,7 +315,7 @@
     <string name="camera_search_title">Câmeras na sua rede</string>
     <string name="camera_search_running">Procurando, no máximo dez segundos…</string>
     <string name="camera_search_nothing">Nenhuma câmera encontrada. Algumas câmeras só respondem depois que RTSP ou ONVIF é ativado no app do fabricante. Uma rede Wi-Fi de convidados que isola os dispositivos também as esconde. Você também pode inserir o endereço manualmente.</string>
-    <string name="camera_search_through_vpn">A busca e as consultas à câmera só funcionam na rede Wi-Fi em que o celular está e no hotspot do próprio celular, não por um app de VPN, e agora o celular só chega à câmera pelo app de VPN. Insira o endereço manualmente ou tente de novo na rede Wi-Fi da câmera.</string>
+    <string name="camera_search_through_vpn">A busca e as consultas à câmera não passam por um app de VPN, e agora o celular só chega à câmera pelo app de VPN. Insira o endereço manualmente ou tente de novo na rede Wi-Fi da câmera.</string>
     <string name="camera_search_no_wifi">O celular não está conectado ao Wi-Fi e não tem um hotspot próprio em que o app possa procurar.</string>
     <string name="camera_hotspot_behind_vpn">Um app de VPN do celular impede que o app procure uma câmera no hotspot do próprio celular ou pergunte a ela quais são os streams. Se a sua câmera estiver lá, desative o app de VPN, crie nele uma exceção para o NapReceiver (uma opção que muitos apps chamam de exclusão de apps ou split tunneling) ou insira o endereço do stream manualmente.</string>
     <string name="camera_search_unnamed">Câmera sem nome</string>
@@ -498,7 +498,7 @@
     <string name="settings_test_alarm_bar">Alarme de teste tocando</string>
     <string name="settings_group_connection">Conexão com a câmera</string>
     <string name="setting_vpn_mobile_title">Acessar a câmera também por um app de VPN com dados móveis</string>
-    <string name="setting_vpn_mobile_text">Desativado: o app só se conecta à câmera por Wi-Fi, por cabo de rede ou pelo hotspot do próprio celular. Ativado: quando nenhum desses estiver disponível, a conexão passa por um app de VPN, por exemplo de outro lugar para a sua rede doméstica. A busca e as consultas à câmera continuam funcionando só no Wi-Fi e no hotspot do próprio celular. Em outra rede Wi-Fi, o app se conecta a qualquer dispositivo que tenha lá o endereço da câmera, com VPN ou sem: ele não consegue distinguir essa rede Wi-Fi da sua.</string>
+    <string name="setting_vpn_mobile_text">Desativado: o app só se conecta à câmera por Wi-Fi, por cabo de rede ou pelo hotspot do próprio celular. Ativado: quando nenhum desses estiver disponível, a conexão passa por um app de VPN, por exemplo de outro lugar para a sua rede doméstica. A busca e as consultas à câmera nunca passam pelo app de VPN. Em outra rede Wi-Fi, o app se conecta a qualquer dispositivo que tenha lá o endereço da câmera, com VPN ou sem: ele não consegue distinguir essa rede Wi-Fi da sua.</string>
     <string name="setting_vpn_mobile_running">O monitoramento está ativo: esta opção vale para ele a partir da próxima tentativa de conexão, ativada ou desativada. Uma conexão já estabelecida continua.</string>
     <string name="setting_vpn_mobile_warning">Ativado: a imagem, o som e os dados de login da câmera podem passar pelo túnel do app de VPN através da rede móvel. Sem um app de VPN, o app nunca usa dados móveis.</string>
     <string name="setting_vpn_mobile_confirm_title">Conectar por um app de VPN com dados móveis?</string>
