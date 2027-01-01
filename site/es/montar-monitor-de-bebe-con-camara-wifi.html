@@ -105,6 +105,7 @@
       red doméstica, sin nube.</p>
     <p class="jump"><a href="#necesitas">Qué necesitas</a>&nbsp;· <a href="#configuracion">Configuración</a>&nbsp;·
       <a href="#internet">Bloquear internet</a>&nbsp;· <a href="#tapo">Tapo C110</a>&nbsp;·
+      <a href="#de-viaje">Fuera de casa</a>&nbsp;·
       <a href="#ayuda">Si algo no funciona</a></p>
     <p>El ejemplo de esta página es la cámara con la que se probó NapReceiver: la
       TP-Link Tapo C110. Para el router, el ejemplo es una FRITZ!Box. Con otros aparatos los
@@ -318,6 +319,96 @@
       <li>Corta ella misma el sonido bajo, y su modo de privacidad no se distingue de una
         habitación en silencio. NapReceiver muestra un aviso si durante 30 minutos no llegó ningún
         ruido de la cámara.</li>
+    </ul>
+
+    <h2 id="de-viaje">Usar la cámara fuera de casa</h2>
+    <p>También funciona en casa de los abuelos, en un hotel o en una casa de vacaciones: tu teléfono
+      abre un hotspot, la cámara se conecta a él y NapReceiver reproduce la imagen y el sonido
+      directamente de la cámara. Pero la Tapo C110 solo recuerda una red Wi-Fi, y para usar otra
+      tienes que restablecerla y configurarla de nuevo. Con estas tres opciones no tienes que hacerlo
+      antes de cada viaje.</p>
+
+    <h3>Opción 1: la cámara siempre en el hotspot</h3>
+    <p>Configuras la cámara para el hotspot de tu teléfono y lo usas también en casa.</p>
+    <ul>
+      <li><strong>A favor:</strong> basta una cámara, y en todas partes es igual.</li>
+      <li><strong>A favor:</strong> un segundo teléfono puede tomar el relevo si su hotspot tiene el
+        mismo nombre y la misma contraseña. No a la vez: solo puede estar activado uno de los
+        hotspots.</li>
+      <li><strong>En contra:</strong> también en casa dependes del alcance del hotspot. Suele ser menor
+        que el de un router, y el hotspot gasta batería.</li>
+      <li><strong>En contra:</strong> bloquear internet solo a la cámara no es tan fácil en el hotspot
+        como en el router (<a href="#de-viaje-internet">ver más abajo</a>).</li>
+    </ul>
+
+    <h3>Opción 2: una segunda cámara para los viajes</h3>
+    <p>Una cámara se queda en casa, en el Wi-Fi del router. La segunda la configuras para el hotspot,
+      como en la opción 1.</p>
+    <ul>
+      <li><strong>A favor:</strong> en casa conservas el alcance y el bloqueo de internet del router, y
+        en el viaje no tienes que cambiar nada.</li>
+      <li><strong>En contra:</strong> pagas una segunda cámara. Fuera de casa, el hotspot tiene los
+        inconvenientes de la opción 1.</li>
+    </ul>
+
+    <h3>Opción 3: el hotspot se llama como tu Wi-Fi</h3>
+    <p>Le das al hotspot exactamente el nombre y la contraseña del Wi-Fi de tu casa. Fuera de casa, la
+      cámara se conecta entonces al hotspot como si fuera tu Wi-Fi.</p>
+    <ul>
+      <li><strong>A favor:</strong> basta una cámara, no tienes que configurarla de nuevo, y en casa
+        sigue usando el router. También funciona con varios teléfonos, uno después de otro.</li>
+      <li><strong>En contra:</strong> deja el hotspot desactivado en casa; si no, puede que la cámara se
+        conecte al teléfono en lugar de al router.</li>
+      <li><strong>En contra:</strong> fuera de casa, otros aparatos que conocen tu Wi-Fi también se
+        conectan solos al hotspot y pueden gastar tus datos móviles.</li>
+      <li><strong>En contra:</strong> fuera de casa, el hotspot tiene los inconvenientes de la
+        opción 1.</li>
+    </ul>
+
+    <h3>Cómo configurarlo</h3>
+    <ol>
+      <li>Pon el hotspot en 2,4&nbsp;GHz y en WPA2 con una buena contraseña: la Tapo C110 no puede usar
+        Wi-Fi de 5&nbsp;GHz. Los nombres de estos ajustes cambian según el teléfono.</li>
+      <li>Solo en las opciones 1 y 2: conecta la cámara al hotspot en la app Tapo, como al Wi-Fi en el
+        <a href="#paso-camara">paso 1</a>, y crea la cuenta de la cámara
+        (<a href="#paso-stream">paso 2</a>). Mientras tanto, deja internet activado. Si no
+        funciona con un solo teléfono, usa dos: uno abre el hotspot y en el otro se usa la app
+        Tapo.</li>
+      <li>Activa el hotspot en el teléfono en el que usas NapReceiver y espera a que la cámara se
+        conecte. Mira en la app Tapo qué dirección IP tiene ahora.</li>
+      <li>Añade la cámara en NapReceiver una vez como otra cámara, aunque en la opción 3 sea la misma:
+        en el hotspot tiene una dirección distinta que en casa. La búsqueda de la app todavía no mira
+        en el hotspot; por eso, toca «<span class="app">Escribir a mano</span>» y escribe la dirección.
+        Llama a la cámara, por ejemplo, «De viaje».</li>
+      <li>Antes de cada inicio, elige en la pantalla principal de la app la cámara que corresponde al
+        lugar, y comprueba que llegan la imagen y el sonido.</li>
+    </ol>
+    <p>Cada teléfono adicional necesita su propia entrada en NapReceiver, porque en su hotspot la cámara
+      puede tener otra dirección distinta.</p>
+    <p><strong>La dirección puede cambiar</strong> cuando vuelves a activar el hotspot. Allí no suele
+      haber una dirección fija como en el router, y en el hotspot la app no vuelve a encontrar la cámara
+      por sí sola. Si la cámara no responde, mira la nueva dirección en la app Tapo, detén la
+      vigilancia y escribe la dirección en NapReceiver, en la página de la cámara, en
+      «<span class="app">Cambiar las direcciones a mano</span>», también para el stream de segundo plano
+      si has escrito uno allí.</p>
+    <p><strong>La alarma</strong> funciona también en el hotspot: si se pierde la conexión porque te
+      alejas demasiado con el teléfono o porque se apaga el hotspot, tras el tiempo de espera llega la
+      alarma. Pruébala en cada lugar nuevo (<a href="#paso-alarma">paso 6</a>), y por la noche deja el
+      teléfono conectado al cargador. Algunos teléfonos apagan el hotspot si durante un rato no hay
+      ningún aparato conectado; entonces tienes que volver a activarlo tú.</p>
+
+    <h3 id="de-viaje-internet">Internet en el hotspot</h3>
+    <p>La imagen y el sonido van directamente de la cámara al teléfono y no necesitan internet. Pero la
+      cámara puede acceder a internet a través del hotspot y usar tus datos móviles. Si no lo quieres,
+      desactiva los datos móviles del teléfono cuando todo esté configurado. Desconecta también el
+      teléfono de cualquier otra red Wi-Fi, porque algunos teléfonos comparten su internet por el
+      hotspot. Entonces:</p>
+    <ul>
+      <li>Tu teléfono tampoco tiene internet. NapReceiver no lo necesita.</li>
+      <li>No todos los teléfonos abren o mantienen un hotspot sin datos móviles. Pruébalo antes del
+        viaje.</li>
+      <li>La hora de la imagen puede ser incorrecta, porque la Tapo C110 la pierde sin corriente y la
+        obtiene de internet.</li>
     </ul>
 
     <h2 id="ayuda">Si algo no funciona</h2>
