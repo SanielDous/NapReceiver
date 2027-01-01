@@ -195,10 +195,6 @@ class HotspotE2eTest {
      */
     private fun switchWifiOff() {
         val device = wifi()?.let { connectivity.getLinkProperties(it) }?.interfaceName
-        // The same hardware address at every return of the Wi-Fi: this open network gets a new one each
-        // time, and the emulator's router has 16 addresses to give, one for each it has ever seen.
-        // After 16 returns the Wi-Fi came back without an address (big run 53164446202).
-        Log.i(TAG, "one hardware address for the Wi-Fi: " + Phone.shell("su 0 cmd wifi add-network $WIFI_NAME open -r persistent"))
         Phone.shell("su 0 svc wifi disable")
         waitFor("the emulator's Wi-Fi made room for the hotspot", NETWORK_MS) { wifi() == null }
         if (device == null) return
@@ -280,9 +276,6 @@ class HotspotE2eTest {
         const val UPSTREAM_HOST = "10.0.2.2"
         const val UPSTREAM_PORT = 8554
         const val CAMERA_LAST = 213
-
-        /** The network the emulator offers. */
-        const val WIFI_NAME = "AndroidWifi"
 
         /** Name and password of the hotspot. */
         const val NAME = "naptest123"
