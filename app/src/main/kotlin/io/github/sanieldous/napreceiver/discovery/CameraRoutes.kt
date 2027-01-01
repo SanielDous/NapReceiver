@@ -104,7 +104,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
     /**
      * Follows the home networks until [stop]. [onHomeNetwork] is called on [handler] when one comes
      * or the phone's own hotspot does (F17), [onWayLost] when the last one goes, or the network of
-     * the hotspot the current way is bound to (F21). The networks there already count at once,
+     * the hotspot the current way is bound to while no home network is left (F21). The networks there already count at once,
      * so that the first attempt does not wait for Android's first answer. If Android refuses, that
      * is logged and the caller asks again before the next attempt; meanwhile every way is looked
      * up afresh. Main thread.
@@ -129,7 +129,8 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
                 HomeNetworks.Change.Came, HomeNetworks.Change.HotspotCame -> onHomeNetwork()
                 is HomeNetworks.Change.Went ->
                     if (NetworkLoss.fromHomeNetworks(change.left, overHotspot, vpnOfWay != null)) onWayLost() else Unit
-                HomeNetworks.Change.HotspotWent -> if (NetworkLoss.fromHotspot(network, hotspotOfWay)) onWayLost() else Unit
+                is HomeNetworks.Change.HotspotWent ->
+                    if (NetworkLoss.fromHotspot(network, hotspotOfWay, change.left)) onWayLost() else Unit
             }
         }
         following = runCatching { connectivity.registerNetworkCallback(request(), newCallback, handler) }

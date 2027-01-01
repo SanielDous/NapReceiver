@@ -161,7 +161,7 @@ class HotspotAsNetworkTest {
 
     /** F21: whether [change] of [network] ends the stream bound to [networkOfWay], the hotspot's network or none. */
     private fun endsHotspotWay(network: Net, change: Change, networkOfWay: Net?): Boolean =
-        change == Change.HotspotWent && NetworkLoss.fromHotspot(network, networkOfWay)
+        change is Change.HotspotWent && NetworkLoss.fromHotspot(network, networkOfWay, change.left)
 
     @Test
     fun `the Wi-Fi going while the hotspot stays is the loss of the last home network`() {
@@ -200,11 +200,24 @@ class HotspotAsNetworkTest {
         // Only its address is bound (a VPN refused the network): the missing data show it, as before.
         assertFalse(endsHotspotWay(hotspot, went, networkOfWay = null))
         assertEquals(Change.None, networks.lost(hotspot))
-        // Beside a Wi-Fi as well: the Wi-Fi is not the way.
+        // The Wi-Fi beside it went before: the hotspot was the last one.
         came(wifi)
         came(hotspot)
         assertFalse(ends(networks.lost(wifi), overHotspot = true))
         assertTrue(endsHotspotWay(hotspot, networks.lost(hotspot), networkOfWay = hotspot))
+    }
+
+    /** A lost network is "no Wi-Fi" in every text of the outage, also in its alarm. */
+    @Test
+    fun `beside a Wi-Fi the missing data show that the hotspot went, never as no Wi-Fi`() {
+        networks.reset(listOf(wifi))
+        came(wifi)
+        came(hotspot)
+        val went = networks.lost(hotspot)
+        assertEquals(Change.HotspotWent(left = 1), went)
+        assertFalse(endsHotspotWay(hotspot, went, networkOfWay = hotspot))
+        // The Wi-Fi going after it, while the last way is still the hotspot's, ends nothing either.
+        assertFalse(ends(networks.lost(wifi), overHotspot = true))
     }
 
     @Test
@@ -215,7 +228,7 @@ class HotspotAsNetworkTest {
         assertEquals(Change.None, networks.lost(hotspot))
         // Should Android make a home network of it, it counts as one from then on.
         came(hotspot)
-        assertEquals(Change.HotspotWent, networks.capabilities(hotspot, home = true, hotspot = false))
+        assertEquals(Change.HotspotWent(left = 1), networks.capabilities(hotspot, home = true, hotspot = false))
         assertEquals(listOf(hotspot), networks.all())
         assertEquals(Change.Went(left = 0), networks.lost(hotspot))
     }

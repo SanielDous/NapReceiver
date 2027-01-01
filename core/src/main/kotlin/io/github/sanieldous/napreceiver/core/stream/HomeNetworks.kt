@@ -34,10 +34,11 @@ public class HomeNetworks<N> {
         public data class Went(val left: Int) : Change
 
         /**
-         * A network of the phone's own hotspot went or is none any more, told once. No loss of a
-         * home network, but of the way where the stream is bound to it ([NetworkLoss.fromHotspot]).
+         * A network of the phone's own hotspot went or is none any more, told once; [left] home
+         * networks are there. No loss of a home network, but of the way where the stream is bound
+         * to it ([NetworkLoss.fromHotspot]).
          */
-        public data object HotspotWent : Change
+        public data class HotspotWent(val left: Int) : Change
     }
 
     /** Begins anew with the home networks that are there now. */
@@ -66,7 +67,7 @@ public class HomeNetworks<N> {
             wasHotspot && !hotspot -> {
                 hotspots.remove(network)
                 if (home) counted.add(network)
-                Change.HotspotWent
+                Change.HotspotWent(counted.size)
             }
             !home -> gone(network).let { if (it == Change.None && new && hotspot) Change.HotspotCame else it }
             new -> {
@@ -85,7 +86,7 @@ public class HomeNetworks<N> {
     /** [network] went. */
     public fun lost(network: N): Change = synchronized(this) {
         announced.remove(network)
-        if (hotspots.remove(network)) Change.HotspotWent else gone(network)
+        if (hotspots.remove(network)) Change.HotspotWent(counted.size) else gone(network)
     }
 
     private fun gone(network: N): Change = if (counted.remove(network)) Change.Went(counted.size) else Change.None

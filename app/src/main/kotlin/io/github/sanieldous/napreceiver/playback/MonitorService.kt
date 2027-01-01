@@ -2104,9 +2104,9 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
-     * F21: the last Wi-Fi or cable network went, or the phone's own hotspot while the stream is
-     * bound to its network, so the stream has. Mobile data or a VPN that
-     * takes over is no way to the camera (N4a); every attempt after this fails at once.
+     * F21: the last Wi-Fi or cable network went, or, without one, the phone's own hotspot while
+     * the stream is bound to its network, so the stream has. Mobile data or a VPN that takes over
+     * is no way to the camera (N4a); every attempt after this fails at once.
      */
     private fun wayToCameraLost() {
         if (!monitoring) return

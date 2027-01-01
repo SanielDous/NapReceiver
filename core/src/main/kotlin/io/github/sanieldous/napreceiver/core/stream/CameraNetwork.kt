@@ -553,8 +553,12 @@ public object NetworkLoss {
      * very network the current way is bound to ([networkOfWay], null on every other way). Where
      * only the phone's address in the hotspot is bound (Android has no network for it, or a VPN
      * refused it), and where Android does not tell the app of it, the missing data show the loss.
+     *
+     * So they do while a home network is left ([homeNetworksLeft]): a lost network is told as "no
+     * Wi-Fi" for the whole outage, which would be wrong in the alarm of a phone that is in one.
      */
-    public fun <N : Any> fromHotspot(gone: N, networkOfWay: N?): Boolean = gone == networkOfWay
+    public fun <N : Any> fromHotspot(gone: N, networkOfWay: N?, homeNetworksLeft: Int): Boolean =
+        gone == networkOfWay && homeNetworksLeft == 0
 
     /**
      * [throughVpnOverMobileData]: the stream goes into the VPN that is the default network, so the
