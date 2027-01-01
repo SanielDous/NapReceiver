@@ -32,10 +32,11 @@ Project site with a set-up guide for parents, in English and German:
   why, the camera, a connection test, battery optimisation and a test alarm. It
   can be opened again from the settings.
 - Setting up a camera with an assistant (find, sign in, check): it searches the
-  Wi-Fi network for cameras (ONVIF and a look at the RTSP ports), asks the
-  camera for its streams, picks a smaller one for the background and checks
-  picture and sound before saving. By hand, with address, port and path or the
-  whole RTSP address.
+  Wi-Fi network and, where Android reports it as a network (about Android 16
+  QPR2 and newer), the phone's own hotspot for cameras (ONVIF and a look at the
+  RTSP ports), asks the camera for its streams, picks a smaller one for the
+  background and checks picture and sound before saving. By hand, with address,
+  port and path or the whole RTSP address.
 - Monitoring: picture and sound while the app is open, sound while it is
   closed or the screen is locked, with zoom, a sound level, mute and stop, also
   from the notification. Picture-in-picture when you go to the phone's home
@@ -135,15 +136,18 @@ What the app talks to:
 - **Your own network, when you set up a camera or search for it again.** The
   search runs only when "Set up camera" opens, when you tap "Search again" or,
   on the page of a camera, "Search for the camera again", for at most ten
-  seconds, over Wi-Fi (or a network cable), never over mobile data.
-  It sends one ONVIF question to all devices (multicast) and tries the RTSP ports
-  554 and 8554 on every address of the phone's own network, in larger networks
-  only the 256 addresses around the phone. It sends no user name or password.
+  seconds, over Wi-Fi (or a network cable) and, where Android reports it as a
+  network (about Android 16 QPR2 and newer), in the phone's own hotspot, never
+  over mobile data. In each of these networks it sends one ONVIF question to all
+  devices (multicast) and tries the RTSP ports 554 and 8554 on every address, in
+  larger networks only on the 256 addresses around the phone. It sends no user
+  name or password.
 - **The camera, to ask for its streams or to find it again.** When you ask a
   camera for its stream addresses, the sign-in goes only to that camera and only
-  if its address is in your own network, and the password is sent as a digest,
-  not as plain text. If the camera stops answering at its address, the app looks
-  for it again in your own network (spec F38).
+  if its address is in your own network or in the phone's own hotspot, and the
+  password is sent as a digest, not as plain text. If the camera stops answering
+  at its address, the app looks for it again in your home network, not in the
+  phone's own hotspot (spec F38).
 - **The camera and your router, while the camera does not answer.** During an
   outage the app knocks at the camera's RTSP port about once a second to notice
   when it is back (spec F16), and asks the router of your own Wi-Fi whether it
