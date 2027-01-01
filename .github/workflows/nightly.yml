@@ -68,6 +68,7 @@ jobs:
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
       # --offline as in ci.yml: the preparation downloaded everything the test runs need.
+      # A run that only lost adb's connection is repeated once by itself, and reported (issue #413).
       - name: Run the tests in the emulator, ${{ env.RUNS }} times
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -75,7 +76,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
+          script: REPEAT_AFTER_ADB_DROP=true bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
       - name: List the failed and flaky tests
         if: always()
         run: python3 -I e2e/junit-summary.py --repeats --classes "$RUNNER_TEMP/shard-classes.txt" "API ${{ matrix.api }}, shard ${{ matrix.shard }}" nightly-results

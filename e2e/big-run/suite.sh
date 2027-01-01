@@ -12,9 +12,12 @@
 #   <out>/rep-<k>/connectivity.txt  the networks of the device before the run
 #   <out>/rep-<k>/jank.txt          SystemUI's process and Android's measurement of janky animations
 #   <out>/rep-<k>/wifi-path.txt     whether the Wi-Fi reached the host before the run (emulator.sh wifi-path)
+#   <out>/adb-drops/<n>/         a run that adb's lost connection broke off (e2e/run-shard.sh)
 #
 # Usage: suite.sh <runs> <out> <Gradle task> [Gradle argument ...]
 # APP_ID names the package of the app under test (for its media folder), default the debug build.
+# With REPEAT_AFTER_ADB_DROP=true, a run that broke off only because adb lost the emulator is repeated
+# once per job, and the report names it (issue #413).
 # Every run is started, also after a failed one; the exit code is 1 if any run failed.
 set -uo pipefail
 
@@ -28,6 +31,8 @@ results=app/build/outputs/androidTest-results
 reports=app/build/reports/androidTests
 additional=app/build/outputs/connected_android_test_additional_output
 recording_flag=$(mktemp)
+tests=(./gradlew)
+[[ "${REPEAT_AFTER_ADB_DROP:-}" == true ]] && tests=(bash "$(dirname "$0")/../run-shard.sh" "$out/adb-drops")
 status=0
 mkdir -p "$out"
 
@@ -99,7 +104,7 @@ for k in $(seq 1 "$runs"); do
   recorder=$!
   # --rerun: the task would otherwise count as up to date after the first run. The APKs stay
   # installed after the run, so that their media folder with the evidence is still there.
-  ./gradlew "$task" --rerun --console=plain \
+  RUN_LABEL="run $k" APP_ID="$app_id" "${tests[@]}" "$task" --rerun --console=plain \
     -PbigRun=true \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
     -Pandroid.testInstrumentationRunnerArguments.listener=io.github.sanieldous.napreceiver.EvidenceListener \

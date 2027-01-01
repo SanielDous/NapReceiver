@@ -121,12 +121,14 @@ jobs:
         run: python3 -I e2e/test_shard_args.py
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
+      - name: Check when a run that lost adb's connection is repeated
+        run: python3 -I e2e/test_adb_drop.py
       - name: Check the check of dropped notification updates
         run: python3 -I e2e/test_shed_notifications.py
       - name: Check the verdict on the audible sound
         run: python3 -I e2e/test_host_ear_report.py
       - name: Check the shell scripts
-        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/watch-sheds.sh e2e/keep-connection-logs.sh e2e/big-run/*.sh
+        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/watch-sheds.sh e2e/keep-connection-logs.sh e2e/run-shard.sh e2e/big-run/*.sh
       - name: Check the scripts of the big run
         run: python3 -I e2e/big-run/test_verdict.py
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
@@ -252,7 +254,9 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request' &&
       (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 30 minutes are enough for one run of a shard. The rest is for the one repeat of a run that adb's
+    # lost connection broke off (issue #413, e2e/run-shard.sh).
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -316,15 +320,15 @@ jobs:
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
             bash e2e/watch-sheds.sh shed-watch
-            ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS" && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
+            bash e2e/run-shard.sh adb-drops :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS" && code=0 || code=$?; bash e2e/watch-sheds.sh --stop shed-watch; exit $code
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run. T4b: a shard whose tests take more than 1140 s fails, so that it
-      # is rebalanced (e2e/shard-args.sh) long before the 30 minutes of the job cancel it. This step
+      # is rebalanced (e2e/shard-args.sh) long before the time limit of the job cancels it. This step
       # also judges the run: Gradle ends with success when the emulator is gone before the first test
       # (CI 52820365667), so a failed test or a class without a result fails the shard here.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --budget 1140 --job-status "${{ job.status }}" --classes "$RUNNER_TEMP/shard-classes.txt" "End-to-end tests, shard ${{ matrix.shard }} of 8" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py --budget 1140 --drops adb-drops --job-status "${{ job.status }}" --classes "$RUNNER_TEMP/shard-classes.txt" "End-to-end tests, shard ${{ matrix.shard }} of 8" app/build/outputs/androidTest-results/
       # Only reported for now: it fails the job once three full runs in a row have shown none.
       - name: Count the write errors of the emulator's audio driver
         if: always()
@@ -347,6 +351,7 @@ jobs:
             app/build/outputs/connected_android_test_additional_output/
             camera.log
             shed-watch/
+            adb-drops/
           if-no-files-found: warn
 
   # Review T2: every other emulator test runs the debug build. This job builds the release build of

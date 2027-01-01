@@ -547,12 +547,24 @@ changes only by hand.
 `python3 -I e2e/test_junit_summary.py` checks the summary script on sample results; the nightly
 run starts with it. The nightly summary fails on an unexpected skip as well.
 
+### When adb loses the emulator
+
 "Test run failed to complete" with `adb: device offline` in the log means that the run lost the
 emulator (issue #413). The artifact then says which part went (`keep-connection-logs.sh`): in
 `rep-k` the emulator's whole log after the failed run and `device.txt` (the same process ids as
 before: the emulator ran on), and beside the runs the log of the adb server (`adb.log`) and
 `memory.txt` (what the machine's kernel killed for want of memory). The output of the emulator itself
 is in the log of the job.
+
+The shards of a pull request, the nightly run and the Gradle runs of the big run (not the soak)
+repeat such a run once by themselves (`run-shard.sh`, spec T4f). This follows the owner's rule from
+issue #361, that a fault of the test set-up is explained and the measurement taken again. It is not a
+retry of a failed test: the whole run is repeated, at most once per job, only the results of the repeat
+count, and only if `adb_drop.py` finds all of its evidence (the list is at the top of that file). A test
+with a result of its own, a crash, ANR or kill of the app, a new boot, an emulator that ended or a log
+that cannot be read stays red. Every drop is listed with its evidence and how the repeat ended, in
+green runs too; the logs and the broken-off results are in the artifact under `adb-drops/<n>/`.
+`python3 -I e2e/test_adb_drop.py` checks the rule and the script.
 
 Every shard of a pull request, the release smoke and every nightly shard fail when Android dropped
 an update of one of the app's notifications (`shed-notifications.py`, issue #370). Android drops

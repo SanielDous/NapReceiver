@@ -951,6 +951,22 @@ check("the report counts how often adb lost the emulator, and stays green",
       and "- suite (green): run 1, 06:51:55.376 host-17: connection terminated: write failed" in text and "- none" not in text)
 check("a report without such a drop says nothing of it", "adb lost" not in run_report([entry(drop_report(0, 0))])[1])
 
+# The same for a Gradle run that e2e/run-shard.sh repeated, or did not.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    runs(root, [[A]])
+    for n, repeated in ((1, True), (2, False)):
+        (root / "adb-drops" / str(n)).mkdir(parents=True)
+        (root / "adb-drops" / str(n) / "drop.json").write_text(json.dumps(
+            {"label": f"run {n}", "repeat": repeated, "repeat_code": 0, "checks": [["the same boot", repeated, "adbd 536"]]}), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        verdict.main(["job", str(root), "--name", "s", "--scope", "versions@36", "--runs", "1", "--out", str(root / "verdict")])
+    kept = json.loads((root / "verdict" / "verdict.json").read_text(encoding="utf-8"))["report"]
+code, text = run_report([entry(kept, name="suite")])
+check("the report names a run that lost adb, with its evidence and how the repeat ended",
+      "run 1: repeated once, the repeat passed (issue 413). shown: the same boot (adbd 536)" in text
+      and "run 2: not repeated, stays red (issue 413). NOT shown: the same boot" in text)
+
 # Repeat 52917252981: a step started once more, and the report said plain green.
 again = jank_report(OFF, [], steps="wedge-open: step wedge\n")
 code, text = run_report([entry(again, name="3 Real lifecycle, API 36")])
