@@ -1,0 +1,6 @@
+Novidades desta versão:
+• Salve várias câmeras e escolha uma antes de iniciar
+• Aviso quando o “Não perturbe” silencia o alarme
+• Se a reprodução travar no app, isso conta como uma queda. Depois que você para o alarme, o app reinicia se for preciso, para continuar monitorando
+• Android 16: a tela de alarme aparece mesmo quando já há outras notificações do app
+• Conexão criptografada com a câmera (rtsps), por enquanto testada só com uma câmera de teste

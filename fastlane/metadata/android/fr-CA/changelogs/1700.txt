@@ -1,0 +1,6 @@
+Nouveautés de cette version :
+• Ajoute plusieurs caméras et choisis-en une avant de démarrer
+• Avertissement si « Ne pas déranger » coupe l’alarme
+• Si la lecture se bloque dans l’appli, cela compte comme une coupure. Quand tu as arrêté l’alarme, l’appli redémarre si besoin pour continuer à surveiller
+• Android 16 : l’écran d’alarme s’affiche même si d’autres notifications de l’appli sont déjà là
+• Connexion chiffrée à la caméra (rtsps), essayée seulement avec une caméra de test pour l’instant
