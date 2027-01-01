@@ -254,7 +254,11 @@ case "$*" in
   *"settings get system screen_off_timeout") echo 2147483647 ;;
   *"settings get secure wifi_apm_state") echo null ;;
   *"settings get system alarm_alert") echo content://tone ;;
-  *"volume --stream "*"--get") echo "volume is 5 in range [0..7]" ;;
+  # 5 before the run, 1 after the break, then what was set. As on API 36, only "cmd audio" sets it.
+  *"volume --stream "*"--get")
+    level=5; [[ -f "$FAKE/reset" ]] && level=1; [[ -f "$FAKE/volume" ]] && level=$(cat "$FAKE/volume")
+    echo "volume is $level in range [0..7]" ;;
+  *"cmd audio set-volume "*) [[ -n "${STUCK:-}" ]] || echo "${!#}" > "$FAKE/volume"; echo "$*" >> "$FAKE/reset" ;;
   *"pm path "*) [[ -n "${STUCK:-}" ]] && echo package:/data/app ;;
   *"airplane-mode disable"|*"set_dnd off"|*"settings put"*|*"settings delete"*|*"--set "*|*"set-wifi-enabled enabled"|*"battery reset"|*"deviceidle unforce")
     echo "$*" >> "$FAKE/reset" ;;
@@ -318,8 +322,9 @@ class RunShard(unittest.TestCase):
                 self.assertEqual(removed, [f"{APP}.test", APP] * removals)
 
     def test_an_app_that_stays_behind_is_said(self):
-        self.run_shard(stuck="yes")
+        self.run_shard(breaks="1", stuck="yes")
         self.assertIn(f"::warning::{APP} could not be removed", self.said)
+        self.assertIn("volume of stream 4 is 1, was 5", self.said)
         self.run_shard()
         self.assertNotIn("could not be removed", self.said)
 
@@ -341,8 +346,9 @@ class RunShard(unittest.TestCase):
         for command in ("cmd connectivity airplane-mode disable", "cmd notification set_dnd off", "cmd wifi set-wifi-enabled enabled",
                         "dumpsys battery reset", "dumpsys deviceidle unforce", "settings put global animator_duration_scale 0.0",
                         "settings put system screen_off_timeout 2147483647", "settings delete secure wifi_apm_state",
-                        "cmd media_session volume --stream 4 --set 5"):
+                        "cmd audio set-volume 3 5"):
             self.assertIn(command, reset)
+        self.assertIn("volume of stream 4 5", self.said)
         self.assertFalse((self.run_shard(fails="1")[3] / "reset").is_file())
 
     def test_a_repeat_that_fails_is_red(self):

@@ -25,6 +25,18 @@ on_device() { timeout 20 adb shell "$@" < /dev/null 2>&1 | tr -d '\r'; }
 
 volume() { on_device cmd media_session volume --stream "$1" --get | grep -oE 'volume is [0-9]+' | grep -oE '[0-9]+'; }
 
+# The first command works on API 33 and not on 36, the second the other way round, and both say
+# nothing of it (trial 53202946329). So the volume is read again.
+set_volume() {
+  on_device cmd media_session volume --stream "$1" --set "$2" > /dev/null
+  [[ "$(volume "$1")" == "$2" ]] || on_device cmd audio set-volume "$1" "$2" > /dev/null
+  if [[ "$(volume "$1")" == "$2" ]]; then
+    echo "  volume of stream $1 $2"
+  else
+    echo "::warning::Could not put back before the repeat: volume of stream $1 is $(volume "$1"), was $2"
+  fi
+}
+
 put_back() {
   local name=$1 said
   shift
@@ -65,7 +77,7 @@ case "$what" in
           fi ;;
         volume)
           if [[ "$second" =~ ^[0-9]+$ ]]; then
-            put_back "volume of stream $first $second" cmd media_session volume --stream "$first" --set "$second"
+            set_volume "$first" "$second"
           else
             echo "::warning::Not put back before the repeat, it could not be read: volume of stream $first"
           fi ;;
