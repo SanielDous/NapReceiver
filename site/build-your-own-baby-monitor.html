@@ -319,9 +319,10 @@
 
     <h2 id="on-the-go">Use the camera away from home</h2>
     <p>It also works at the grandparents', in a hotel or in a holiday home: your phone opens a
-      hotspot, the camera joins it, and NapReceiver plays picture and sound directly from the camera.
-      But the Tapo C110 remembers only one Wi-Fi network, and for another one you have to reset it
-      and set it up again. With these three ways you do not have to do that before every trip.</p>
+      hotspot, the camera joins it, and NapReceiver plays picture and sound directly from the
+      camera. But the Tapo C110 remembers only one Wi-Fi network, and for another one you currently
+      have to reset it and set it up again. With these three ways you do not have to do that before
+      every trip.</p>
 
     <h3>Way 1: the camera always in the hotspot</h3>
     <p>You set the camera up for your phone's hotspot and use the hotspot at home too.</p>
@@ -331,13 +332,15 @@
         same password. Not at the same time: only one of the hotspots may be on.</li>
       <li><strong>Against:</strong> you are bound to the range of the hotspot at home too. It is
         usually smaller than that of a router, and the hotspot uses battery.</li>
+      <li><strong>Against:</strong> some phones cannot open a hotspot and be in a Wi-Fi network at the
+        same time. Your phone then uses mobile data at home too.</li>
       <li><strong>Against:</strong> blocking the internet for the camera alone is not as easy in a
         hotspot as in a router (<a href="#on-the-go-internet">see below</a>).</li>
     </ul>
 
     <h3>Way 2: a second camera for travelling</h3>
-    <p>One camera stays at home in the router's Wi-Fi. You set the second one up for the hotspot, as in
-      way 1.</p>
+    <p>One camera stays at home in the router's Wi-Fi. You set the second one up for the hotspot, as
+      in way 1.</p>
     <ul>
       <li><strong>For:</strong> at home you keep the router's range and its internet block, and on
         the trip you have nothing to change over.</li>
@@ -346,8 +349,8 @@
     </ul>
 
     <h3>Way 3: the hotspot has the name of your Wi-Fi</h3>
-    <p>You give the hotspot exactly the name and the password of your Wi-Fi at home. Away from home the
-      camera then joins the hotspot as if it were your Wi-Fi.</p>
+    <p>You give the hotspot exactly the name and the password of your Wi-Fi at home. Away from home
+      the camera then joins the hotspot as if it were your Wi-Fi. Try this before the trip.</p>
     <ul>
       <li><strong>For:</strong> one camera is enough, you do not have to set it up again, and at home
         it keeps using the router. This too works with several phones, one after the other.</li>
@@ -362,33 +365,38 @@
     <ol>
       <li>Set the hotspot to 2.4&nbsp;GHz and to WPA2 with a good password: the Tapo C110 cannot use
         5&nbsp;GHz Wi-Fi. The names of these settings differ from phone to phone.</li>
-      <li>Only for ways 1 and 2: connect the camera to the hotspot in the Tapo app, as you would to the
-        Wi-Fi in <a href="#step-camera">step 1</a>, and create the camera account
-        (<a href="#step-stream">step 2</a>). Leave the internet on while you do this. If it does
-        not work with one phone alone, take two: one opens the hotspot, the Tapo app runs on the
+      <li>Only for ways 1 and 2: connect the camera to the hotspot in the Tapo app, as you would to
+        the Wi-Fi in <a href="#step-camera">step 1</a>, and create the camera account
+        (<a href="#step-stream">step 2</a>). Leave the internet on while you do this. If it does not
+        work with one phone alone, take two: one opens the hotspot, the Tapo app runs on the
         other.</li>
       <li>Switch on the hotspot on the phone NapReceiver runs on, and wait until the camera has
         joined. Look in the Tapo app for the IP address it has now.</li>
-      <li>Add the camera in NapReceiver once as another camera, even if it is the same one in way 3:
-        in the hotspot it has a different address than at home. The app's search does not look into
-        the hotspot yet, so tap “<span class="app">Enter by hand</span>” and type in the address. Call
-        the camera “On the go”, for example.</li>
-      <li>Before each start, pick the camera that fits the place on the app's home screen, and check
-        that picture and sound arrive.</li>
+      <li>Add the camera in NapReceiver, in way 3 once as another camera, even though it is the same
+        one: in the hotspot it has a different address than at home. The app's search does not
+        look into the hotspot yet, so tap “<span class="app">Enter by hand</span>” and type in the
+        address and the camera account, as in <a href="#step-app">step 4</a> above. Call the
+        camera “On the go”, for example.</li>
+      <li>Before each start, pick the camera that fits the place on the app's home screen. After the
+        start, check that picture and sound arrive: if no connection has been made since the
+        start, there is no alarm, only the message “<span class="app">Monitoring is not
+        running</span>”, without sound or vibration.</li>
     </ol>
-    <p>Every other phone needs its own entry in NapReceiver, because in its hotspot the camera may have
-      yet another address.</p>
-    <p><strong>The address can change</strong> when you switch the hotspot on again. A hotspot usually
-      offers no fixed address as a router does, and in a hotspot the app does not find the camera again
-      by itself. If the camera does not answer, look up the new address in the Tapo app, stop
-      monitoring and enter the address in NapReceiver on the page of the camera, under
-      “<span class="app">Change the addresses by hand</span>”, also for the background stream if you
-      entered one there.</p>
-    <p><strong>The alarm</strong> works in the hotspot too: if the connection is lost because you walk
-      too far away with the phone or the hotspot goes off, you get the alarm after the waiting time.
-      Test it at every new place (<a href="#step-alarm">step 6</a>), and plug the phone into its charger
-      at night. Some phones switch the hotspot off when no device has been connected for a while; then
-      you have to switch it on again yourself.</p>
+    <p>Every other phone needs its own entry in NapReceiver, because in its hotspot the camera may
+      have yet another address.</p>
+    <p><strong>The address can change</strong> when you switch the hotspot on again. A hotspot
+      usually offers no fixed address as a router does, and in a hotspot the app does not find the
+      camera again by itself. If the camera does not answer, look up the new address in the Tapo
+      app; if the app does not show it, switch on the phone's internet for a moment. Then stop
+      monitoring and, in NapReceiver on the page of the camera under “<span class="app">Change the
+      addresses by hand</span>”, replace only the old IP address in the stream address with the new
+      one, also for the background stream if you entered one there.</p>
+    <p><strong>The alarm</strong> works in the hotspot too: if the connection is lost because you
+      walk too far away with the phone or the hotspot goes off, you get the alarm after the waiting
+      time. Test it at every new place (<a href="#step-alarm">step 6</a>), and plug the phone into
+      its charger at night. Some phones switch the hotspot off when no device has been connected for
+      a while; then the camera comes back only once you switch it on again yourself. If your phone
+      lets you turn this off, turn it off.</p>
 
     <h3 id="on-the-go-internet">Internet in the hotspot</h3>
     <p>Picture and sound go directly from the camera to the phone and need no internet. But the camera
@@ -398,8 +406,8 @@
     <ul>
       <li>Your phone has no internet either. NapReceiver does not need it.</li>
       <li>Not every phone opens or keeps a hotspot without mobile data. Try it before the trip.</li>
-      <li>The time in the picture may be wrong, because the Tapo C110 loses it without power and gets
-        it from the internet.</li>
+      <li><a href="camera-clock-without-internet.html">The time in the picture</a> may be wrong,
+        because the Tapo C110 loses it without power and gets it from the internet.</li>
     </ul>
 
     <h2 id="help">If it does not work</h2>
