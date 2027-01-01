@@ -25,4 +25,5 @@ internal object Faults {
     const val alarmRewriteLost: Boolean = false
     const val alarmScreenClosesAtOnce: Boolean = false
     const val hotspotLossNotTold: Boolean = false
+    const val hotspotNotSearched: Boolean = false
 }

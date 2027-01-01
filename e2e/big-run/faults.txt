@@ -50,3 +50,4 @@ alarm-screen-closes-at-once suite       AlarmScreenFirstDrawTest.anAlarmThatIsOv
 shipped-alarm-stripped shipped             LifecycleShipped.kill-under-alarm | waiting until the alarm is heard
 tone-check-blind     switches             AlarmPlayerTest.aToneThatStopsIsStartedAgain | waiting until the tone is started again
 hotspot-loss-not-told hotspot             HotspotE2eTest.monitoringRunsOverTheHotspotAndTellsItsLossAtOnce | the loss of the hotspot is told as a network loss
+hotspot-not-searched hotspot              HotspotE2eTest.theSearchFindsACameraInTheHotspot HotspotE2eTest.theStreamsOfACameraInTheHotspotAreRead HotspotE2eTest.besideAVpnNobodyInTheHotspotIsAsked | the camera is found in the hotspot | the camera is asked in the hotspot | the search says that the VPN app keeps it out

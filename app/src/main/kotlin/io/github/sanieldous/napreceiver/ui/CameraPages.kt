@@ -185,6 +185,12 @@ internal fun FindPage(
                 Text(stringResource(R.string.camera_search_through_vpn), modifier = Modifier.testTag("camera_search_through_vpn"))
             }
 
+            // F36, issue #430: a VPN app keeps the search out of the phone's own hotspot.
+            SearchProblem.HOTSPOT_BEHIND_VPN -> {
+                PageTitle(R.string.camera_find_through_vpn_title)
+                HotspotBehindVpnNote()
+            }
+
             // N5a, Android 17: the search needs the permission for the local network. The page says
             // so and offers it; entering by hand stays possible below.
             SearchProblem.PERMISSION_MISSING -> {
@@ -195,12 +201,13 @@ internal fun FindPage(
             null -> when {
                 running && cameras.isEmpty() -> {
                     PageTitle(R.string.camera_find_searching)
-                    Text(stringResource(R.string.camera_find_where))
+                    Text(stringResource(if (search.inHotspot) R.string.camera_find_where_hotspot else R.string.camera_find_where))
                 }
 
                 cameras.isEmpty() -> {
                     PageTitle(R.string.camera_find_none_title, tag = "camera_find_none")
-                    listOf(R.string.camera_find_none_wifi, R.string.camera_find_none_power, R.string.camera_find_none_rtsp)
+                    val network = if (search.inHotspot) R.string.camera_find_none_wifi_hotspot else R.string.camera_find_none_wifi
+                    listOf(network, R.string.camera_find_none_power, R.string.camera_find_none_rtsp)
                         .forEachIndexed { index, text -> NumberedLine(index + 1, stringResource(text)) }
                 }
 
@@ -240,7 +247,14 @@ internal fun FindPage(
                 }
             }
         }
+        // Beside a Wi-Fi: the search ran there and not in the hotspot.
+        if (search.finished && search.hotspotBehindVpn) HotspotBehindVpnNote()
     }
+}
+
+@Composable
+private fun HotspotBehindVpnNote() {
+    Text(stringResource(R.string.camera_hotspot_behind_vpn), modifier = Modifier.testTag("camera_hotspot_behind_vpn"))
 }
 
 /** Only a device with a port for streams, or with ONVIF to ask for one, can be a camera to watch. */
@@ -850,6 +864,7 @@ internal fun CheckPage(
                     StreamsResult.NoWifi -> R.string.camera_search_no_wifi
                     // N4a, issue #131: the questions to the camera do not go through a VPN app.
                     StreamsResult.ThroughVpn -> R.string.camera_search_through_vpn
+                    StreamsResult.HotspotBehindVpn -> R.string.camera_hotspot_behind_vpn
                     StreamsResult.PermissionMissing -> R.string.camera_local_network_permission
                     else -> R.string.camera_streams_none
                 }

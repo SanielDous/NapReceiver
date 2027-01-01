@@ -18,6 +18,13 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.discovery.CameraSearch
+import io.github.sanieldous.napreceiver.discovery.FoundStream
+import io.github.sanieldous.napreceiver.discovery.HomeNetwork
+import io.github.sanieldous.napreceiver.discovery.OnvifClient
+import io.github.sanieldous.napreceiver.discovery.SearchProblem
+import io.github.sanieldous.napreceiver.discovery.StreamsResult
+import io.github.sanieldous.napreceiver.discovery.TemplateProbe
 import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -27,6 +34,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
@@ -50,7 +58,8 @@ import org.junit.runner.RunWith
  * camera. So the test shows which way the app chooses, that Android lets it bind and connect there,
  * and what the app does when the hotspot goes and comes. It does not show packets going over the
  * air to a device in the hotspot, or a phone in a Wi-Fi and a hotspot at
- * once: device tests (13.5). A VPN that refuses the binding is tested nowhere but in unit tests.
+ * once: device tests (13.5). Beside a VPN that refuses the binding, only the search and the
+ * questions for the streams are tested here, not the check and monitoring.
  */
 @RunWith(AndroidJUnit4::class)
 class HotspotE2eTest {
@@ -60,8 +69,13 @@ class HotspotE2eTest {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private var scenario: ActivityScenario<MainActivity>? = null
     private var relay: TcpRelay? = null
+    private var onvif: OnvifCamera? = null
     private var camera: String? = null
     private var opened = false
+    private var vpn = false
+
+    /** The interface of the Wi-Fi and its hardware address, before the hotspot took it. */
+    private var wifiCard: Pair<String, String>? = null
 
     @Before
     fun setUp() {
@@ -83,10 +97,20 @@ class HotspotE2eTest {
             Cleanup.stopMonitoring(context)
         } finally {
             try {
-                relay?.close()
-                camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
-                closeHotspot()
-                Phone.shell("su 0 svc wifi enable")
+                try {
+                    if (vpn) stopVpn()
+                } finally {
+                    // Also with a VPN that did not go: what comes after needs the phone as it was.
+                    relay?.close()
+                    onvif?.close()
+                    camera?.let { Phone.shell("su 0 ip addr del $it/32 dev lo") }
+                    try {
+                        closeHotspot()
+                        giveTheWifiItsHardwareAddressBack()
+                    } finally {
+                        Phone.shell("su 0 svc wifi enable")
+                    }
+                }
                 // What comes after must not run over mobile data.
                 waitFor("the Wi-Fi is back and the default network", NETWORK_MS) { wifi().let { it != null && it == connectivity.activeNetwork } }
                 waitFor("the test camera answers over the Wi-Fi", NETWORK_MS) { cameraAnswers() }
@@ -170,8 +194,119 @@ class HotspotE2eTest {
         assertTrue("the way is the hotspot, bound to its network\n${log()}", WAY in DiagnosticLog.text())
     }
 
-    /** Opens the hotspot and puts the test camera at an address in it. Returns the camera's URL there. */
-    private fun cameraInTheHotspot(): String {
+    /**
+     * F34 to F36, issue #430: with no Wi-Fi, the search finds the camera in the hotspot both ways:
+     * by its RTSP port, and by the question to all devices. That question goes out as multicast, and
+     * the camera listens for it on the hotspot's interface alone, so it must leave through that one.
+     */
+    @Test
+    fun theSearchFindsACameraInTheHotspot() {
+        cameraInTheHotspot(port = SEARCHED_PORT)
+        val address = checkNotNull(camera)
+        onvif = OnvifCamera(address, interfaceOfTheHotspot())
+        val startedAt = SystemClock.elapsedRealtime()
+        val states = runBlocking { withContext(Dispatchers.Main) { CameraSearch(context, HomeNetwork(context)).search().toList() } }
+        val took = SystemClock.elapsedRealtime() - startedAt
+        val end = states.last()
+        // The addresses are those of the emulator's own hotspot, no household's.
+        val seen = "after $took ms: $end\n${networks()}\n${log()}"
+        assertEquals("the camera is found in the hotspot, and nothing else, $seen", listOf(address), end.cameras.map { it.host })
+        val found = end.cameras.single()
+        assertEquals("by its RTSP port, $seen", listOf(SEARCHED_PORT), found.rtspPorts)
+        assertTrue("by the question to all devices, asked ${onvif?.questions} times, $seen", found.onvif)
+        assertEquals("with its name, $seen", OnvifCamera.NAME, found.name)
+        assertEquals("without the id it gave, so that it is not moved to a home address later (F38), $seen", "", found.deviceId)
+        assertEquals("the search ran, $seen", null, end.problem)
+        assertTrue("the search ended after ten seconds, $seen", end.finished && took < SEARCH_MS + AT_ONCE_MS)
+        assertTrue("the log says where it searched, $seen", "camera search in: the phone's own hotspot" in DiagnosticLog.text())
+        assertFalse("the log names no address, $seen", address in DiagnosticLog.text())
+    }
+
+    /** F37, issue #430: "read the streams" asks a typed address in the hotspot, by ONVIF and by the usual paths. */
+    @Test
+    fun theStreamsOfACameraInTheHotspotAreRead() {
+        cameraInTheHotspot(port = SEARCHED_PORT)
+        val address = checkNotNull(camera)
+        onvif = OnvifCamera(address, interfaceOfTheHotspot())
+        val home = HomeNetwork(context)
+        val result = runBlocking { OnvifClient(home).streams(address, emptyList(), "tester", "secret") }
+        val streams = (result as? StreamsResult.Found)?.streams
+        assertEquals(
+            "the camera is asked in the hotspot: $result\n${networks()}\n${log()}",
+            listOf(FoundStream(OnvifCamera.STREAM, 640, 360, "rtsp://$address:$SEARCHED_PORT/cam", videoEncoding = "H264", announcesAudio = true)),
+            streams,
+        )
+        // The second half goes to the RTSP port. The test camera wants the password itself, so it is
+        // not asked further (F37); that it was asked shows at the relay.
+        val before = checkNotNull(relay).rtsp.size
+        val byPath = runBlocking { TemplateProbe(home).streams(address, SEARCHED_PORT, "tester", "secret") }
+        assertEquals("the usual paths: $byPath\n${log()}", StreamsResult.NoAnswer, byPath)
+        waitFor("the camera was asked for a usual path", AT_ONCE_MS) { checkNotNull(relay).rtsp.size > before }
+        // An address outside is still refused, and no mobile data is tried.
+        val outside = runBlocking { OnvifClient(home).streams("192.0.2.10", emptyList(), "tester", "secret") }
+        assertEquals("an address outside is not asked, and the hotspot is not denied", StreamsResult.OutsideHomeNetwork, outside)
+    }
+
+    /**
+     * F36, F37, issue #430: a VPN app that lets nothing pass beside it refuses the hotspot's network.
+     * Then nobody in the hotspot is asked, not even the camera at a typed address: the question
+     * could go into the tunnel with the sign-in. The user is told that it is the VPN app.
+     */
+    @Test
+    fun besideAVpnNobodyInTheHotspotIsAsked() {
+        cameraInTheHotspot(port = SEARCHED_PORT)
+        val address = checkNotNull(camera)
+        val asked = OnvifCamera(address, interfaceOfTheHotspot()).also { onvif = it }
+        startVpn()
+        val refused = runCatching { Socket().use { checkNotNull(hotspot()).bindSocket(it) } }.exceptionOrNull()
+        assertTrue("the VPN refuses the network of the hotspot, it said: $refused\n${networks()}", refused != null)
+
+        val end = runBlocking { withContext(Dispatchers.Main) { CameraSearch(context, HomeNetwork(context)).search().toList() } }.last()
+        assertEquals("the search says that the VPN app keeps it out, $end\n${log()}", SearchProblem.HOTSPOT_BEHIND_VPN, end.problem)
+        assertTrue("nothing is found, $end", end.finished && end.cameras.isEmpty())
+        val home = HomeNetwork(context)
+        val byOnvif = runBlocking { OnvifClient(home).streams(address, emptyList(), "tester", "secret") }
+        assertEquals("the question by ONVIF says so too\n${log()}", StreamsResult.HotspotBehindVpn, byOnvif)
+        val byPath = runBlocking { TemplateProbe(home).streams(address, SEARCHED_PORT, "tester", "secret") }
+        assertEquals("the question for the usual paths says so too\n${log()}", StreamsResult.HotspotBehindVpn, byPath)
+        assertEquals("no question to all devices reached the camera", 0, asked.questions.get())
+        assertEquals("nothing was sent to the camera", 0, checkNotNull(relay).rtsp.size)
+    }
+
+    private fun startVpn() {
+        vpn = true
+        val tests = instrumentation.context.packageName
+        Phone.shell("su 0 appops set $tests ACTIVATE_VPN allow")
+        val said = startVpnApp("--es for_app ${context.packageName}")
+        waitFor("the VPN is the app's default network, the start said: $said", NETWORK_MS) { overVpn() }
+    }
+
+    private fun stopVpn() {
+        val tests = instrumentation.context.packageName
+        startVpnApp("")
+        Phone.shell("su 0 appops set $tests ACTIVATE_VPN default")
+        waitFor("the VPN is gone", NETWORK_MS) { !overVpn() }
+        vpn = false
+    }
+
+    /** The test APK has nothing on the screen, and Android starts no service of such an app unless it is let. */
+    private fun startVpnApp(extras: String): String {
+        val tests = instrumentation.context.packageName
+        return Phone.shell("su 0 cmd deviceidle tempwhitelist -d $LET_MS $tests") +
+            Phone.shell("su 0 am startservice -n $tests/$VPN_APP $extras")
+    }
+
+    private fun overVpn(): Boolean =
+        connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+
+    private fun interfaceOfTheHotspot(): NetworkInterface =
+        checkNotNull(NetworkInterface.getByName(checkNotNull(hotspot()?.let { connectivity.getLinkProperties(it) }?.interfaceName)))
+
+    /**
+     * Opens the hotspot and puts the test camera at an address in it, on [port] or on a free one.
+     * Returns the camera's URL there.
+     */
+    private fun cameraInTheHotspot(port: Int = 0): String {
         opened = true
         switchWifiOff()
         openHotspot()
@@ -180,9 +315,10 @@ class HotspotE2eTest {
         val address = own.substringBeforeLast('.') + "." + if (last == CAMERA_LAST) CAMERA_LAST + 1 else CAMERA_LAST
         camera = address
         Phone.shell("su 0 ip addr add $address/32 dev lo")
-        val port = TcpRelay(UPSTREAM_HOST, UPSTREAM_PORT, listenAddress = address).also { relay = it }.port
+        val taken = TcpRelay(UPSTREAM_HOST, UPSTREAM_PORT, recording = port != 0, listenPort = port, listenAddress = address)
+            .also { relay = it }.port
         Log.i(TAG, "set up: ${networks()}")
-        return "rtsp://tester:secret@$address:$port/cam"
+        return "rtsp://tester:secret@$address:$taken/cam"
     }
 
     /**
@@ -195,6 +331,7 @@ class HotspotE2eTest {
      */
     private fun switchWifiOff() {
         val device = wifi()?.let { connectivity.getLinkProperties(it) }?.interfaceName
+        wifiCard = device?.let { it to hardwareAddress(it) }
         Phone.shell("su 0 svc wifi disable")
         waitFor("the emulator's Wi-Fi made room for the hotspot", NETWORK_MS) { wifi() == null }
         if (device == null) return
@@ -205,6 +342,24 @@ class HotspotE2eTest {
             now - bareSince >= BARE_MS
         }
     }
+
+    /**
+     * Each hotspot gives the interface a new random hardware address, and the Wi-Fi then goes on
+     * with it. The emulator's router has 16 addresses to give, one for each hardware address it has
+     * ever seen: the first connection and 15 returns used them up, and at the 16th return the Wi-Fi
+     * got none (big runs 53164446202 and 53168162524).
+     */
+    private fun giveTheWifiItsHardwareAddressBack() {
+        val (device, address) = wifiCard ?: return
+        waitFor("the Wi-Fi's interface has its hardware address again", NETWORK_MS) {
+            if (hardwareAddress(device) == address) return@waitFor true
+            Phone.shell("su 0 ip link set dev $device down")
+            Phone.shell("su 0 ip link set dev $device address $address")
+            hardwareAddress(device) == address
+        }
+    }
+
+    private fun hardwareAddress(device: String): String = Phone.shell("su 0 cat /sys/class/net/$device/address").trim()
 
     private fun openHotspot() {
         Phone.shell("su 0 cmd wifi start-softap $NAME wpa2 $NAME -b 2")
@@ -276,6 +431,13 @@ class HotspotE2eTest {
         const val UPSTREAM_HOST = "10.0.2.2"
         const val UPSTREAM_PORT = 8554
         const val CAMERA_LAST = 213
+
+        /** A port the search looks at (F35). */
+        const val SEARCHED_PORT = 8554
+        const val SEARCH_MS = 10_000L
+
+        const val LET_MS = 20_000
+        const val VPN_APP = "io.github.sanieldous.napreceiver.TunnelToNowhere"
 
         /** Name and password of the hotspot. */
         const val NAME = "naptest123"
