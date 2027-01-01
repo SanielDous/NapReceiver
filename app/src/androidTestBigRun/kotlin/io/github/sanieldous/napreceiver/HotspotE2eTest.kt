@@ -47,8 +47,8 @@ import org.junit.runner.RunWith
  * range that the phone itself holds on its loopback interface, where a relay leads to the test
  * camera. So the test shows which way the app chooses, that Android lets it bind and connect there,
  * and what the app does when the hotspot goes and comes. It does not show packets going over the
- * air to a device in the hotspot, a phone in a Wi-Fi and a hotspot at
- * once, or a VPN that refuses the binding: device tests (13.5).
+ * air to a device in the hotspot, or a phone in a Wi-Fi and a hotspot at
+ * once: device tests (13.5). A VPN that refuses the binding is tested nowhere but in unit tests.
  */
 @RunWith(AndroidJUnit4::class)
 class HotspotE2eTest {
@@ -112,15 +112,19 @@ class HotspotE2eTest {
         assertTrue("the way is the hotspot, bound to its network\n$start", WAY in start)
         assertFalse("connected at the first attempt\n$start", "reconnect attempt" in start || "NoHomeNetworkException" in start)
 
+        // Before the hotspot is closed: the outage cannot have begun earlier.
+        val closedAt = SystemClock.elapsedRealtime()
         closeHotspot()
-        val goneAt = SystemClock.elapsedRealtime()
         waitFor("the loss of the hotspot is told as a network loss", AT_ONCE_MS) { lines(NETWORK_LOST) == 1 }
         waitFor("monitoring is interrupted", AT_ONCE_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
         waitFor("the cause is the lost network", AT_ONCE_MS) { MonitorMode.causeText == context.getString(R.string.cause_network_lost) }
         waitFor("the alarm after the grace period", GRACE_MS + AT_ONCE_MS) { MonitorMode.alarmSounding }
-        Log.i(TAG, "alarm ${SystemClock.elapsedRealtime() - goneAt} ms after the hotspot went")
+        val alarmAfter = SystemClock.elapsedRealtime() - closedAt
+        Log.i(TAG, "alarm $alarmAfter ms after the hotspot was closed")
+        assertTrue("the alarm waits for the grace period, it came after $alarmAfter ms\n${log()}", alarmAfter >= GRACE_MS)
         assertEquals("the loss is told once\n${log()}", 1, lines(NETWORK_LOST))
 
+        assertEquals("no attempt for a network that came, before the hotspot is back\n${log()}", 0, lines(AVAILABLE))
         openHotspot()
         waitFor("an attempt at once when the hotspot is back", AT_ONCE_MS) { lines(AVAILABLE) >= 1 }
     }

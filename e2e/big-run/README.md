@@ -231,9 +231,9 @@ The image of API 37.2 opens a real hotspot (`su 0 cmd wifi start-softap`), and A
 for it; the image of API 36 starts the access point without an address (run 53128737920). No device
 can join it, so the camera of `HotspotE2eTest` is an address of the hotspot's range on the phone's
 own loopback interface, with a relay to the test camera behind it. The test shows the choice of the
-way, the binding, the loss and the return. It cannot show packets over the air, a hotspot beside a
-Wi-Fi (the emulator has one Wi-Fi interface, and the hotspot takes it) or a VPN that refuses the
-binding: spec 13.5. On 37.2 it fails where no hotspot opens, and is never skipped. At its end it
+way, the binding, the loss and the return. It cannot show packets over the air or a hotspot beside
+a Wi-Fi (the emulator has one Wi-Fi interface, and the hotspot takes it): device tests, spec 13.5. A
+VPN that refuses the binding is covered by unit tests alone. On 37.2 it fails where no hotspot opens, and is never skipped. At its end it
 waits until the Wi-Fi is the default network again and the test camera answers over it.
 
 ## Block 10, the tests with switches on a build with R8
