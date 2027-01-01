@@ -2100,14 +2100,15 @@ class MonitorService : MediaSessionService() {
 
     /** N4a: follows the home networks; asked again before every attempt if Android refused. */
     private fun followHomeNetworks() {
-        if (!cameraRoutes.following) cameraRoutes.follow(handler, ::homeNetworkAvailable, ::lastHomeNetworkLost)
+        if (!cameraRoutes.following) cameraRoutes.follow(handler, ::homeNetworkAvailable, ::wayToCameraLost)
     }
 
     /**
-     * F21: the last Wi-Fi or cable network went, so the stream has. Mobile data or a VPN that
-     * takes over is no way to the camera (N4a); every attempt after this fails at once.
+     * F21: the last Wi-Fi or cable network went, or, without one, the phone's own hotspot while
+     * the stream is bound to its network, so the stream has. Mobile data or a VPN that takes over
+     * is no way to the camera (N4a); every attempt after this fails at once.
      */
-    private fun lastHomeNetworkLost() {
+    private fun wayToCameraLost() {
         if (!monitoring) return
         DiagnosticLog.add(LOG_WATCHDOG, "network lost")
         feed(WatchdogEvent.NetworkLost)
@@ -4618,6 +4619,7 @@ class MonitorService : MediaSessionService() {
         // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
         // refused to tell about home networks before, it is asked again now.
         followHomeNetworks()
+        cameraRoutes.newAttempt()
         // Issue #140: Media3 would lose the packet after sequence number 65535. Settings, Diagnose,
         // Erweitert can turn the guard off, should it ever do harm; a change shows here.
         val guardRtp = MonitorMode.rtpWrapGuard
