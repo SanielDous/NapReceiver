@@ -62,6 +62,8 @@ internal fun TestAlarmControls(
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("${tag}_sounding"),
             )
+            // F23: the same sentence as on the alarm screen while the tone of the test does not play.
+            AlarmToneMissingNote(tag = "${tag}_tone_missing", color = NapTheme.extended.warning)
             AcknowledgeTestAlarmButton(
                 tag = "${tag}_acknowledge",
                 modifier = Modifier
@@ -95,6 +97,16 @@ internal fun TestAlarmControls(
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("${tag}_note"),
             )
+            // F23: a test whose tone did not play when it ended says so; that is what it is for.
+            toneEndText(end.tone)?.let { text ->
+                Text(
+                    stringResource(text),
+                    color = NapTheme.extended.warning,
+                    modifier = Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("${tag}_tone_note"),
+                )
+            }
         }
     }
 }
@@ -141,4 +153,13 @@ internal fun endText(how: TestAlarm.End): Int = when (how) {
     TestAlarm.End.BY_ITSELF -> R.string.setup_alarm_ended_by_itself
     TestAlarm.End.MONITORING_STARTED -> R.string.test_alarm_ended_monitoring
     TestAlarm.End.NOT_STARTED -> R.string.test_alarm_not_started
+}
+
+/** F23: what the tone of a test alarm did when it ended, in words; null when it played. */
+internal fun toneEndText(tone: TestAlarm.ToneAtEnd): Int? = when (tone) {
+    TestAlarm.ToneAtEnd.PLAYING -> null
+    TestAlarm.ToneAtEnd.NEVER_PLAYED -> R.string.test_alarm_tone_never_played
+    TestAlarm.ToneAtEnd.STOPPED_PLAYING -> R.string.test_alarm_tone_stopped
+    TestAlarm.ToneAtEnd.VOLUME_OFF -> R.string.test_alarm_tone_volume_zero
+    TestAlarm.ToneAtEnd.SILENCED_BY_MODE -> R.string.test_alarm_tone_silenced_by_mode
 }

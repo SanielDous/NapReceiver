@@ -56,7 +56,9 @@ import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import io.github.sanieldous.napreceiver.playback.NotificationGroups
 import io.github.sanieldous.napreceiver.playback.RestartNotice
+import io.github.sanieldous.napreceiver.playback.StartedActivities
 import io.github.sanieldous.napreceiver.ui.AppScreen
 import io.github.sanieldous.napreceiver.ui.PictureInPictureWish
 import io.github.sanieldous.napreceiver.ui.appBarStyle
@@ -137,6 +139,8 @@ class MainActivity : ComponentActivity() {
     private val sendBounds = Runnable { updatePictureInPicture() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Issue #316: the process never ends under a started activity (WedgedProcess).
+        StartedActivities.register(this)
         // Issue #114, edge to edge: every screen is drawn behind the system bars and keeps clear of
         // them, of a cutout and of the keyboard itself (window insets). The symbols of the bars
         // follow the theme of the app (NapTheme), also after a turn or a change of the phone's
@@ -248,6 +252,8 @@ class MainActivity : ComponentActivity() {
             Interruption.checkOnOpen(this)
             RestartNotice.cancel(this)
         }
+        // A tap on a notice opens the app and takes the notice away; its summary goes with the last.
+        NotificationGroups.tidyLater(this)
     }
 
     override fun onResume() {

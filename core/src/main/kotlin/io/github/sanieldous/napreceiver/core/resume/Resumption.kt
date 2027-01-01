@@ -40,6 +40,15 @@ public data class RunRecord(
 /** What a service that Android started again after the death of its process does (F41). */
 public sealed interface ResumeDecision {
 
+    /** The word for the diagnostic log, written out: R8 renames the classes of the release build. */
+    public val logName: String
+        get() = when (this) {
+            NotRunning -> "NotRunning"
+            OtherBoot -> "OtherBoot"
+            is Resume -> "Resume"
+            is GiveUp -> "GiveUp"
+        }
+
     /** Nothing was running: the service was started again for nothing and ends. */
     public data object NotRunning : ResumeDecision
 
@@ -195,6 +204,9 @@ public data class GapLength(val amount: Int, val inMinutes: Boolean) {
 /**
  * F43: the one line the app keeps of a crash: the class of the exception and the first frame of
  * the app's own code. No message: it could hold an address or credentials.
+ *
+ * The frame keeps its package below the app's: R8 renames the classes of the release build package
+ * by package, so that `a` alone could be several classes, and the mapping file could not tell which.
  */
 public object CrashLine {
 
@@ -205,7 +217,7 @@ public object CrashLine {
             .take(MAX_CAUSES)
             .flatMap { it.stackTrace.asSequence() }
             .firstOrNull { it.className.startsWith("$appPackage.") }
-        return if (frame == null) name else "$name at ${frame.className.substringAfterLast('.')}.${frame.methodName}:${frame.lineNumber}"
+        return if (frame == null) name else "$name at ${frame.className.removePrefix("$appPackage.")}.${frame.methodName}:${frame.lineNumber}"
     }
 
     private const val MAX_CAUSES = 10

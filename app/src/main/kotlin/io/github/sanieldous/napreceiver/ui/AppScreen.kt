@@ -23,6 +23,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.WedgedProcess
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -141,6 +143,12 @@ fun AppScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(Screen.HOME) }
+    // Issue #316: what is typed on the other pages (a camera's address and password) would be lost
+    // with the process, so it does not end itself while one of them is open.
+    DisposableEffect(screen) {
+        WedgedProcess.inputPageOpen = screen != Screen.HOME
+        onDispose { WedgedProcess.inputPageOpen = false }
+    }
     var stored by remember { mutableStateOf(StoredCamera()) }
     // Issue #250, F1a: all stored cameras in the order they were added; read with the camera in use.
     var allCameras by remember { mutableStateOf<List<CameraEntry>>(emptyList()) }

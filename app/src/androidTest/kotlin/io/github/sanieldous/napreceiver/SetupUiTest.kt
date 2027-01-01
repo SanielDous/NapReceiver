@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
@@ -36,6 +37,7 @@ import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.AlarmPlayer
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -367,7 +369,7 @@ class SetupUiTest {
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
         compose.waitUntil(10_000) { testAlarmNotification() == null }
         assertFalse(MonitorMode.testAlarmSounding)
-        compose.waitUntil(10_000) { !Phone.alarmPlays() }
+        compose.waitUntil(10_000) { !Phone.anyAlarmPlayer() }
         compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done)).assert(filled)
         assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
     }
@@ -434,6 +436,87 @@ class SetupUiTest {
         waitForTag("settings_test_alarm_note")
         assertFalse(MonitorMode.testAlarmSounding)
         assertTrue(compose.onAllNodesWithTag("settings_page_back").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /**
+     * F23, review of PR #281 (owner question 1): a test alarm whose tone cannot start says so on
+     * the last page of the setup while it sounds, with the sentence of the alarm screen, and its end
+     * says that it only vibrated. The tone fails through the debug seam of the alarm player.
+     *
+     * Fails on main: the page has no line about the tone ("setup_alarm_tone_missing"), and the end
+     * says only "The test alarm is over." ("setup_alarm_tone_note" never appears).
+     */
+    @Test
+    fun aTestAlarmWithoutItsToneSaysSoInTheSetupAndAtItsEnd() {
+        withToneFailing {
+            SetupMarker(context).finished = true
+            open()
+            toTestAlarmFromTheSettings()
+            compose.onNodeWithTag("setup_alarm_start").performClick()
+            waitForTag("setup_alarm_sounding")
+            waitForTagText("setup_alarm_tone_missing", context.getString(R.string.alarm_tone_missing))
+            compose.onNodeWithTag("setup_alarm_acknowledge").performClick()
+            compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
+            waitForTagText("setup_alarm_note", context.getString(R.string.setup_alarm_acknowledged))
+            waitForTagText("setup_alarm_tone_note", context.getString(R.string.test_alarm_tone_never_played))
+            assertTrue(compose.onAllNodesWithTag("setup_alarm_tone_missing").fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    /**
+     * F23: the same on the page "Alarm" of the settings: the sentence under the test that sounds,
+     * and a line under the note on its end.
+     *
+     * Fails on main: neither "settings_test_alarm_tone_missing" nor "settings_test_alarm_tone_note"
+     * exists there.
+     */
+    @Test
+    fun aTestAlarmWithoutItsToneSaysSoInTheSettingsAndAtItsEnd() {
+        withToneFailing {
+            SetupMarker(context).finished = true
+            open()
+            compose.openSetting("settings_test_alarm_start").performClick()
+            waitForTag("settings_test_alarm_sounding")
+            waitForTagText("settings_test_alarm_tone_missing", context.getString(R.string.alarm_tone_missing))
+            compose.onNodeWithTag("settings_test_alarm_acknowledge").performScrollTo().performClick()
+            compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
+            waitForTag("settings_test_alarm_note")
+            waitForTagText("settings_test_alarm_tone_note", context.getString(R.string.test_alarm_tone_never_played))
+
+            // Issue #326: the line stays as long as the note on the end, and the end of the next
+            // test alarm takes its place: one whose tone plays leaves no line.
+            compose.waitForIdle()
+            assertTrue(compose.onAllNodesWithTag("settings_test_alarm_tone_note").fetchSemanticsNodes().isNotEmpty())
+            AlarmPlayer.failingTonesForTests = 0
+            val endsBefore = checkNotNull(MonitorMode.testAlarmEnded).number
+            compose.onNodeWithTag("settings_test_alarm_start").performScrollTo().performClick()
+            waitForTag("settings_test_alarm_sounding")
+            assertTrue("the tone of the second test plays", !MonitorMode.alarmToneMissing)
+            compose.onNodeWithTag("settings_test_alarm_acknowledge").performScrollTo().performClick()
+            compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
+            val ended = checkNotNull(MonitorMode.testAlarmEnded)
+            assertTrue("a new end", ended.number > endsBefore)
+            assertEquals(TestAlarm.ToneAtEnd.PLAYING, ended.tone)
+            waitForTag("settings_test_alarm_note")
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings_test_alarm_tone_note").fetchSemanticsNodes().isEmpty() }
+        }
+    }
+
+    /**
+     * Runs [block] while every start of the alarm tone fails, at an alarm volume above zero (the
+     * sentence for a volume of zero is another), and puts both back.
+     */
+    private fun withToneFailing(block: () -> Unit) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, (audio.getStreamMaxVolume(AudioManager.STREAM_ALARM) + 1) / 2, 0)
+        AlarmPlayer.failingTonesForTests = MANY_FAILURES
+        try {
+            block()
+        } finally {
+            AlarmPlayer.failingTonesForTests = 0
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, before, 0)
+        }
     }
 
     /**
@@ -654,6 +737,9 @@ class SetupUiTest {
         const val MAX_STEPS = 8
         const val SETTLE_MS = 2_000L
         const val TEST_ALARM_LIMIT_MS = 8_000L
+
+        /** More failing starts of the alarm tone than a test can use up. */
+        const val MANY_FAILURES = 100
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

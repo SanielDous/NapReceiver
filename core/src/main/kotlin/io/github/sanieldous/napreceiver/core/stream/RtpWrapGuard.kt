@@ -56,6 +56,16 @@ public class RtpWrapGuard(
     private val onRtpInfo: (channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) -> Unit = { _, _, _, _ -> },
     private val onRtpInfoFailed: (Throwable) -> Unit = {},
     private val onRtpInfoSummary: (entries: Int, matched: Int, laterTicks: Map<Int, Long>) -> Unit = { _, _, _ -> },
+    /**
+     * N3, issue #301: each RTP packet of the sound as it is read from the connection, with its
+     * timestamp and the clock of its track ([SoundLag]). On the thread that reads; keep it short.
+     */
+    private val onAudioPacket: (timestamp: Long, clockHz: Int) -> Unit = { _, _ -> },
+    /**
+     * Issue #312: once per connection, a payload type the picture and the sound of the description
+     * share: [onAudioPacket] hears of none of its packets.
+     */
+    private val onSharedPayloadType: (payloadType: Int) -> Unit = {},
     private val onRenumbered: (channel: Int, from: Int, to: Int, firstPacket: Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     private class Channel {
@@ -71,7 +81,7 @@ public class RtpWrapGuard(
     }
 
     /** F5b: a media section of the description: its payload type and the clock its `a=rtpmap` gives. */
-    private class Section(val payloadType: Int) {
+    private class Section(val payloadType: Int, val audio: Boolean = false) {
         var clockHz: Int? = null
     }
 
@@ -82,6 +92,21 @@ public class RtpWrapGuard(
 
     /** F5b: the media section of each `a=control`. */
     private val controls = HashMap<String, Section>()
+
+    /** Issue #301: the media sections of the sound, by payload type; written and read by the one reading thread. */
+    private val audioSections = HashMap<Int, Section>()
+
+    /**
+     * Issue #312: payload types a section of the picture uses as well. A camera may give its sound
+     * and its picture the same dynamic payload type (each m-line is its own RTP session); a packet
+     * of such a type cannot be told apart by its header, so it is told as sound of neither. Better
+     * no word on the sound than the picture counted as sound: the watchdog would take a camera that
+     * sends only its picture in a quiet room for one whose sound arrives and is not played.
+     */
+    private val videoPayloadTypes = HashSet<Int>()
+
+    /** Issue #312: [onSharedPayloadType] was told. */
+    private var sharedTold = false
 
     /** F5b: the `rtptime` that `RTP-Info` announced, by payload type and sequence number. */
     private val announced = HashMap<Pair<Int, Int>, Announced>()
@@ -103,8 +128,13 @@ public class RtpWrapGuard(
             body.lineSequence().forEach { raw ->
                 val line = raw.trim()
                 when {
-                    line.startsWith("m=") ->
-                        section = line.split(' ').getOrNull(3)?.toIntOrNull()?.takeIf { it in PAYLOAD_TYPES }?.let(::Section)
+                    line.startsWith("m=") -> {
+                        val fields = line.split(' ')
+                        val audio = fields[0] == "m=audio"
+                        section = fields.getOrNull(3)?.toIntOrNull()?.takeIf { it in PAYLOAD_TYPES }?.let { Section(it, audio) }
+                        section?.takeIf { audio && audioSections.size < MAX_TRACKS }?.let { audioSections[it.payloadType] = it }
+                        section?.takeIf { !audio && videoPayloadTypes.size < MAX_TRACKS }?.let { videoPayloadTypes += it.payloadType }
+                    }
                     line.startsWith("a=control:") -> {
                         val control = line.removePrefix("a=control:").trim()
                         val current = section
@@ -117,6 +147,12 @@ public class RtpWrapGuard(
                         val clock = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 }
                         if (match.groupValues[1].toIntOrNull() == current.payloadType && clock != null) current.clockHz = clock
                     }
+                }
+            }
+            if (!sharedTold) {
+                audioSections.keys.firstOrNull { it in videoPayloadTypes }?.let {
+                    sharedTold = true
+                    onSharedPayloadType(it)
                 }
             }
         }
@@ -190,6 +226,9 @@ public class RtpWrapGuard(
             ((data[offset + 5].toLong() and 0xFF) shl 16) or
             ((data[offset + 6].toLong() and 0xFF) shl 8) or
             (data[offset + 7].toLong() and 0xFF)
+        audioSections[data[offset + 1].toInt() and 0x7F]?.takeUnless { it.payloadType in videoPayloadTypes }?.let { section ->
+            (section.clockHz ?: STATIC_CLOCKS[section.payloadType])?.let { onAudioPacket(timestamp, it) }
+        }
         val state = channels.getOrPut(channel, ::Channel)
         if (state.firstSequence < 0) {
             state.firstSequence = sequence
@@ -241,6 +280,9 @@ public class RtpWrapGuard(
         private val RTCP_TYPES = 72..76
         private val RTPMAP = Regex("a=rtpmap:(\\d+) [^/\\s]+/(\\d+).*")
         private val PAYLOAD_TYPES = 0..127
+
+        /** RFC 3551: the clocks of the static payload types of sound, for a description without `a=rtpmap`. */
+        private val STATIC_CLOCKS = mapOf(0 to 8_000, 3 to 8_000, 4 to 8_000, 5 to 8_000, 7 to 8_000, 8 to 8_000, 9 to 8_000, 10 to 44_100, 11 to 44_100, 15 to 8_000, 18 to 8_000)
 
         /** More tracks than a camera ever describes; what lies beyond is not compared. */
         private const val MAX_TRACKS = 16

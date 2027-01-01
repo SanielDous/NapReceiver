@@ -101,6 +101,10 @@ The full guide, with the consequences of each step, is
 ## Cameras
 
 NapReceiver needs a camera with a local RTSP stream that carries sound.
+A picture is optional. If your phone has no decoder for the format of the
+camera's picture, monitoring works with sound alone, and the app says that this
+phone cannot show the picture. If the camera names another stream that may
+show a picture, the check when you add the camera says so.
 
 - [Setting up a camera](docs/camera-setup.md): prepare any camera so that it works and stays private.
 - [Cameras](docs/cameras.md): which models were tested, which should work and which do not.
@@ -186,8 +190,9 @@ What the app does not do:
 ## Important safety notice
 
 NapReceiver is **not a medical device** and does not replace supervision.
-RTSP inside a home network is transmitted unencrypted. Android may stop any app
-without warning; the app cannot report its own death.
+Picture and sound travel through your home network unencrypted (RTSP), unless
+the camera offers `rtsps://` and you enter its address that way. Android may
+stop any app without warning; the app cannot report its own death.
 
 ### When NapReceiver stays silent
 
@@ -245,6 +250,10 @@ The commands the pipeline runs:
 The debug APK lands in `app/build/outputs/apk/foss/debug/` (and `play/debug/`).
 Debug builds have their own application id, `io.github.sanieldous.napreceiver.debug`,
 so they can be installed next to a release build.
+
+The release build is shrunk, optimised and obfuscated by R8 with the rules in
+`app/proguard-rules.pro`; the debug build is not. See
+[docs/releasing.md](docs/releasing.md#r8-and-the-mapping-file).
 
 The end-to-end tests run the app in an emulator against a test camera; see
 [e2e/README.md](e2e/README.md).

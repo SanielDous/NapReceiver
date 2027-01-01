@@ -42,6 +42,19 @@ public object AttemptTime {
         if (described && (!soundArrived || (!played && dataFlowing))) longestMs(gracePeriodSeconds) else USUAL_MS
 
     /**
+     * The last sign of life of the current session that the time of an attempt counts from
+     * ([ScheduledAttempt.runs], and the service's check for a stuck attempt): its last sound, as
+     * before, unless its data from the network has stopped for the detection time ([detectionMs]).
+     * Then the sound the player still plays is what it held of a connection that is gone, and the
+     * time counts from the last packet ([lastDataAtMs]), as the outage does (decision of
+     * 23.12.2026, issue #301; review of PR #302). So the first attempt comes as long after the
+     * outage was seen as before, and the room for coming back within the grace period stays the
+     * same. [lastDataAtMs] is 0 while no data of the session was counted: then the sound counts.
+     */
+    public fun lastSignOfLifeMs(lastSoundAtMs: Long, lastDataAtMs: Long, nowMs: Long, detectionMs: Long): Long =
+        if (lastDataAtMs > 0 && nowMs - lastDataAtMs >= detectionMs) minOf(lastSoundAtMs, lastDataAtMs) else lastSoundAtMs
+
+    /**
      * Issue #179: the session has sound but the player has not begun to play it, its data still
      * arrives, and it is still within the longer bound of [boundMs] since the attempt began
      * ([sinceAttemptMs]). A scheduled attempt does not replace it ([ScheduledAttempt.runs]).

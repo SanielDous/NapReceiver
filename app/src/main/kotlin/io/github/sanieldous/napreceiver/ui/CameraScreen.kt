@@ -3,6 +3,9 @@ package io.github.sanieldous.napreceiver.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,18 +57,22 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +81,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
@@ -595,9 +605,15 @@ private fun SectionsHeader(page: CameraPage) {
             .testTag("camera_sections")
             .clearAndSetSemantics { contentDescription = description },
     ) {
-        // With a large font on a narrow phone three names do not fit side by side: then only the
-        // name of the part one is in stands below the bars.
-        val fontScale = LocalDensity.current.fontScale
+        // Where the three names do not fit side by side, each whole in its third (measured, in
+        // bold, the weight of the current one), only the name of the part one is in stands below
+        // the bars. A fixed width per name cut Polish "Wyszukiwanie" at font 1.3 (review of #320).
+        val measurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+        val widest = remember(names, labelStyle, measurer) {
+            names.maxOf { measurer.measure(it, labelStyle, softWrap = false, maxLines = 1).size.width }
+        }
+        val gap = with(LocalDensity.current) { SECTION_GAP_DP.dp.roundToPx() }
         // In a low window (landscape) the header takes one line: the bars, and the name of the part.
         if (LocalConfiguration.current.screenHeightDp < LOW_WINDOW_DP) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -608,9 +624,9 @@ private fun SectionsHeader(page: CameraPage) {
             }
             return@BoxWithConstraints
         }
-        val compact = maxWidth / names.size < (SECTION_LABEL_DP * fontScale).dp
+        val compact = widest > (constraints.maxWidth - gap * (names.size - 1)) / names.size
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(SECTION_GAP_DP.dp)) {
                 names.forEachIndexed { index, label ->
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SectionBar(index <= page.ordinal, Modifier.fillMaxWidth())
@@ -640,13 +656,11 @@ private fun SectionLabel(label: String, current: Boolean) {
         style = MaterialTheme.typography.labelLarge,
         fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
         color = if (current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
-/** Width a name of a part needs at the usual font size, in dp. */
-private const val SECTION_LABEL_DP = 72
+/** The gap between the three parts of the header of the assistant. */
+private const val SECTION_GAP_DP = 8
 
 /** Below this height of the window the header of the assistant takes one line. */
 private const val LOW_WINDOW_DP = 480
@@ -764,6 +778,8 @@ internal fun TestResult(
     streamsButton: Boolean = false,
     // The text of a failure where the page has its own words for it.
     text: Int? = null,
+    // Issue #356: the page lets the user choose another main stream ("Haupt-Stream" above).
+    otherStreamHint: Boolean = false,
 ) {
     // TalkBack reads the outcome when it appears; nothing else on the screen changes then.
     val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -775,7 +791,8 @@ internal fun TestResult(
         when (result) {
             is ConnectionTestResult.Reachable -> {
                 Text(stringResource(R.string.camera_test_ok), modifier = announced)
-                result.tracks.forEach { track ->
+                // Issue #323: a picture track no decoder of the phone takes is not named as a picture.
+                result.shownTracks.forEach { track ->
                     val kind = when (track.kind) {
                         TrackKind.VIDEO -> R.string.track_video
                         TrackKind.AUDIO -> R.string.track_audio
@@ -783,6 +800,17 @@ internal fun TestResult(
                     }
                     val format = listOf(track.formatName, track.detail).filter { it.isNotEmpty() }.joinToString(", ")
                     Text(stringResource(R.string.camera_test_track, stringResource(kind), format))
+                }
+                // Issue #356: a picture no decoder of this phone takes; whether the camera has another
+                // stream is not known here, so the hint says "if".
+                if (result.pictureUnplayable) {
+                    Text(
+                        listOfNotNull(
+                            stringResource(R.string.camera_test_unplayable_picture),
+                            stringResource(R.string.camera_test_other_stream_hint).takeIf { otherStreamHint },
+                        ).joinToString(" "),
+                        modifier = Modifier.testTag("camera_test_unplayable_picture"),
+                    )
                 }
                 if (!result.hasAudio) {
                     Text(
@@ -893,11 +921,91 @@ internal fun Field(
     modifier: Modifier = Modifier,
 ) {
     val support = error ?: hint
+    val name = stringResource(label)
+    // Material keeps room above the field for a label of one line, in the border. A longer one,
+    // with a large font or on a narrow phone, stood above that room and was cut off (screens check:
+    // "Background stream address (optional)" at font 1.3 on a 320 dp phone). Such a label stands
+    // above the field instead, whole. Material 3 1.5 has a label above the field only for fields
+    // with a TextFieldState, not for this one.
+    // [modifier] (the focus and the place of FieldFocus) goes on the whole: a request for the focus
+    // goes on to the field, the first that can take it, and a field in error is brought into view
+    // with the label above it.
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val requester = remember { FocusRequester() }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.bodySmall
+        val labelWidth = remember(name, labelStyle, measurer) {
+            measurer.measure(name, labelStyle, softWrap = false, maxLines = 1).size.width
+        }
+        // Material takes the padding of each side off the width, each rounded on its own.
+        val direction = LocalLayoutDirection.current
+        val padding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel()
+        val inset = with(LocalDensity.current) {
+            padding.calculateLeftPadding(direction).roundToPx() + padding.calculateRightPadding(direction).roundToPx()
+        }
+        val inBorder = labelWidth <= constraints.maxWidth - inset
+        Column {
+            if (!inBorder) {
+                // The colours of Material's own label: the error colour, the colour of the focus,
+                // dimmed while the field is off.
+                val colors = OutlinedTextFieldDefaults.colors()
+                Text(
+                    name,
+                    style = labelStyle.copy(
+                        hyphens = Hyphens.Auto,
+                        localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+                    ),
+                    color = when {
+                        !enabled -> colors.disabledLabelColor
+                        error != null -> colors.errorLabelColor
+                        focused -> colors.focusedLabelColor
+                        else -> colors.unfocusedLabelColor
+                    },
+                    modifier = Modifier
+                        .padding(start = FIELD_LABEL_START_DP.dp, bottom = 4.dp)
+                        // A tap on it goes to the field, as one on Material's label does.
+                        .pointerInput(enabled) {
+                            if (enabled) detectTapGestures { runCatching { requester.requestFocus() } }
+                        }
+                        // TalkBack hears the name with the field (hint text there), not on its own.
+                        .semantics { hideFromAccessibility() }
+                        .testTag(tag + "_label"),
+                )
+            }
+            FieldBox(
+                value, onChange, name.takeIf { inBorder }, name, tag, placeholder, keyboard, secret, support, error,
+                imeAction, trailing, enabled, onDone, interaction, Modifier.focusRequester(requester),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FieldBox(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String?,
+    name: String,
+    tag: String,
+    placeholder: String?,
+    keyboard: KeyboardType,
+    secret: Boolean,
+    support: Int?,
+    error: Int?,
+    imeAction: ImeAction,
+    trailing: (@Composable () -> Unit)?,
+    enabled: Boolean,
+    onDone: (() -> Unit)?,
+    interaction: MutableInteractionSource,
+    modifier: Modifier,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
-        label = { Text(stringResource(label)) },
+        label = label?.let { text -> { Text(text) } },
         placeholder = placeholder?.let { text -> { Text(text) } },
         trailingIcon = trailing,
         supportingText = support?.let { id -> { Text(stringResource(id)) } },
@@ -915,11 +1023,23 @@ internal fun Field(
         ),
         // Issue #114: "Done" on the last field does what the button of the page does.
         keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
+        interactionSource = interaction,
         modifier = modifier
             .fillMaxWidth()
+            // The name of a field with its label above it, for TalkBack. A label in the border is a
+            // text inside the field, which TalkBack reads with it. Not as the field's text: Android
+            // takes the typed value as the text of a field and no other, and a field with a text of
+            // its own is told as plain text, not as a field (AccessibilityNodeInfo of Compose UI
+            // 1.13). The hint text is the field's own name, with a value and without one, as the
+            // hint of Material's text fields for views is; that TalkBack says it is on the device
+            // test list (spec 13.5).
+            .then(if (label == null) Modifier.semantics { hintText = name } else Modifier)
             .testTag(tag),
     )
 }
+
+/** Where a label above a field starts, below where one in the border would. */
+private const val FIELD_LABEL_START_DP = 4
 
 /**
  * Issue #114: the column of a page. It scrolls; [pinned] (the main action of the page, with what

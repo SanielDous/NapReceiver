@@ -14,6 +14,7 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import androidx.annotation.VisibleForTesting
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
@@ -45,7 +46,8 @@ class AlarmPlayer(private val context: Context) {
             }
             override fun playAgain(tone: Started) {
                 runCatching { tone.ringtone.volume = 1f }
-                runCatching { tone.ringtone.play() }
+                // The counter-proof's silent alarm stays silent here too, not only at its start.
+                if (!Faults.alarmSilent) runCatching { tone.ringtone.play() }
             }
         },
     )
@@ -83,6 +85,10 @@ class AlarmPlayer(private val context: Context) {
     /** An alarm runs and its tone does not play now: the phone vibrates instead. */
     val toneMissing: Boolean
         get() = active && toneCheck.missing
+
+    /** O12: a check has seen the tone of this alarm play; starting it does not count. */
+    val tonePlayedOnce: Boolean
+        get() = active && toneCheck.playedOnce
 
     /** Told on the main thread whenever [toneMissing] changes. */
     var onToneMissing: ((Boolean) -> Unit)? = null
@@ -198,7 +204,7 @@ class AlarmPlayer(private val context: Context) {
             // Section 14.3: the alarm grows to its full volume. A phone that does not let the
             // volume of the tone be set plays it at full volume, as it would without the ramp.
             ramping = rampSeconds != null && runCatching { tone.volume = AlarmRamp.volumeAt(0, rampSeconds) }.isSuccess
-            tone.play()
+            if (!Faults.alarmSilent) tone.play()
             tone
         }.getOrNull()
     }

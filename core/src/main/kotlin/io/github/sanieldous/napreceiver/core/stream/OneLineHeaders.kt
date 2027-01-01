@@ -27,6 +27,10 @@ import java.io.OutputStream
  * stays. Anything else passes untouched, byte for byte: single bytes, a head split over several
  * calls, binary data, and a message without a lone LF. A Media3 that split the head over calls
  * would bring the defect back; the strict camera of `BasicSignInE2eTest` would then fail.
+ *
+ * Reported to Media3 as androidx/media issue 3661 and fixed on its main (commit 984b29c5,
+ * `Base64.NO_WRAP`), but in no release up to 1.11.2 and 1.12.0-rc02. This filter can go once the app
+ * uses a Media3 with that commit.
  */
 internal class OneLineHeaders(out: OutputStream) : FilterOutputStream(out) {
 

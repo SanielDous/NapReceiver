@@ -4,6 +4,7 @@
 # tells it apart from a test that always fails.
 #
 # Usage: repeat-tests.sh <runs> <output directory> [Gradle argument ...]
+# TEST_TASK picks another build than the debug build (audible-sound.yml, build "release").
 # With AFTER_EACH_RUN set to a script, that script runs after each run with <output>/rep-k.
 #
 # The results of run k land in <output directory>/rep-k: the JUnit XML with a logcat per test
@@ -20,20 +21,27 @@ reports=app/build/reports/androidTests
 status=0
 mkdir -p "$out"
 bash "$(dirname "$0")/quiet-emulator.sh"
+bash "$(dirname "$0")/watch-sheds.sh" "$out/shed-watch"
 for k in $(seq 1 "$runs"); do
   echo "::group::Run $k of $runs"
   rm -rf "$results" "$reports"
   # WifiLossE2eTest switches the Wi-Fi off; if a run was killed meanwhile, it would stay off.
   adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
   # --rerun: the task would otherwise count as up to date after the first run.
-  if ! ./gradlew :app:connectedFossDebugAndroidTest --rerun --console=plain "$@"; then
+  ./gradlew "${TEST_TASK:-:app:connectedFossDebugAndroidTest}" --rerun --console=plain "$@"
+  code=$?
+  if [[ "$code" != 0 ]]; then
     echo "Run $k of $runs failed."
     status=1
   fi
   mkdir -p "$out/rep-$k"
+  # The exit code of Gradle, as e2e/big-run/suite.sh keeps it: a run that broke off without a
+  # failed test is red in the big run's verdict (block 7; review of #275, S5).
+  echo "$code" > "$out/rep-$k/status"
   [[ -d "$results" ]] && mv "$results" "$out/rep-$k/results"
   [[ -d "$reports" ]] && mv "$reports" "$out/rep-$k/report"
   [[ -n "${AFTER_EACH_RUN:-}" ]] && { bash "$AFTER_EACH_RUN" "$out/rep-$k" || echo "$AFTER_EACH_RUN failed."; }
   echo "::endgroup::"
 done
+bash "$(dirname "$0")/watch-sheds.sh" --stop "$out/shed-watch"
 exit "$status"

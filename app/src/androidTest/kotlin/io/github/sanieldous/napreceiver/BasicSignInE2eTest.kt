@@ -115,7 +115,9 @@ class BasicSignInE2eTest {
     }
 
     /**
-     * Monitoring with the long password: connected, the test tone arrives, and after a dropped
+     * Monitoring with the long password: connected, the test tone arrives, the first keep-alive of
+     * the session (Media3 sends it after half the session's timeout, about 30 s) is signed in and
+     * well-formed too, or the camera would end the session a minute later; and after a dropped
      * connection the app signs in again by itself (F16). Neither the password nor its Base64, whole
      * or in the lines of 76 characters Media3 asks Android for, is in the diagnostic log (F4).
      */
@@ -130,6 +132,9 @@ class BasicSignInE2eTest {
         waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         assertToneArrives()
         assertTrue("the detailed log is on", DiagnosticLog.verbose)
+
+        waitUntil("a keep-alive signed in", KEEP_ALIVE_MS) { camera.keepAlives.get() > 0 }
+        assertEquals("no malformed request up to the keep-alive: ${camera.malformed}", 0, camera.malformed.size)
 
         val opened = camera.opened.get()
         camera.dropAll()
@@ -196,6 +201,9 @@ class BasicSignInE2eTest {
         val signedIn = AtomicInteger()
         val refused = AtomicInteger()
         val opened = AtomicInteger()
+
+        /** Signed-in OPTIONS requests on a connection after its PLAY: Media3's keep-alive. */
+        val keepAlives = AtomicInteger()
 
         /** What was wrong with each request answered with 400, without the request itself. */
         val malformed = CopyOnWriteArrayList<String>()
@@ -269,6 +277,7 @@ class BasicSignInE2eTest {
             }
             try {
                 val input = client.getInputStream()
+                var played = false
                 while (true) {
                     val head = head(input) ?: break
                     val body = ByteArray(contentLength(head)).also { readFully(input, it) }
@@ -277,6 +286,8 @@ class BasicSignInE2eTest {
                         synchronized(client) { client.getOutputStream().apply { write(answer); flush() } }
                         continue
                     }
+                    if (played && head.startsWith("OPTIONS ")) keepAlives.incrementAndGet()
+                    if (head.startsWith("PLAY ")) played = true
                     val signed = head.split("\r\n").map { if (isAuthorization(it)) "Authorization: $upstreamAuthorization" else it }
                     upstream.getOutputStream().apply {
                         write((signed.joinToString("\r\n") + "\r\n\r\n").toByteArray(Charsets.UTF_8) + body)
@@ -396,6 +407,9 @@ class BasicSignInE2eTest {
         val TONE_LEVEL_DBFS = -24.0..-12.0
         const val CONNECT_MS = 30_000L
         const val TONE_MS = 10_000L
+
+        /** Media3's keep-alive comes after half the session's timeout, by default 30 s. */
+        const val KEEP_ALIVE_MS = 60_000L
         const val LISTEN_MS = 3_000L
         const val POLL_MS = 100L
         const val LOG_LINES = 40

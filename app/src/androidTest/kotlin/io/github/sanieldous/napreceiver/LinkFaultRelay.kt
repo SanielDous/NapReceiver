@@ -103,6 +103,15 @@ class LinkFaultRelay(
     /** When each audio packet reached the app's socket, in [SystemClock.elapsedRealtime]. */
     private val audioWrittenAtMs = CopyOnWriteArrayList<Long>()
 
+    /**
+     * Issue #301: the watchdog counts the outage "no data" from the last bytes that reached the
+     * app's socket, of any kind and on any connection. When bytes were last written, and the
+     * pauses of [DATA_GAP_MS] or more between writes ([dataSilentForMs]).
+     */
+    @Volatile
+    private var lastDataWrittenAtMs = SystemClock.elapsedRealtime()
+    private val dataGaps = CopyOnWriteArrayList<LongArray>()
+
     /** Per audio packet written: when, and how long it waited in the relay. */
     private val delays = CopyOnWriteArrayList<LongArray>()
 
@@ -210,6 +219,21 @@ class LinkFaultRelay(
             last = at
         }
         return maxOf(longest, toMs - last)
+    }
+
+    /**
+     * How long no byte had reached the app at [atMs] (issue #301, the clock of "no data"); pauses
+     * shorter than [DATA_GAP_MS] count as none.
+     */
+    fun dataSilentForMs(atMs: Long): Long = synchronized(dataGaps) {
+        if (atMs >= lastDataWrittenAtMs) return atMs - lastDataWrittenAtMs
+        dataGaps.firstOrNull { atMs >= it[0] && atMs < it[1] }?.let { atMs - it[0] } ?: 0
+    }
+
+    /** The pauses in the bytes to the app of [ms] or more that overlap [fromMs] to [toMs], the open one included, as from and to. */
+    fun dataGapsOver(ms: Long, fromMs: Long, toMs: Long): List<LongArray> = synchronized(dataGaps) {
+        (dataGaps + longArrayOf(lastDataWrittenAtMs, maxOf(lastDataWrittenAtMs, toMs)))
+            .filter { it[1] - it[0] > ms && it[1] >= fromMs && it[0] <= toMs }
     }
 
     /** How long the audio packets written from [fromMs] to [toMs] waited in the relay, at most. */
@@ -455,6 +479,10 @@ class LinkFaultRelay(
                 output.write(message.bytes)
                 output.flush()
                 val now = SystemClock.elapsedRealtime()
+                synchronized(dataGaps) {
+                    if (now - lastDataWrittenAtMs >= DATA_GAP_MS) dataGaps += longArrayOf(lastDataWrittenAtMs, now)
+                    lastDataWrittenAtMs = maxOf(lastDataWrittenAtMs, now)
+                }
                 val cap = quality.bytesPerSecond
                 nextSendAtMs = if (cap > 0) maxOf(now, nextSendAtMs) + message.bytes.size * 1_000L / cap else 0L
                 // Kept for the sound only, a few packets a second: the lists copy themselves on each change.
@@ -531,6 +559,9 @@ class LinkFaultRelay(
         private const val MAX_DELAY_SAMPLES = 20_000
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val POLL_MS = 20L
+
+        /** Shorter pauses between writes to the app are the rhythm of the camera, not a gap in the data. */
+        const val DATA_GAP_MS = 200L
         private const val CLOSE_TIMEOUT_MS = 10_000L
         private const val ACCEPT_POLL_MS = 50
         private const val FILL_PROBE_MS = 1_000

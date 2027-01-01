@@ -49,14 +49,19 @@ import java.util.concurrent.atomic.AtomicInteger
  *   frame for [PictureSchedule.DECODER_STALL_LIMIT] of playing (a wait of the player of
  *   [VideoStallWatch.SHORTEST_BUFFERING] or more starts that time anew, a shorter one does not).
  *
- * Sound first, also on the screen: once the player of a session has played ([startedInSession]),
- * the renderer counts as ready whatever the video does. A decoder set up during playback (the app
- * back in front, a restart, the screen's output given back) starts with the next key frame and with
- * no lead on the sound; Media3 grants it a joining time only when the output changed, and only until
- * its first frame, and the frames after that one can be late as well. Media3 then drops the frames
- * it is late for and still shows one at least every 100 ms; a wait of the player would be a gap in
- * the sound instead. Only before the session first plays may the video hold the player, as Media3
- * has it, so that the picture starts with the sound.
+ * Sound first, also on the screen, from the beginning of a session (issue #280, step B of issue
+ * #179, decision of 23.12.2026): the renderer counts as ready whatever the video does, also before
+ * its first frame. A new session starts on its sound (with [SoundFirstLoadControl], which does not
+ * wait for the picture's buffer either), and the first frame joins it with the next key frame. Until
+ * then [pictureAwaitedChanged] tells the home screen that there is no picture yet. A decoder set up
+ * during playback (the app back in front, a restart, the screen's output given back) likewise starts
+ * with the next key frame and with no lead on the sound; Media3 grants it a joining time only when
+ * the output changed, and only until its first frame, and the frames after that one can be late as
+ * well. Media3 then drops the frames it is late for and still shows one at least every 100 ms; a
+ * wait of the player would be a gap in the sound instead. Until 23.12.2026 the video held the
+ * player before the session first played, so that the picture started with the sound; a camera
+ * whose key frames Media3 does not take for such (H.265 with CRA key frames) or that sends no
+ * picture never started.
  *
  * As nothing stops with the video any more, the screen would show its last picture as if it were
  * live, whatever made the video stop. So the age of the picture on the screen is watched
@@ -94,6 +99,7 @@ internal class GatedVideoRenderer(
     private val detailLog: (String) -> Unit = {},
     private val failingChanged: (Boolean) -> Unit = {},
     private val pictureOldChanged: (Boolean) -> Unit = {},
+    private val pictureAwaitedChanged: (Boolean) -> Unit = {},
     private val codecSetup: OffThreadCodecFactory? = null,
     private val hooks: TestHooks = TestHooks(),
 ) : MediaCodecVideoRenderer(builder) {
@@ -101,8 +107,8 @@ internal class GatedVideoRenderer(
     /**
      * Debug builds only, set by the service. [failDecoder] is asked once per render with a decoder
      * running, and true makes MediaCodec itself fail. [notReady] true makes Media3's renderer read
-     * as not ready, as one that waits for a frame would; once the session played, or with a tap,
-     * the renderer is ready all the same, and the detailed log says so.
+     * as not ready, as one that waits for a frame would; the renderer is ready all the same, and the
+     * detailed log says so.
      * [withholdFrames] true keeps every decoded frame in the decoder, a decoder that is stuck: it
      * soon takes no input either. [holdPlayer] true makes the renderer not ready even with a tap,
      * as if that guarantee were broken, so that the second line of defence can be tested.
@@ -170,14 +176,11 @@ internal class GatedVideoRenderer(
     /** F5a: a picture that stands still; see watchVideo(). */
     private val stallWatch = VideoStallWatch()
 
-    /** The player of this session has played: from then on the video never holds it (sound first). */
+    /** The player of this session has played: from then on the picture on the screen is watched for its age. */
     private var startedInSession = false
 
-    /**
-     * A decoder of this session was restarted, failed or rested: from then on the video never holds
-     * the player either, not even before it first played.
-     */
-    private var mendedInSession = false
+    /** Issue #280: what [pictureAwaitedChanged] was last told; no frame of this session yet. */
+    private var pictureAwaited = false
 
     /** Since the last frame on the screen the decoder failed or rested; see [failingChanged]. */
     private var failing = false
@@ -235,6 +238,14 @@ internal class GatedVideoRenderer(
             // Issue #180: nothing of the video may stop the sound, whichever decoder it is.
             videoFailed(e)
         }
+        awaitPicture(decoderCounters.renderedOutputBufferCount == 0)
+    }
+
+    /** Issue #280: tells whether this session still awaits its first frame, when that changes. */
+    private fun awaitPicture(awaited: Boolean) {
+        if (awaited == pictureAwaited) return
+        pictureAwaited = awaited
+        pictureAwaitedChanged(awaited)
     }
 
     /**
@@ -331,15 +342,14 @@ internal class GatedVideoRenderer(
             hooks.holdPlayer() -> false
             // F11a: in the background the video never holds the player, so never the sound.
             tap != null -> true
-            // Sound first: once the session played, the video never holds the sound either. That
-            // covers a new decoder after a restart (F5a) or after the return to the app (F10c), and
-            // the video while its decoder rests or is set up. Nor does a decoder that failed, or one
-            // tried after it, before the session first played (issue #180).
-            startedInSession || mendedInSession || decoderOff != null || codecSetup?.busy() == true -> {
+            // Sound first, from the beginning of the session (issue #280): the video never holds
+            // the sound. That covers the first frame of a session, a new decoder after a restart
+            // (F5a) or after the return to the app (F10c), and the video while its decoder rests,
+            // fails or is set up (issue #180).
+            else -> {
                 if (hooks.notReady() || !super.isReady()) noteNotReady()
                 true
             }
-            else -> !hooks.notReady() && super.isReady()
         }
         val answer = lastAnswer
         if (answer.ready != ready || answer.tap !== tap) lastAnswer = ReadyAnswer(tap, ready)
@@ -406,11 +416,11 @@ internal class GatedVideoRenderer(
     override fun onDisabled() {
         // The session ended; the next one starts with a decoder of its own.
         startedInSession = false
+        awaitPicture(false)
         quiet = false
         lastLoggedOff = null
         offsNotLogged = 0
         toldLongRest = false
-        mendedInSession = false
         notWatchingPicture()
         framesSeen = -1
         decoderOff = null
@@ -695,7 +705,6 @@ internal class GatedVideoRenderer(
         val stoodMs = stallWatch.sinceLastFrameMs(now)
         val keyFramesSince = keyFrames.get() - keyFramesAtFrame
         runCatching { releaseCodec() }
-        mendedInSession = true
         restarts.incrementAndGet()
         log(
             "video stood still on ${where()} for ${stoodMs / MS_PER_S} s while playing, with video coming in " +
@@ -714,7 +723,6 @@ internal class GatedVideoRenderer(
         // Logged once per rest: a decoder that rests already does not fail again.
         if (decoderOff != null) return
         val reason = stallWatch.offBecause ?: return
-        mendedInSession = true
         decoderOff = reason
         failing()
         val onScreen = tap == null && playerOutput != null

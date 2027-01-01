@@ -5,7 +5,9 @@ import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** F1: Media3's Basic sign-in of a long `user:password` goes out on one line. */
@@ -154,6 +156,42 @@ class OneLineHeadersTest {
         // The tail of a head split over two calls, cut after its first lone LF.
         val tail = "BBBB\nCC==\r\nAccept: application/sdp\r\n\r\n".toByteArray(Charsets.US_ASCII)
         assertContentEquals(tail, sent(tail))
+    }
+
+    @Test
+    fun `bytes without a lone LF pass whole wherever the calls cut them, also between CR and LF`() {
+        val request = media3Request("viewer:secret").toByteArray(Charsets.US_ASCII)
+        val stream = request + byteArrayOf('$'.code.toByte(), 1, 0, 3, 0x0D, 0x0A, 0x0A) + request
+        for (cut in 0..stream.size) {
+            assertContentEquals(stream, sent(stream.copyOfRange(0, cut), stream.copyOfRange(cut, stream.size)), "cut at $cut")
+        }
+    }
+
+    @Test
+    fun `a broken head cut over two calls loses nothing but line breaks of its value`() {
+        val request = broken()
+        val repaired = sent(request)
+        for (cut in 0..request.size) {
+            val wire = sent(request.copyOfRange(0, cut), request.copyOfRange(cut, request.size))
+            assertTrue(wire.contentEquals(request) || wire.contentEquals(repaired), "cut at $cut")
+        }
+    }
+
+    @Test
+    fun `an error of the connection reaches the player at once, also from a repaired request`() {
+        for (request in listOf(broken(), media3Request("viewer:secret").toByteArray(Charsets.US_ASCII))) {
+            var calls = 0
+            val lost = java.io.IOException("connection lost")
+            val below = object : java.io.OutputStream() {
+                override fun write(b: Int) = throw AssertionError("not byte by byte")
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    calls++
+                    throw lost
+                }
+            }
+            assertSame(lost, assertFailsWith<java.io.IOException> { OneLineHeaders(below).write(request) })
+            assertEquals(1, calls, "tried once")
+        }
     }
 
     @Test

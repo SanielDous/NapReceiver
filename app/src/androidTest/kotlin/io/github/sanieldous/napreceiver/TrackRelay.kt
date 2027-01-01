@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver
 
+import android.os.SystemClock
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -30,7 +31,8 @@ import kotlin.concurrent.thread
  * [cut] drops every connection and refuses new ones, a camera that was switched off; [pass] takes
  * connections again. Without [audio], the RTP packets of the sound track are dropped and the
  * picture, the RTCP reports and the RTSP answers pass: a camera whose microphone or sound encoder
- * died while its picture goes on (scenario 8).
+ * died while its picture goes on (scenario 8). Without [video], likewise the RTP packets of the
+ * picture: a camera that offers a picture and sends none (issue #179).
  *
  * [servedPath] stands in for a camera that restarted with another stream: the requests of the app
  * name the path it was given, and the relay asks the test camera for another path instead. With
@@ -48,12 +50,28 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
     @Volatile
     var audio: Boolean = true
 
-    /** RTP packets of the sound passed on to the app, and those dropped without [audio]. */
+    /** RTP packets of the sound passed on to the app, and those dropped without [audio] or by [audioEveryMs]. */
     val audioPackets = AtomicInteger()
     val droppedAudioPackets = AtomicInteger()
 
-    /** RTP packets of the picture passed on to the app. */
+    /**
+     * With more than 0, at most one RTP packet of the sound passes per this many ms and the rest
+     * are dropped: the sparse packets of a camera that suppresses its pauses but still sends a
+     * frame now and then (Opus DTX: one every 400 ms; AMR: a silence descriptor every 160 ms).
+     */
+    @Volatile
+    var audioEveryMs: Long = 0
+
+    @Volatile
+    private var lastAudioPassedAtMs = 0L
+
+    /** Whether the picture of the camera reaches the app. */
+    @Volatile
+    var video: Boolean = true
+
+    /** RTP packets of the picture passed on to the app, and those dropped without [video]. */
     val videoPackets = AtomicInteger()
+    val droppedVideoPackets = AtomicInteger()
 
     /** Pictures passed on to the app: RTP packets of the picture with a new timestamp. */
     val videoFrames = AtomicInteger()
@@ -67,7 +85,8 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
     /**
      * Requests of the app whose `Authorization` header holds a line break inside its value, not
      * only at its end: Media3 1.11.1 asks Android for Base64 with a line break after every 76
-     * characters (`Base64.DEFAULT`), so a long `user:password` is cut in two lines.
+     * characters (`Base64.DEFAULT`), so a long `user:password` is cut in two lines. The app repairs
+     * that before it sends the request (spec 16.2), so none should come.
      */
     val brokenAuthorizations = AtomicInteger()
 
@@ -123,6 +142,14 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
     @Volatile
     private var cutting = false
 
+    /** See [fallSilent]: nothing is accepted, and the queue is full of [fillers]. */
+    @Volatile
+    private var silent = false
+    private val fillers = CopyOnWriteArrayList<Socket>()
+
+    /** The [fillers] still to be taken out of the queue after a silence. */
+    private val drain = AtomicInteger()
+
     @Volatile
     private var closed = false
 
@@ -152,12 +179,44 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
         sockets.forEach(::drop)
     }
 
+    /**
+     * Drops every connection and answers nothing from now on, until [pass]: a camera whose network
+     * swallows everything. Nothing is refused; a connect runs into its own time limit. Linux drops
+     * the SYN to a socket whose queue is full, so the relay takes no more connections and fills
+     * its queue itself, until a connect of its own gets no answer.
+     */
+    fun fallSilent() {
+        silent = true
+        sockets.forEach(::drop)
+        // The accept that is under way ends.
+        Thread.sleep(2L * ACCEPT_POLL_MS)
+        repeat(2 * BACKLOG) {
+            val filler = Socket()
+            try {
+                filler.connect(InetSocketAddress(LOOPBACK, port), SILENT_CONNECT_MS)
+                fillers += filler
+            } catch (_: SocketTimeoutException) {
+                filler.close()
+                return
+            }
+        }
+        error("the relay still takes connections: ${fillers.size} in its queue")
+    }
+
     fun pass() {
+        if (silent) {
+            fillers.forEach { runCatching { it.close() } }
+            // They stand first in the queue; nobody is behind them who wants the camera.
+            drain.set(fillers.size)
+            fillers.clear()
+            silent = false
+        }
         cutting = false
     }
 
     override fun close() {
         closed = true
+        fillers.forEach { runCatching { it.close() } }
         runCatching { server.close() }
         sockets.forEach(::drop)
         val deadline = System.currentTimeMillis() + CLOSE_TIMEOUT_MS
@@ -180,6 +239,10 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
 
     private fun accept() {
         while (!closed) {
+            if (silent) {
+                Thread.sleep(ACCEPT_POLL_MS.toLong())
+                continue
+            }
             val client = try {
                 server.accept()
             } catch (_: SocketTimeoutException) {
@@ -187,7 +250,12 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
             } catch (_: IOException) {
                 return
             }
-            if (cutting) {
+            if (drain.get() > 0) {
+                drain.decrementAndGet()
+                runCatching { client.close() }
+                continue
+            }
+            if (cutting || silent) {
                 runCatching { client.close() }
                 continue
             }
@@ -223,7 +291,7 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
             drop(upstream)
             return
         }
-        if (closed || cutting) {
+        if (closed || cutting || silent) {
             drop(client)
             drop(upstream)
             return
@@ -284,9 +352,22 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
                     droppedAudioPackets.incrementAndGet()
                     return false
                 }
+                val every = audioEveryMs
+                if (every > 0) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAudioPassedAtMs < every) {
+                        droppedAudioPackets.incrementAndGet()
+                        return false
+                    }
+                    lastAudioPassedAtMs = now
+                }
                 audioPackets.incrementAndGet()
             }
             VIDEO -> {
+                if (!video) {
+                    droppedVideoPackets.incrementAndGet()
+                    return false
+                }
                 videoPackets.incrementAndGet()
                 videoBytes.addAndGet(packet.size.toLong())
                 if (packet.size >= RTP_HEADER_BYTES) {
@@ -504,6 +585,9 @@ class TrackRelay(private val upstreamHost: String, private val upstreamPort: Int
         const val LOOPBACK = "127.0.0.1"
         const val INTERLEAVED = '$'.code
         const val BACKLOG = 50
+
+        /** A connect on the phone itself takes well under a millisecond; one that takes this long got no answer. */
+        const val SILENT_CONNECT_MS = 500
 
         /** Far more than any RTSP body of the test camera, a session description of a few hundred bytes. */
         const val MAX_BODY_BYTES = 64 * 1024

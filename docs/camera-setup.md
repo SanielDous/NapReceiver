@@ -34,8 +34,9 @@ for settings named "RTSP", "ONVIF", "camera account", "third-party" or "local ac
   the manufacturer's app.
 - Use a long password that you use nowhere else. A password manager helps. Avoid the characters
   `@ : / ? #` if the camera has trouble with them; some do.
-- Do not use this password for anything else. The local stream is not encrypted, so anybody
-  in your home network could read it along.
+- Do not use this password for anything else. With an address that begins with `rtsp://` the local
+  stream is not encrypted, so anybody in your home network could read it along. A few cameras also
+  offer an encrypted stream: see [Encrypted streams (rtsps)](cameras.md#encrypted-streams-rtsps).
 
 ### 3. Give the camera a fixed address
 
@@ -73,7 +74,8 @@ Before you do this, know the consequences:
 ## Keeping it safe
 
 - Never forward a port of the camera in your router and never make the stream reachable from
-  the internet. The stream is unencrypted and protected only by the password.
+  the internet. With `rtsp://` the stream is unencrypted and protected only by the password. An
+  [encrypted stream](cameras.md#encrypted-streams-rtsps) is no reason to do it either.
 - Keep the camera in your own Wi-Fi, not in a shared or guest network that others use.
 - Check for firmware updates every few months.
 - A camera can fail in ways no app can notice in time. NapReceiver is not a medical device and

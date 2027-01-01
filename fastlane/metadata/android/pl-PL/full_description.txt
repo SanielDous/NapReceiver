@@ -10,20 +10,20 @@ Słuchaj, co dzieje się w pokoju dziecka, gdy gotujesz, odpoczywasz albo gdy i 
 
 * NapReceiver sam z siebie nie kontaktuje się z żadnym serwerem w internecie: łączy się tylko z adresem kamery, który wpiszesz. O tym, czy sama kamera łączy się z internetem, decydujesz w routerze: zablokuj tam kamerze dostęp do internetu, a obraz i dźwięk nie opuszczą twojego domu. Jak to zrobić, pokazuje poradnik (po angielsku): https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
-Czego potrzebujesz:
+<b>Czego potrzebujesz:</b>
 - Telefonu z Androidem 13 lub nowszym.
 - Kamery Wi-Fi z zasilaniem sieciowym, która udostępnia w twojej sieci domowej lokalny strumień (RTSP) z dźwiękiem. Aplikacja wyszukuje kamery w twojej sieci Wi-Fi przez ONVIF i porty RTSP; adres możesz też wpisać samodzielnie. Przetestowana z aplikacją: TP-Link Tapo C110. Powinny działać, ale jeszcze niesprawdzone: inne kamery Tapo zasilane z sieci (np. C100, C200, C210 i C220) oraz kamery Reolink zasilane z sieci, takie jak E1 Pro. Kamery działające tylko przez chmurę (Ring, Blink, Arlo, Google Nest), kamery na baterie i gotowe nianie elektroniczne nie działają. NapReceiver to niezależna aplikacja, niepowiązana z żadnym z tych producentów kamer. Lista kamer (po angielsku): https://sanieldous.github.io/NapReceiver/
 - Telefonu i kamery w tej samej sieci Wi-Fi.
 
 Aplikacja nie wykrywa płaczu ani ruchu, nie nagrywa, nie pozwala mówić przez kamerę i nie działa poza twoją siecią domową. Odtwarza obraz i dźwięk tylko z jednej kamery naraz.
 
-Ważne:
+<b>Ważne:</b>
 - NapReceiver nie jest wyrobem medycznym i nie zastępuje nadzoru.
 - Alarm informuje o utracie połączenia z kamerą. Nie mówi nic o twoim dziecku.
-- Obraz i dźwięk są przesyłane przez twoją sieć domową bez szyfrowania (RTSP). Chroń swoją sieć Wi-Fi dobrym hasłem i nadaj kamerze osobne, silne hasło.
+- Obraz i dźwięk są przesyłane przez twoją sieć domową bez szyfrowania (RTSP), chyba że wpiszesz adres kamery z rtsps:// i kamera to obsługuje. Chroń swoją sieć Wi-Fi dobrym hasłem i nadaj kamerze osobne, silne hasło.
 - Wyciszony mikrofon lub tryb prywatności kamery brzmi jak cichy pokój.
 - Jeśli Android zamknie aplikację albo telefon uruchomi się ponownie lub wyłączy, nie będzie alarmu.
 - Po konfiguracji raz wypróbuj alarm: wyjmij wtyczkę kamery z gniazdka i poczekaj, aż alarm zabrzmi.
 
-Cena:
+<b>Cena:</b>
 Jednorazowy zakup w Google Play, bez okresu próbnego. Jeśli aplikacja ci nie pasuje, w ciągu tygodnia od zakupu poproś o zwrot pieniędzy, pisząc na adres kontaktowy dewelopera podany na tej stronie i podając numer zamówienia z potwierdzenia od Google, a deweloper zwróci ci pieniądze.

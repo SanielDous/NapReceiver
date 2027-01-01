@@ -45,11 +45,12 @@ import org.junit.runners.Parameterized
  *   and a `:` of the password: they come into their fields, and a sentence says so; "die Anmeldung
  *   endet am letzten @ vor dem Host (ein Passwort mit @ bleibt ganz)" (F1, F4).
  * - [Entry.LONG_PASSWORD]: Basic, the 64 characters in the field. Media3 1.11.1 encodes the Basic
- *   sign-in with Android's `Base64.DEFAULT`, which breaks a line after 76 characters; the relay
- *   reads over the break, as the test camera does, and counts such requests for the report. Whether
- *   a real camera reads them is for the device test (spec 13.5).
+ *   sign-in with Android's `Base64.DEFAULT`, which breaks a line after 76 characters; the app takes
+ *   the break out before it sends the request (spec 16.2). The relay would read over a break, as the
+ *   test camera does, but counts such requests, and the test expects none.
  *
- * Without `cameraVariety=all` only [Entry.FIELDS] runs (the pull request's sample).
+ * Without `cameraVariety=all` only [Entry.FIELDS] and [Entry.PASTED] run (the pull request's sample;
+ * PASTED is in it since it waited for a tag that does not exist from #299 on, unseen in pull requests).
  */
 @RunWith(Parameterized::class)
 class CameraCredentialsE2eTest(private val entry: Entry) {
@@ -118,7 +119,8 @@ class CameraCredentialsE2eTest(private val entry: Entry) {
         flow.assertToneArrives()
         assertFalse("back within the grace period: no alarm", MonitorMode.alarm)
         assertNothingSecretInTheLog()
-        flow.note("passed; requests with an Authorization broken into lines: ${relay.brokenAuthorizations.get()}")
+        assertEquals("F1: requests with an Authorization broken into lines", 0, relay.brokenAuthorizations.get())
+        flow.note("passed")
     }
 
     /**
@@ -132,7 +134,7 @@ class CameraCredentialsE2eTest(private val entry: Entry) {
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(NAME)
         val withCredentials = address.replaceFirst("://", "://${pasted(entry.user)}:${pasted(entry.password, keep = "@:")}@")
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(withCredentials)
-        flow.waitForTag("camera_url_credentials_moved")
+        flow.waitForTag("camera_credentials_moved")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
     }
 
@@ -198,6 +200,6 @@ class CameraCredentialsE2eTest(private val entry: Entry) {
 
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun entries(): List<Entry> = if (VarietyFlow.fullSet) Entry.values().toList() else listOf(Entry.FIELDS)
+        fun entries(): List<Entry> = if (VarietyFlow.fullSet) Entry.values().toList() else listOf(Entry.FIELDS, Entry.PASTED)
     }
 }

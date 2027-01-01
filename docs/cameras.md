@@ -23,8 +23,8 @@ How to prepare any camera: [Setting up a camera](camera-setup.md).
   in every quiet night.
 - Video as H.264. H.265 is not tested with a real camera yet. A stream whose key frames are IDR
   pictures should work for the sound. A stream whose key frames are CRA pictures (an open GOP)
-  never starts, because the player library (Media3) does not count them as key frames: an open
-  defect, issue #280.
+  plays its sound but shows no picture, because the player library (Media3) does not count them
+  as key frames (issue #280).
 - Mains power. Battery cameras sleep and do not stream continuously.
 - A bonus: ONVIF, which lets the app find the camera in the network.
 
@@ -71,7 +71,88 @@ fetch the stream of many cameras that NapReceiver cannot reach directly, convert
 and pass one camera on to several viewers. NapReceiver then connects to go2rtc instead of the
 camera.
 
+## Encrypted streams (rtsps)
+
+A few cameras can also send their stream encrypted, as RTSP over TLS. The address then begins
+with `rtsps://` instead of `rtsp://`. NapReceiver supports this, but **nobody has tried it with a
+real camera and NapReceiver yet**. The lists below say who offers it, not that it works. Without
+rtsps a camera is not worse for NapReceiver; for most brands for the home we found no sign of it.
+
+### What it protects, and what not
+
+- With `rtsps://`, picture, sound and password are encrypted on their way through your network.
+  With `rtsp://`, picture and sound are not.
+- It does not protect the camera itself, and it is no reason to make the camera reachable from
+  the internet.
+- Cameras often show a certificate they made themselves. NapReceiver then shows its fingerprint at
+  the first check, asks, and from then on connects only while the camera shows the same one. This
+  helps only if it really was the camera that answered the first time. So do the first check at
+  home in a network you trust, and compare the fingerprint if the camera's web page shows one.
+- If the camera gets a new certificate, for example after a reset, NapReceiver does not connect
+  until you accept the new one. While monitoring runs, that leads to the alarm.
+- Searching for a camera and asking it for its streams is not encrypted. The password itself is not
+  sent there.
+
+### What NapReceiver needs
+
+- The complete address with `rtsps://` and the port. Without a port NapReceiver uses 322, and many
+  devices use another one.
+- TLS 1.2 or 1.3, with picture and sound inside the same encrypted connection (RTP over TCP).
+- **No SRTP.** SRTP encrypts picture and sound a second way, with keys of its own. NapReceiver
+  does not support it. If the camera has a separate switch for SRTP, leave it off.
+- NapReceiver writes `rtsp://` in its requests inside the encrypted connection. The test camera
+  accepts that; whether every camera does is open. A camera that insists on `rtsps://` in these
+  requests cannot be played, and that stays so until somebody reports such a camera.
+
+### Tested with NapReceiver
+
+| Camera | Port | Notes |
+|---|---|---|
+| Only our test camera, no real one | 8322 | The program [MediaMTX](https://github.com/bluenviron/mediamtx) 1.9.3 with a certificate it made itself, played by the app in an Android emulator. |
+
+### Documented by the maker, not tested
+
+| Camera or line | Switch in the camera | Port | Certificate | SRTP |
+|---|---|---|---|---|
+| TP-Link VIGI | Web page of the camera: Settings > Network Service > RTSP(S) > Enable RTSP over TLS (RTSPS) ([TP-Link](https://www.tp-link.com/us/support/faq/4623/)) | Not documented | Not documented | A separate switch. TP-Link warns that other players may then fail to play the stream ([manual](https://static.tp-link.com/upload/manual/2025/202502/20250207/1910013895_VIGI%20IPC%20Wired%20UG.pdf), section 4.2.4). |
+| Dahua, some models | Web page of the camera: Security > A/V Encryption > Encrypted Transmission > RTSP over TLS ([manual, page 44](https://www.manualslib.com/manual/3744692/Dahua-Web-5-0.html)) | Not documented | Chosen from the certificates on the device ([manual of a recorder](https://www.manualslib.com/manual/3257879/Dahua-N41c1p.html?page=305)) | Not documented |
+| ABUS IPCA52010 and related models | Web page of the camera, page "RTSP": activate TLS ([manual, page 89](https://manualslib.fr/manual/7081/Abus-Ipca52010.html?page=89)) | 555 | Not documented | Not documented |
+| Axis, firmware 7.30 or newer on ARTPEC-5 or newer | Parameter `Network.RTSPS.Enabled` ([Axis](https://developer.axis.com/video-streaming-and-recording/srtp/reference/srtp-and-rtsps-reference/)) | 322 | Must be on the camera; may be self-signed | Axis describes rtsps together with SRTP. Whether it also works without is not documented, so it may not work with NapReceiver. |
+
+"Not documented" means: we did not find it in the maker's documents we could read.
+
+### Reported by other projects, not tested
+
+| Camera or line | What is reported | Port | Certificate | SRTP |
+|---|---|---|---|---|
+| UniFi Protect cameras, through the UniFi console | The console shows an `rtsps://` address for each camera once its stream is switched on ([Home Assistant](https://www.home-assistant.io/integrations/unifiprotect), [Frigate](https://docs.frigate.video/configuration/camera_specific/)) | 7441 | Self-signed by default ([user report](https://community.home-assistant.io/t/unifi-protect-shouldnt-use-rtsps-by-default-if-verify-ssl-is-disabled/433205)) | Asked for by `?enableSrtp` at the end of the address. Remove that part: go2rtc, which does not support SRTP either, plays the stream [without it](https://github.com/AlexxIT/go2rtc/issues/2071). |
+
+### Nothing found
+
+- **Hikvision:** the [manual](https://assets.hikvision.com/prd/public/all/doc/sm000047176/UD28967B-D_Network-Camera_User-Manual_5.7.20_20241014.PDF)
+  describes SRTP for certain models, which NapReceiver does not support, and no rtsps.
+- **TP-Link Tapo:** [TP-Link](https://www.tp-link.com/us/support/faq/2680/) names only the plain
+  port 554 and advises using it only in a trusted network.
+- **Reolink, Amcrest, Annke, Imou, EZVIZ, Foscam, Eufy, Wyze, Aqara:** we found no statement of the
+  maker that they offer rtsps. That does not prove that no model does.
+- **Synology Surveillance Station** as a source for NapReceiver: the
+  [specification](https://www.synology.com/dsm/7.4/software_spec/surveillance_station) names SRTP
+  but not rtsps.
+
+### Adding rtsps with a small home server
+
+- **MediaMTX** can fetch the plain stream of a camera and offer it with `rtsps://`, on port 8322
+  unless you change it ([how to](https://mediamtx.org/docs/features/rtsp-specific-features)). You
+  make the certificate yourself. NapReceiver was tested with version 1.9.3 only, with a test
+  picture and not with a camera behind it; newer versions name the settings differently.
+- **go2rtc** can read `rtsps://` from a camera but
+  [does not offer it itself](https://github.com/AlexxIT/go2rtc/issues/2197). Between go2rtc and
+  NapReceiver the stream is not encrypted.
+- Only the way from the server to the phone is encrypted then. The way from the camera to the
+  server stays as it was. The server is also one more device that has to run all night.
+
 ## Tell us about your camera
 
 If you have tried a camera, please open an issue with the model, the hardware version, the
-firmware and what worked. Do not include addresses, user names or passwords.
+firmware and what worked. If it offers `rtsps://`, please say whether that worked too, and on which
+port. Do not include addresses, user names or passwords.

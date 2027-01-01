@@ -79,7 +79,11 @@ public enum class RejectReason(internal val cause: OutageCause) {
 }
 
 public data class WatchdogConfig(
-    /** F19: time without data (or decoded audio) until the stream counts as interrupted. */
+    /**
+     * F19: time without data from the network (counted from the last packet that arrived, not from
+     * the sound the player still holds; decision of 23.12.2026, issue #301), or, for a format sent
+     * continuously, without decoded audio, until the stream counts as interrupted.
+     */
     val detectionTime: Duration = 5.seconds,
     /** F22: time in [WatchdogState.INTERRUPTED] until the alarm starts. */
     val gracePeriod: Duration = 30.seconds,
@@ -121,6 +125,10 @@ public sealed interface WatchdogEvent {
      * "Datenfluss"). The RTSP exchange counts too, so without sound this only says that the
      * camera answers (F22a). For a format that is not sent continuously it keeps a standing
      * connection alive (F19a); it never connects one, nor brings one back.
+     *
+     * The outage "no data" counts from the last of these, for every format (decision of 23.12.2026,
+     * issue #301): from the last packet that arrived from the network, not from the sound the
+     * player still holds and plays after it ([AudioDecoded] does not reset that clock).
      */
     public data object DataReceived : WatchdogEvent
 
@@ -130,6 +138,10 @@ public sealed interface WatchdogEvent {
      * run stands (F22a), that a change of mode is complete (F22c), and the beginning of every
      * return after an outage (F22b). Counted whether the player plays it yet or not; a stream
      * only becomes connected once the player played in the attempt ([PlaybackStarted]).
+     *
+     * For a format sent continuously, its absence for the detection time is the outage "no sound"
+     * while data still arrives. It is no data from the network: since issue #301 it no longer
+     * postpones the outage "no data" ([DataReceived]).
      */
     public data object AudioDecoded : WatchdogEvent
 
@@ -147,6 +159,19 @@ public sealed interface WatchdogEvent {
      * silence (G.711 and AAC, [SoundFormats]). Only then missing audio alone counts as an outage.
      */
     public data class AudioFormatDetected(val continuous: Boolean) : WatchdogEvent
+
+    /**
+     * Issue #312 (decision of 23.12.2026): whether the player holds sound it does not play, and
+     * since when ([sinceMs], null while it does not). Judged by what arrives ([HeldSound]): while
+     * the camera's sound packets keep arriving, or while the player's playback thread does not
+     * answer; the service tells it before every [Tick]. A camera that sends no sound packets in a
+     * quiet room (F19a) gives the player nothing to hold. While the stream is
+     * connected, a player that holds sound and gives none to the speaker for the detection time is
+     * an outage "no sound" for every format, counted from the later of [sinceMs] and the last
+     * decoded sound ([AudioDecoded]). For a format sent continuously the rule "no sound" alone
+     * comes as early, so nothing changes for G.711 and AAC.
+     */
+    public data class PlayerHeld(val sinceMs: Long?) : WatchdogEvent
 
     /** The player reported an error (F20). */
     public data object PlayerError : WatchdogEvent

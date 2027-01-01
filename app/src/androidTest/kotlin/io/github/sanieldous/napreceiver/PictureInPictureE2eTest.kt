@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
@@ -145,7 +147,7 @@ class PictureInPictureE2eTest {
         val decoders = firstFrames()
         val frames = MonitorService.shownVideoFrames
         val before = activity()
-        val sound = SoundWatch(checkNotNull(MonitorMode.levelMeter))
+        val sound = SoundWatch(checkNotNull(MonitorMode.levelMeter), relay())
 
         enterTheWindow(before)
         holdsFor("the app stays in front in the window", BACKGROUND_DELAY_MS + PAST_DELAY_MS) {
@@ -314,6 +316,58 @@ class PictureInPictureE2eTest {
             wakeAndUnlock()
         }
     }
+
+    /**
+     * F7, F8a (device test 7j of issue #183): in the app the picture keeps the screen on, in the
+     * window it does not. Left alone with the window open, the screen goes off by itself after the
+     * phone's own time, and it does so again after unlocking with the window still open. What
+     * counts is what Android holds for the app's window, not only what the view asks for.
+     */
+    @Test
+    fun leftAloneWithTheWindowOpenTheScreenGoesOffByItself() {
+        MonitorService.screenLockedForTests = null
+        val timeout = output("settings get system screen_off_timeout").trim()
+        val stayOn = output("settings get global stay_on_while_plugged_in").trim()
+        try {
+            // The emulator is always plugged in.
+            output("settings put global stay_on_while_plugged_in 0")
+            startAndShowThePicture()
+            waitUntil("Android knows to open the window", UI_MS) { WISH_ON in DiagnosticLog.text() }
+            waitUntil("in the app the picture keeps the screen on", UI_MS) { screenHolders().isNotEmpty() }
+            pressHome()
+            waitUntil("the window opens by itself", PIP_MS) { inWindow() }
+            output("settings put system screen_off_timeout $SCREEN_TIMEOUT_MS")
+            theScreenGoesOffByItself("in the window")
+
+            wakeAndUnlock()
+            waitUntil("the app is in sight again", PIP_MS) { MonitorMode.foreground }
+            assertTrue("the window is still open after unlocking", inWindow())
+            theScreenGoesOffByItself("in the window after unlocking")
+        } finally {
+            output("settings put system screen_off_timeout ${timeout.toLongOrNull() ?: DEFAULT_SCREEN_TIMEOUT_MS}")
+            output("settings put global stay_on_while_plugged_in ${stayOn.toIntOrNull() ?: 0}")
+            wakeAndUnlock()
+        }
+    }
+
+    private fun theScreenGoesOffByItself(case: String) {
+        val power = checkNotNull(context.getSystemService(PowerManager::class.java))
+        val deadline = SystemClock.elapsedRealtime() + SCREEN_OFF_MS
+        while (power.isInteractive) {
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                throw AssertionError(
+                    "$case: the screen is still on after $SCREEN_OFF_MS ms. In the window ${inWindow()}, held by ${screenHolders()}\n" +
+                        output("dumpsys power").lines().filter { line -> POWER_LINES.any { it in line } }.joinToString("\n") + "\n" +
+                        output("dumpsys window").lines().filter { "HoldScreen" in it || "KEEP_SCREEN_ON" in it }.joinToString("\n"),
+                )
+            }
+            settle(POLL_MS)
+        }
+    }
+
+    /** The locks Android's window manager holds to keep the screen on for a window that asks for it. */
+    private fun screenHolders(): List<String> =
+        output("dumpsys power").lines().filter { "SCREEN_BRIGHT_WAKE_LOCK" in it && "WindowManager" in it }.map { it.trim() }
 
     /**
      * Issue #267, the owner's decision: Back on the home screen closes the app, also with the
@@ -579,6 +633,11 @@ class PictureInPictureE2eTest {
         instrumentation.uiAutomation.executeShellCommand(command).close()
     }
 
+    /** Runs [command] to its end and returns what it writes. */
+    private fun output(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+            .use { it.readBytes().decodeToString() }
+
     /** Turns the screen on and takes the lock screen away (the emulator has no secure lock). */
     private fun wakeAndUnlock() {
         shell("input keyevent KEYCODE_WAKEUP")
@@ -670,6 +729,13 @@ class PictureInPictureE2eTest {
         const val PIP_MS = 10_000L
         const val UI_MS = 15_000L
         const val SETTLE_MS = 1_500L
+
+        /** Android's least time until the screen goes off, and how long the test gives it. */
+        const val SCREEN_TIMEOUT_MS = 10_000L
+        const val SCREEN_OFF_MS = 45_000L
+        const val DEFAULT_SCREEN_TIMEOUT_MS = 60_000L
+        val POWER_LINES = listOf("WAKE_LOCK", "mWakefulness", "ScreenOffTimeout", "StayOn", "serActivity")
+
         /** How long a tap on Close may take to close the window before the menu is looked at again. */
         const val CLOSE_MS = 2_000L
         const val POLL_MS = 100L

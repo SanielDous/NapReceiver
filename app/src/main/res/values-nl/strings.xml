@@ -20,6 +20,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">achtergrondstream antwoordt niet, hoofdstream in gebruik</string>
     <string name="home_stream_fallback">De achtergrondstream antwoordt niet. Tot de bewaking eindigt, loopt ook op de achtergrond de hoofdstream; dat kost meer batterij en data. Controleer de streams op de camerapagina.</string>
+    <string name="home_sound_delayed">Het geluid komt een paar seconden te laat binnen. Meestal is de verbinding met de camera te traag voor de stream; dan helpt betere wifi-ontvangst of een stream met een lagere datasnelheid.</string>
+    <string name="notification_sound_delayed">geluid een paar seconden te laat</string>
     <string name="camera_background_stream_failed">Tijdens deze bewaking antwoordde de achtergrondstream niet, daarom loopt in plaats daarvan de hoofdstream. Controleer de streams, of kies voor de achtergrond geen eigen stream.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Verbinding maken…</string>
@@ -55,6 +57,8 @@
     <string name="notice_back_text">De verbinding was %1$s onderbroken.</string>
     <string name="notice_start_failed_title">De bewaking loopt niet</string>
     <string name="notice_start_failed_text">%1$s. De bewaking is niet gestart. Tik om de app te openen.</string>
+    <string name="cause_playback_wedged">Het afspelen zit vast in de app</string>
+    <string name="start_failed_wedged">Het afspelen zit vast in de app. Verlaat de app een paar seconden, open de app weer en start de bewaking.</string>
     <string name="alarm_since">Al %1$s</string>
     <string name="alarm_tone_missing">Het alarmgeluid speelt nu niet. De telefoon trilt en de app start het geluid opnieuw.</string>
     <string name="alarm_tone_missing_volume_zero">Het alarmgeluid speelt niet, omdat het alarmvolume uit staat. De telefoon trilt. Zet het alarmvolume hoger, dan start het geluid binnen enkele seconden.</string>
@@ -202,6 +206,8 @@
     <string name="camera_test_ok">De verbinding werkt.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">Deze stream heeft geen geluid, en de bewaking heeft geluid nodig. Zet de microfoon van de camera aan in de app van de fabrikant, of kies een andere stream.</string>
+    <string name="camera_test_unplayable_picture">Deze telefoon kan het beeld van deze stream niet tonen.</string>
+    <string name="camera_test_other_stream_hint">Heeft de camera nog een stream, dan toont die misschien wel beeld. Kies hem hierboven bij “Hoofdstream”.</string>
     <string name="camera_test_unreadable">De camera antwoordt, maar de stream kan niet worden gelezen. Controleer het deel van het adres na de laatste schuine streep, of probeer een andere stream van de camera.</string>
     <string name="camera_test_auth_failed">De camera weigert de gebruikersnaam of het wachtwoord. Het gaat om het account van de camera zelf, niet om je account bij de fabrikant (Tapo: “Camera-account” in de Tapo-app).</string>
     <string name="camera_test_not_found">De camera antwoordt, maar biedt op dit adres geen stream. Controleer het deel van het adres na de laatste schuine streep, of tik op “Hoofdstream” om de camera naar zijn streams te vragen.</string>
@@ -336,6 +342,8 @@
     <string name="notice_resumed_seconds">De bewaking was ongeveer %1$d s onderbroken en loopt weer.</string>
     <string name="notice_resumed_minutes">De bewaking was ongeveer %1$d min onderbroken en loopt weer.</string>
     <string name="notice_after_error">De app was na een fout gestopt.</string>
+    <string name="notice_restarting_title">Bewaking wordt opnieuw gestart</string>
+    <string name="notice_restarting_text">Het afspelen liep vast, daarom start de app opnieuw. Staat deze melding er over een minuut nog, dan wordt er niets bewaakt: open de app en start de bewaking.</string>
     <string name="notice_ended_title">Bewaking onverwacht beëindigd</string>
     <string name="notice_ended_text">Er wordt nu niets bewaakt. Tik om de bewaking weer te starten.</string>
     <string name="notice_ended_repeated">De app is meerdere keren achter elkaar gestopt en start de bewaking daarom niet meer vanzelf. Er wordt nu niets bewaakt. Tik om de bewaking weer te starten.</string>
@@ -399,8 +407,8 @@
     <string name="settings_setup_title">Configuratie</string>
     <string name="settings_setup_text">De stappen van de eerste start nog een keer: camera, verbindingstest, rechten en een testalarm.</string>
     <string name="setup_safety_alarm_meaning">Het alarm meldt een verbroken verbinding met de camera. Het zegt niets over je kind.</string>
-    <string name="setup_safety_unencrypted">Beeld en geluid gaan onversleuteld door je thuisnetwerk (RTSP). Iedereen in je wifinetwerk zou kunnen meekijken en meeluisteren: beveilig het met een goed wachtwoord. NapReceiver maakt alleen verbinding met de camera via wifi, een netwerkkabel of de eigen hotspot van de telefoon, nooit via mobiele data.</string>
-    <string name="setup_safety_unencrypted_vpn">Beeld en geluid gaan onversleuteld door je thuisnetwerk (RTSP). Iedereen in je wifinetwerk zou kunnen meekijken en meeluisteren: beveilig het met een goed wachtwoord. NapReceiver maakt verbinding met de camera via wifi, een netwerkkabel of de eigen hotspot van de telefoon en, omdat je dat in de instellingen hebt toegestaan, via een VPN-app over mobiele data. Nooit via mobiele data zonder VPN-app.</string>
+    <string name="setup_safety_unencrypted">Beeld en geluid gaan onversleuteld door je thuisnetwerk (RTSP), tenzij je de camera met rtsps:// invoert en die dat aanbiedt. Anders zou iedereen in je wifinetwerk kunnen meekijken en meeluisteren: beveilig het met een goed wachtwoord. NapReceiver maakt alleen verbinding met de camera via wifi, een netwerkkabel of de eigen hotspot van de telefoon, nooit via mobiele data.</string>
+    <string name="setup_safety_unencrypted_vpn">Beeld en geluid gaan onversleuteld door je thuisnetwerk (RTSP), tenzij je de camera met rtsps:// invoert en die dat aanbiedt. Anders zou iedereen in je wifinetwerk kunnen meekijken en meeluisteren: beveilig het met een goed wachtwoord. NapReceiver maakt verbinding met de camera via wifi, een netwerkkabel of de eigen hotspot van de telefoon en, omdat je dat in de instellingen hebt toegestaan, via een VPN-app over mobiele data. Nooit via mobiele data zonder VPN-app.</string>
     <string name="setup_network_if_refused">Als Android het niet meer vraagt, opent “Toestaan” de instellingen van de app in Android. Sta de toegang daar toe onder “Rechten”.</string>
     <string name="setup_notifications_why">Het alarmscherm en de melding dat de bewaking loopt, verschijnen als meldingen.</string>
     <string name="setup_notifications_if_refused">Als Android het niet meer vraagt, opent “Toestaan” de instellingen van de app in Android. Zet meldingen daar aan.</string>
@@ -520,6 +528,8 @@
     <string name="home_no_picture_lost">Geen beeld van de camera</string>
     <string name="home_picture_old">Er komt nu geen nieuw beeld van de camera. Het geluid speelt door.</string>
     <string name="home_picture_stuck">Het beeld hangt. De app blijft proberen het terug te halen. Het geluid speelt door.</string>
+    <string name="home_picture_none">Deze camera stuurt geen beeld. Het geluid speelt.</string>
+    <string name="home_picture_unplayable">Deze telefoon kan het beeld van deze camera niet tonen. Het geluid speelt.</string>
     <string name="home_chip_battery_charging">%1$s, laadt op</string>
     <string name="home_chip_battery_not_charging">%1$s, laadt niet op</string>
     <string name="start_problem_alarm_volume_fixed_title">Het alarmvolume kan niet hoger worden gezet</string>
@@ -546,6 +556,11 @@
     <string name="test_alarm_text">Dit is alleen een test. De bewaking staat uit. Een echt alarm klinkt precies zo.</string>
     <string name="test_alarm_ended_monitoring">Het testalarm is gestopt omdat de bewaking is gestart.</string>
     <string name="test_alarm_not_started">Het testalarm kon niet starten. Een testalarm kan alleen als de bewaking uitstaat en er geen alarm klinkt.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">Het testalarm heeft alleen getrild: het alarmgeluid kon niet worden afgespeeld.</string>
+    <string name="test_alarm_tone_stopped">Aan het eind van het testalarm speelde het alarmgeluid niet meer. De telefoon trilde in plaats daarvan.</string>
+    <string name="test_alarm_tone_volume_zero">Het alarmgeluid van het testalarm speelde niet, omdat het alarmvolume uit staat. De telefoon trilde.</string>
+    <string name="test_alarm_tone_silenced_by_mode">Het testalarm ging niet af en trilde niet: een modus zoals “Niet storen” dempt alarmen.</string>
     <string name="start_problem_alarm_channel_title">Het alarmscherm kan niet verschijnen</string>
     <string name="start_problem_alarm_channel_text">In de instellingen van Android staan de meldingen van het alarm uit of op stil. Het alarm klinkt wel, maar het alarmscherm verschijnt niet.</string>
     <string name="start_problem_notice_channels_title">Belangrijke meldingen staan uit</string>
@@ -631,8 +646,12 @@
     <string name="camera_check_interrupted">De controle is afgebroken omdat de app naar de achtergrond ging of de bewaking startte. Tik op “Opnieuw controleren”.</string>
     <string name="camera_save_check_cancel">Controle annuleren</string>
     <string name="camera_check_no_picture_title">Wel geluid, maar geen beeld</string>
+    <string name="camera_check_unplayable_picture_title">Wel geluid, maar deze telefoon kan het beeld niet tonen</string>
     <string name="camera_check_no_picture_box">Geen beeld van deze stream</string>
     <string name="camera_check_no_picture">De bewaking werkt: je hoort je kind en het alarm let op de verbinding met de camera. Deze stream heeft geen beeld.</string>
+    <string name="camera_check_unplayable_picture_box">Beeld in een formaat dat deze telefoon niet kan tonen</string>
+    <string name="camera_check_unplayable_picture">De bewaking werkt: je hoort je kind en het alarm let op de verbinding met de camera. Deze telefoon kan het beeld van deze stream niet tonen.</string>
+    <string name="camera_check_other_stream_hint">Een andere stream van de camera toont misschien wel beeld. Tik op “Andere stream kiezen”.</string>
     <string name="action_save_anyway">Toch opslaan</string>
     <string name="camera_check_failed_title">De controle is mislukt</string>
     <string name="camera_check_not_reached_title">Camera niet bereikt</string>

@@ -343,6 +343,7 @@ internal class SecuredSocket(
     private val reading = ReadSide(traffic, guard) { closedHere }
 
     override fun getInputStream(): InputStream = reading.wrap(ssl.inputStream)
+
     /** F1: each header of a request on one line, as on a plain connection ([OneLineHeaders]). */
     override fun getOutputStream(): OutputStream = OneLineHeaders(ssl.outputStream)
 

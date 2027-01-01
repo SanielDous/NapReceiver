@@ -1,9 +1,13 @@
 package io.github.sanieldous.napreceiver
 
 import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.test.core.app.ActivityScenario
+import androidx.test.runner.lifecycle.Stage
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
@@ -41,6 +45,22 @@ internal object Cleanup {
     }
 
     /**
+     * Finishes the alarm screen and every main screen (also one that "Open app" opened beside the
+     * scenario's), then closes [scenario]. Without the alarm screen the main screen under it comes
+     * back, and [ActivityScenario.close] throws if it looks in the few milliseconds between its
+     * restart and its start, a stage it knows no state for ("Current state was null unexpectedly.
+     * Last stage = RESTARTED", CI run 52993885712). So the main screen is gone before it looks.
+     */
+    fun closeScreens(scenario: ActivityScenario<*>?) {
+        Phone.finishAll(AlarmActivity::class.java)
+        Phone.finishAll(MainActivity::class.java)
+        waitFor("the main screen is gone") {
+            Stage.values().filter { it != Stage.DESTROYED }.none { stage -> Phone.activitiesIn(stage).any { it is MainActivity } }
+        }
+        scenario?.close()
+    }
+
+    /**
      * Clears the stored settings and cameras, and the mark of a running monitoring (F41), so that
      * nothing of an earlier test looks like a run to resume.
      */
@@ -54,16 +74,38 @@ internal object Cleanup {
         context.getSharedPreferences("start_ticket", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private fun waitFor(what: String, condition: () -> Boolean) {
+    /**
+     * Call it after `cancelAll()` where a test posts right away. Android carries the removal out a
+     * little later and then also takes what was posted meanwhile (big run 52805801021, API 36: asked,
+     * the alarm notification posted 2 ms later and removed after 5 ms more). An empty list does not
+     * show that the removal is through, so a short calm follows.
+     */
+    fun waitUntilRemovalsEnd(context: Context) {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        // Something posted late by the test before stands for good: the message names it.
+        waitFor(
+            "no notification of the app stands",
+            detail = {
+                notifications.activeNotifications.joinToString(prefix = ". Standing: ") {
+                    "id ${it.id} on ${it.notification.channelId} \"${it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)}\", " +
+                        "posted ${System.currentTimeMillis() - it.postTime} ms ago"
+                }
+            },
+        ) { notifications.activeNotifications.isEmpty() }
+        SystemClock.sleep(REMOVAL_ENDS_MS)
+    }
+
+    private fun waitFor(what: String, detail: () -> String = { "" }, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
             SystemClock.sleep(POLL_MS)
         }
-        throw AssertionError("Timed out after $TIMEOUT_MS ms waiting until $what. State ${MonitorMode.state}")
+        throw AssertionError("Timed out after $TIMEOUT_MS ms waiting until $what. State ${MonitorMode.state}${detail()}")
     }
 
     private const val TIMEOUT_MS = 20_000L
     private const val SESSION_TIMES = "SessionTimes"
     private const val POLL_MS = 100L
+    private const val REMOVAL_ENDS_MS = 500L
 }

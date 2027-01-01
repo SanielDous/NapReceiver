@@ -46,6 +46,27 @@ class TimedSocketFactoryTest {
     private val plain = PlainNetwork { host -> InetAddress.getAllByName(host).toList() }
 
     @Test
+    fun `issue 316 the connect is told from before the lookup of the name to its end, also when it fails`() {
+        val told = mutableListOf<Boolean>()
+        var connectingAtLookup = false
+        val network = PlainNetwork { host ->
+            connectingAtLookup = told.lastOrNull() == true
+            InetAddress.getAllByName(host).toList()
+        }
+        ServerSocket(0, 1, loopback).use { server ->
+            val factory = TimedSocketFactory(LIMIT_MS) { network }.also { it.onConnecting = { on -> told += on } }
+            factory.createSocket("localhost", server.localPort).close()
+            assertTrue(connectingAtLookup, "the lookup of the name is part of the connect")
+            assertEquals(listOf(true, false), told)
+            told.clear()
+            val refused = server.localPort
+            server.close()
+            assertFailsWith<IOException> { factory.createSocket(loopback.hostAddress, refused) }
+            assertEquals(listOf(true, false), told)
+        }
+    }
+
+    @Test
     fun `a camera that answers is connected`() {
         ServerSocket(0, 1, loopback).use { server ->
             TimedSocketFactory(LIMIT_MS) { plain }.createSocket(loopback.hostAddress, server.localPort).use { socket ->

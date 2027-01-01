@@ -331,7 +331,7 @@ class CameraFlowUiTest {
         compose.runOnIdle {
             assertEquals(listOf("rtsp://tester:secret@192.0.2.10:554/stream2", "rtsp://tester:secret@192.0.2.10:554/stream1"), checked)
         }
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             val camera = checkNotNull(saved)
             assertEquals("rtsp://192.0.2.10:554/stream1", camera.settings.mainUrl)
@@ -407,7 +407,7 @@ class CameraFlowUiTest {
             gate.await()
             LiveCheck(PICTURE_AND_SOUND, soundArrived = false, preview = null)
         }
-        compose.onNodeWithTag("camera_check_again").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_again")
         compose.waitUntil(5_000) { has("camera_check_cancel") }
         assertFalse("not offered during the check", has("camera_save_unchecked"))
         gate.complete(Unit)
@@ -609,7 +609,7 @@ class CameraFlowUiTest {
             assertTrue("no other host is asked: $asked", asked.all { it == "192.0.2.10" })
         }
         assertFalse("no streams of the camera picked before", has("camera_check_streams"))
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             val camera = checkNotNull(saved)
             assertEquals("rtsp://192.0.2.20:554/live", camera.settings.mainUrl)
@@ -637,7 +637,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_check_interrupted").assertExists()
         // Checked again by hand, it runs.
         check = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
-        compose.onNodeWithTag("camera_check_again").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_again")
         compose.waitUntil(5_000) { has("camera_check_passed") }
     }
 
@@ -682,7 +682,8 @@ class CameraFlowUiTest {
         check = { LiveCheck(ConnectionTestResult.Reachable(listOf(AUDIO)), soundArrived = true, preview = null) }
         enterByHand()
         compose.waitUntil(5_000) { has("camera_check_no_picture") }
-        compose.onNodeWithTag("camera_save").assertTextEquals(context.getString(R.string.action_save_anyway)).inReach().performClick()
+        compose.onNodeWithTag("camera_save").assertTextEquals(context.getString(R.string.action_save_anyway))
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             assertEquals("Test camera", saved?.settings?.name)
             assertFalse(checkNotNull(passed).picture)
@@ -1003,7 +1004,7 @@ class CameraFlowUiTest {
         streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED)
         signInToTheFoundCamera()
         compose.waitUntil(5_000) { has("camera_check_passed") }
-        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_streams")
         compose.waitUntil(5_000) { has("camera_streams_apply") }
         compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
         compose.onNodeWithTag("camera_streams_apply").performClick()
@@ -1039,7 +1040,7 @@ class CameraFlowUiTest {
             context.getString(R.string.camera_check_stream_background, "minorStream ${size(1280, 720)}", context.getString(R.string.camera_check_proof_sound)),
         )
         assertFalse(has("camera_check_skipped"))
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             assertEquals("rtsp://192.0.2.10:554/stream1", checkNotNull(saved).settings.mainUrl)
             assertEquals("rtsp://192.0.2.10:554/stream2", checkNotNull(saved).settings.backgroundUrl)
@@ -1079,7 +1080,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_check_background_stream").assertTextContains("minorStream", substring = true)
 
         // The list of streams still offers it, marked.
-        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_streams")
         // The mark is part of its row, whose semantics are merged: it is looked for in the unmerged tree.
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("camera_streams_mark", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val marks = compose.onAllNodesWithTag("camera_streams_mark", useUnmergedTree = true).fetchSemanticsNodes()
@@ -1109,7 +1110,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_check_skipped").assertTextEquals(
             context.getString(R.string.camera_check_stream_skipped, "minorStream ${size(1280, 720)}", context.getString(R.string.camera_check_skip_no_sound)),
         )
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapWhenAtRest("camera_save")
         compose.runOnIdle {
             assertEquals("rtsp://192.0.2.10:554/stream1", checkNotNull(saved).settings.mainUrl)
             assertEquals("", checkNotNull(saved).settings.backgroundUrl)
@@ -1184,7 +1185,7 @@ class CameraFlowUiTest {
         streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED)
         signInToTheFoundCamera()
         compose.waitUntil(5_000) { has("camera_check_passed") }
-        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_streams")
         compose.waitUntil(5_000) { has("camera_streams_apply") }
         compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
         compose.onNodeWithTag("camera_streams_apply").performClick()
@@ -1241,7 +1242,7 @@ class CameraFlowUiTest {
         val before = compose.runOnIdle { checked.size }
         check = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
         compose.mainClock.advanceTimeBy(SWAP_GUARD_MS + 100)
-        compose.onNodeWithTag("camera_check_again").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_again")
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.runOnIdle {
             assertEquals("the camera is asked again", 2, asked.size)

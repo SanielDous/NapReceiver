@@ -1623,6 +1623,19 @@ class WorkflowSeparationTest(unittest.TestCase):
         self.assertIn("artifact-ids: ${{ needs.build.outputs.artifact_id }}", jobs["upload"])
         self.assertIn('=~ ^[0-9]+$', jobs["cleanup"])
 
+    def test_a_bundle_without_its_mapping_file_stops_every_run(self):
+        # Issue #417: verify-bundle.sh refuses it (check_mapping.py), in a dry run too: the step has
+        # no condition, and it comes before the bundle is handed on.
+        build = self.jobs("play-bundle.yml")["build"]
+        step = build.split("      - name: Check the bundle\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertNotRegex(step, r"(?m)^        (if|continue-on-error):")
+        self.assertIn("bash .github/play/verify-bundle.sh", step)
+        script = Path(__file__).with_name("verify-bundle.sh").read_text(encoding="utf-8")
+        self.assertRegex(script, r'(?m)^python3 -I "\$\(dirname "\$0"\)/\.\./release/check_mapping\.py" "\$aab" \|\| fail ')
+        keep = build.index("name: Keep the mapping file")
+        self.assertLess(build.index("name: Check the bundle"), keep)
+        self.assertLess(keep, build.index("name: Hand on the bundle"))
+
     def test_check_and_listing_run_in_play(self):
         for name in ("play-check.yml", "play-listing.yml"):
             for job, body in self.jobs(name).items():

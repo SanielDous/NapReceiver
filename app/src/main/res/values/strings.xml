@@ -18,6 +18,8 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">background stream not answering, main stream in use</string>
     <string name="home_stream_fallback">The background stream does not answer. Until monitoring ends, the main stream runs in the background as well, which costs more battery and data. Check the streams on the camera page.</string>
+    <string name="home_sound_delayed">The sound arrives a few seconds late. Usually the connection to the camera is too slow for its stream; then better Wi-Fi reception or a stream with a lower data rate helps.</string>
+    <string name="notification_sound_delayed">sound a few seconds late</string>
     <string name="camera_background_stream_failed">During this monitoring the background stream did not answer, so the main stream runs in its place. Check the streams, or choose none for the background.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Connecting…</string>
@@ -53,6 +55,8 @@
     <string name="notice_back_text">The connection was interrupted for %1$s.</string>
     <string name="notice_start_failed_title">Monitoring is not running</string>
     <string name="notice_start_failed_text">%1$s. Monitoring did not start. Tap to open the app.</string>
+    <string name="cause_playback_wedged">Playback is stuck inside the app</string>
+    <string name="start_failed_wedged">Playback is stuck inside the app. Leave the app for a few seconds, open it again and start monitoring.</string>
     <string name="alarm_since">For %1$s</string>
     <string name="alarm_tone_missing">The alarm sound is not playing right now. The phone vibrates, and the app starts the sound again.</string>
     <string name="alarm_tone_missing_volume_zero">The alarm sound is not playing because the alarm volume is off. The phone vibrates. Turn up the alarm volume, and the sound starts within a few seconds.</string>
@@ -200,6 +204,8 @@
     <string name="camera_test_ok">The connection works.</string>
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">This stream has no sound, and monitoring needs sound. Switch on the microphone of the camera in the app of its manufacturer, or pick another stream.</string>
+    <string name="camera_test_unplayable_picture">This phone cannot show this stream\'s picture.</string>
+    <string name="camera_test_other_stream_hint">If the camera has another stream, it may show a picture. Choose it above under \"Main stream\".</string>
     <string name="camera_test_unreadable">The camera answers, but the stream cannot be read. Check the part after the last slash of the address, or try another stream of the camera.</string>
     <string name="camera_test_auth_failed">The camera rejects the user name or password. This means the camera\'s own account, not your account with the manufacturer (Tapo: \"Camera account\" in the Tapo app).</string>
     <string name="camera_test_not_found">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or tap \"Main stream\" to ask the camera for its streams.</string>
@@ -334,6 +340,8 @@
     <string name="notice_resumed_seconds">Monitoring was interrupted for about %1$d s and runs again.</string>
     <string name="notice_resumed_minutes">Monitoring was interrupted for about %1$d min and runs again.</string>
     <string name="notice_after_error">The app had stopped after an error.</string>
+    <string name="notice_restarting_title">Restarting monitoring</string>
+    <string name="notice_restarting_text">Playback got stuck, so the app is restarting. If this message is still here in a minute, nothing is being monitored: open the app and start monitoring.</string>
     <string name="notice_ended_title">Monitoring ended unexpectedly</string>
     <string name="notice_ended_text">Nothing is being monitored right now. Tap to start it again.</string>
     <string name="notice_ended_repeated">The app stopped several times in a row, so it does not start monitoring by itself any more. Nothing is being monitored right now. Tap to start it again.</string>
@@ -396,8 +404,8 @@
     <string name="settings_setup_title">Setup</string>
     <string name="settings_setup_text">The steps of the first start once more: camera, connection test, permissions and a test alarm.</string>
     <string name="setup_safety_alarm_meaning">The alarm reports a lost connection to the camera. It says nothing about your child.</string>
-    <string name="setup_safety_unencrypted">Picture and sound travel through your home network unencrypted (RTSP). Anyone on your Wi-Fi could watch and listen: protect it with a good password. NapReceiver connects to the camera only over Wi-Fi, a network cable or the phone\'s own hotspot, never over mobile data.</string>
-    <string name="setup_safety_unencrypted_vpn">Picture and sound travel through your home network unencrypted (RTSP). Anyone on your Wi-Fi could watch and listen: protect it with a good password. NapReceiver connects to the camera over Wi-Fi, a network cable or the phone\'s own hotspot and, because you allowed it in the settings, through a VPN app over mobile data. Never over mobile data without a VPN app.</string>
+    <string name="setup_safety_unencrypted">Picture and sound travel through your home network unencrypted (RTSP), unless the camera offers rtsps:// and you enter its address that way. Otherwise, anyone on your Wi-Fi could watch and listen: protect it with a good password. NapReceiver connects to the camera only over Wi-Fi, a network cable or the phone\'s own hotspot, never over mobile data.</string>
+    <string name="setup_safety_unencrypted_vpn">Picture and sound travel through your home network unencrypted (RTSP), unless the camera offers rtsps:// and you enter its address that way. Otherwise, anyone on your Wi-Fi could watch and listen: protect it with a good password. NapReceiver connects to the camera over Wi-Fi, a network cable or the phone\'s own hotspot and, because you allowed it in the settings, through a VPN app over mobile data. Never over mobile data without a VPN app.</string>
     <string name="setup_network_if_refused">If Android no longer asks, \"Allow\" opens the settings of the app in Android. Allow the access there under \"Permissions\".</string>
     <string name="setup_notifications_why">The alarm screen and the note that monitoring runs are shown as notifications.</string>
     <string name="setup_notifications_if_refused">If Android no longer asks, \"Allow\" opens the settings of the app in Android. Switch notifications on there.</string>
@@ -517,6 +525,8 @@
     <string name="home_no_picture_lost">No picture from the camera</string>
     <string name="home_picture_old">No new picture from the camera at the moment. The sound plays on.</string>
     <string name="home_picture_stuck">The picture is stuck. The app keeps trying to bring it back. The sound plays on.</string>
+    <string name="home_picture_none">This camera sends no picture. The sound is playing.</string>
+    <string name="home_picture_unplayable">This phone cannot show this camera\'s picture. The sound is playing.</string>
     <string name="home_chip_battery_charging">%1$s, charging</string>
     <string name="home_chip_battery_not_charging">%1$s, not charging</string>
     <string name="start_problem_alarm_volume_fixed_title">The alarm volume cannot be raised</string>
@@ -543,6 +553,11 @@
     <string name="test_alarm_text">This is only a test. Monitoring is off. A real alarm sounds the same way.</string>
     <string name="test_alarm_ended_monitoring">The test alarm stopped because monitoring started.</string>
     <string name="test_alarm_not_started">The test alarm could not start. A test alarm is only possible while monitoring is off and no alarm sounds.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">The test alarm only vibrated: the alarm sound could not be played.</string>
+    <string name="test_alarm_tone_stopped">At the end of the test alarm, the alarm sound was no longer playing. The phone vibrated instead.</string>
+    <string name="test_alarm_tone_volume_zero">The alarm sound of the test alarm did not play because the alarm volume is off. The phone vibrated.</string>
+    <string name="test_alarm_tone_silenced_by_mode">The test alarm neither rang nor vibrated: a mode such as Do Not Disturb is silencing alarms.</string>
     <string name="start_problem_alarm_channel_title">The alarm screen cannot appear</string>
     <string name="start_problem_alarm_channel_text">In Android\'s settings, the notifications of the alarm are switched off or turned down. The alarm still sounds, but the alarm screen does not appear.</string>
     <string name="start_problem_notice_channels_title">Important notifications are switched off</string>
@@ -628,8 +643,12 @@
     <string name="camera_check_interrupted">The check was cancelled because the app went to the background or monitoring started. Tap \"Check again\".</string>
     <string name="camera_save_check_cancel">Cancel the check</string>
     <string name="camera_check_no_picture_title">Sound yes, but no picture</string>
+    <string name="camera_check_unplayable_picture_title">Sound yes, but this phone cannot show the picture</string>
     <string name="camera_check_no_picture_box">No picture from this stream</string>
     <string name="camera_check_no_picture">Monitoring works: you hear your child and the alarm watches the connection to the camera. This stream has no picture.</string>
+    <string name="camera_check_unplayable_picture_box">A picture in a format this phone cannot show</string>
+    <string name="camera_check_unplayable_picture">Monitoring works: you hear your child and the alarm watches the connection to the camera. This phone cannot show this stream\'s picture.</string>
+    <string name="camera_check_other_stream_hint">Another stream of the camera may show a picture. Tap \"Pick another stream\".</string>
     <string name="action_save_anyway">Save anyway</string>
     <string name="camera_check_failed_title">The check failed</string>
     <string name="camera_check_not_reached_title">Camera not reached</string>

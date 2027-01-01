@@ -46,6 +46,30 @@ class CheckVerdictTest {
         assertTrue(verdict.passed)
     }
 
+    /**
+     * F1, F8, issue #323: a picture track no decoder of the phone takes is no picture, as in
+     * monitoring: SOUND_ONLY (issue #356: "Ton ja, aber dieses Handy kann das Bild nicht zeigen"), and the page does not name it. One a decoder takes
+     * beyond its stated capabilities counts as a picture (it is tried).
+     */
+    @Test
+    fun `a picture no decoder takes counts as sound without a picture`() {
+        val unplayable = video.copy(playable = false)
+        val result = ConnectionTestResult.Reachable(listOf(unplayable, audio))
+        assertEquals(CheckVerdict.SOUND_ONLY, CheckVerdict.of(result, soundArrived = true))
+        assertFalse(result.hasPicture)
+        // Issue #356: told apart from a stream that describes no picture at all.
+        assertTrue(result.pictureUnplayable)
+        assertFalse(ConnectionTestResult.Reachable(listOf(audio)).pictureUnplayable)
+        assertFalse(ConnectionTestResult.Reachable(listOf(video, audio)).pictureUnplayable)
+        assertEquals(listOf(audio), result.shownTracks)
+        assertEquals(setOf(video.mimeType), result.unplayablePictureFormats)
+        assertEquals(emptySet(), ConnectionTestResult.Reachable(listOf(video, audio)).unplayablePictureFormats)
+        assertTrue(ConnectionTestResult.Reachable(listOf(video, audio)).hasPicture)
+        assertEquals(listOf(video, audio), ConnectionTestResult.Reachable(listOf(video, audio)).shownTracks)
+        // Without sound it stays no sound, whatever the picture.
+        assertEquals(CheckVerdict.NO_SOUND, CheckVerdict.of(result, soundArrived = false))
+    }
+
     @Test
     fun `a stream without sound cannot be saved, also not unchecked`() {
         val verdict = CheckVerdict.of(ConnectionTestResult.Reachable(listOf(video)), soundArrived = false)

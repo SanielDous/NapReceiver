@@ -67,12 +67,123 @@ class JunitSummaryTest(unittest.TestCase):
             ("SetupUiTest", "onlyOn37", "skipped"),
         ))
         status, text = self.run_summary("Shard 1", str(self.root))
-        self.assertEqual(0, status)
+        self.assertEqual(1, status)
         self.assertIn("3 tests: 1 passed, 1 failed, 1 skipped", text)
         self.assertIn("#### Failed: `OutageE2eTest.broken`", text)
         self.assertIn("expected ALARM", text)
         # A test that skips itself is named, so that it cannot stop running unnoticed.
         self.assertIn("- Skipped: `SetupUiTest.onlyOn37`", text)
+
+    def timed(self, *seconds):
+        cases = "".join(f'<testcase classname="{PACKAGE}.OutageE2eTest" name="t{i}" time="{t}"/>' for i, t in enumerate(seconds))
+        write(self.root / "a" / "TEST-x.xml", f'<?xml version="1.0"?><testsuite>{cases}</testsuite>')
+
+    def test_a_shard_within_its_budget_passes_and_says_its_time(self):
+        self.timed("600.5", "400")
+        status, text = self.run_summary("--budget", "1140", "Shard 1", str(self.root))
+        self.assertEqual(0, status)
+        self.assertIn("The tests took 1000 s (budget 1140 s).", text)
+
+    def test_a_shard_over_its_budget_fails(self):
+        os.environ["GITHUB_ACTIONS"] = "true"
+        self.timed("700", "441.2")
+        status, text = self.run_summary("--budget", "1140", "Shard 6", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("more than the budget of 1140 s", text)
+        self.assertIn("::error title=Shard over its time budget::", text)
+
+    def test_without_a_budget_the_time_does_not_count(self):
+        self.timed("5000")
+        status, text = self.run_summary("Shard 1", str(self.root))
+        self.assertEqual(0, status)
+        self.assertNotIn("budget", text)
+
+    def test_the_budget_is_refused_for_repeats(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_summary("--repeats", "--budget", "1140", "Night", str(self.root))
+
+    def broken_off(self, message):
+        """What the Android Gradle plugin writes for a run that did not complete; Gradle itself succeeds."""
+        return ('<testcase name="testRunFailed" classname="android-test" time="0.000">'
+                f"<failure>Test run failed to complete. {message}</failure></testcase>")
+
+    def test_a_run_that_broke_off_before_its_first_test_fails(self):
+        # Shard 6 of CI 52820365667: the emulator was gone, Gradle said BUILD SUCCESSFUL.
+        write(self.root / "a" / "TEST-x.xml", f"<testsuites><testsuite>{self.broken_off('No test results')}</testsuite></testsuites>")
+        status, text = self.run_summary("--budget", "1140", "Shard 6", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("1 tests: 0 passed, 1 failed, 0 skipped", text)
+        self.assertIn("No test results", text)
+
+    def test_a_run_that_broke_off_later_fails(self):
+        passed = f'<testcase classname="{PACKAGE}.OutageE2eTest" name="ok"/>'
+        write(self.root / "a" / "TEST-x.xml",
+              f"<testsuite>{passed}{self.broken_off('Expected 285 tests, received 280')}</testsuite>")
+        status, text = self.run_summary("Shard 4", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("Expected 285 tests, received 280", text)
+
+    def test_a_run_of_the_repeats_that_broke_off_fails(self):
+        for run in (1, 2):
+            write(self.root / f"rep-{run}" / "TEST-a.xml", suite(("OutageE2eTest", "ok", "passed")))
+        write(self.root / "rep-2" / "TEST-a.xml", f"<testsuite>{self.broken_off('No test results')}</testsuite>")
+        status, _ = self.run_summary("--repeats", "API 36", str(self.root))
+        self.assertEqual(1, status)
+
+    def test_an_unreadable_result_fails(self):
+        write(self.root / "a" / "TEST-x.xml", suite(("OutageE2eTest", "ok", "passed")))
+        write(self.root / "a" / "TEST-y.xml", "<testsuite><testcase")
+        status, text = self.run_summary("Shard 1", str(self.root / "a"))
+        self.assertEqual(1, status)
+        self.assertIn("Unreadable result file: `TEST-y.xml", text)
+
+    def test_only_skipped_tests_fail_also_when_the_skips_are_expected(self):
+        # The release smoke without its argument: its one test skips itself, as the list allows.
+        write(self.root / "a" / "TEST-x.xml", suite(("ReleaseSmokeTest", "smoke", "skipped")))
+        status, text = self.run_summary("Release build smoke", str(self.root / "a"), expected=("ReleaseSmokeTest.*",))
+        self.assertEqual(1, status)
+        self.assertIn("Every test was skipped", text)
+
+    def classes(self, *names):
+        path = self.root / "classes.txt"
+        path.write_text("".join(f"{name}\n" for name in names), encoding="utf-8")
+        return "--classes", str(path)
+
+    def test_a_class_without_a_result_fails(self):
+        os.environ["GITHUB_ACTIONS"] = "true"
+        write(self.root / "a" / "TEST-x.xml", suite(("OutageE2eTest", "ok", "passed"), ("SetupUiTest", "onlyOn37", "skipped")))
+        status, _ = self.run_summary(*self.classes("OutageE2eTest", "SetupUiTest"), "Shard 1", str(self.root / "a"))
+        self.assertEqual(0, status)
+        status, text = self.run_summary(*self.classes("OutageE2eTest", "SetupUiTest", "RtspsE2eTest"), "Shard 1", str(self.root / "a"))
+        self.assertEqual(1, status)
+        self.assertIn("1 of 3 test classes have no result", text)
+        self.assertIn("::error title=Test classes without a result::", text)
+        self.assertIn("RtspsE2eTest", text)
+
+    def test_a_cancelled_job_says_how_many_tests_had_started(self):
+        for test in ("one", "two"):
+            write(self.root / "a" / f"logcat-x.OutageE2eTest-{test}.txt", "")
+        cancelled = ("--job-status", "cancelled", *self.classes("OutageE2eTest"), "Shard 1", str(self.root / "a"))
+        status, text = self.run_summary(*cancelled)
+        self.assertEqual(1, status)
+        self.assertIn("time limit or by a newer push. 2 tests had started", text)
+        self.assertNotIn("have no result", text)
+        status, text = self.run_summary("--job-status", "failure", *cancelled[2:])
+        self.assertEqual(1, status)
+        self.assertIn("1 of 1 test classes have no result", text)
+
+    def test_a_class_missing_in_one_of_the_repeats_fails(self):
+        write(self.root / "rep-1" / "TEST-a.xml", suite(("OutageE2eTest", "ok", "passed"), ("RtspsE2eTest", "ok", "passed")))
+        write(self.root / "rep-2" / "TEST-a.xml", suite(("OutageE2eTest", "ok", "passed")))
+        status, text = self.run_summary("--repeats", *self.classes("OutageE2eTest", "RtspsE2eTest"), "API 36", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("Test classes without a result in run 2", text)
+        self.assertNotIn("in run 1", text)
+
+    def test_an_empty_list_of_classes_is_refused(self):
+        write(self.root / "a" / "TEST-x.xml", suite(("OutageE2eTest", "ok", "passed")))
+        with self.assertRaises(SystemExit):
+            self.run_summary(*self.classes(), "Shard 1", str(self.root / "a"))
 
     def test_no_results_fail(self):
         status, text = self.run_summary("Shard 1", str(self.root / "missing"))
@@ -94,7 +205,7 @@ class JunitSummaryTest(unittest.TestCase):
             ))
         out = self.root / "report.md"
         status, text = self.run_summary("--repeats", "--out", str(out), "API 36", str(self.root))
-        self.assertEqual(0, status)
+        self.assertEqual(1, status)
         self.assertIn("3 runs of the same tests.", text)
         self.assertIn("- Run 2: 5 tests: 2 passed, 2 failed, 1 skipped", text)
         self.assertIn("Failed in every run: 1. Flaky, failed in some runs only: 1.", text)
@@ -133,7 +244,7 @@ class JunitSummaryTest(unittest.TestCase):
         write(self.root / "rep-2" / "TEST-a.xml", suite(("OutageE2eTest", "a", "passed")))
         os.environ["GITHUB_ACTIONS"] = "true"
         status, text = self.run_summary("--repeats", "API 36", str(self.root))
-        self.assertEqual(0, status)
+        self.assertEqual(1, status)
         self.assertIn("::error title=Flaky%3A OutageE2eTest.a::50%25 done: x", text)
 
 
@@ -192,7 +303,8 @@ class JunitSummaryTest(unittest.TestCase):
         names = summary.read_expected_skips(summary.EXPECTED_SKIPS)
         self.assertEqual(
             {"SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped", "StoreScreenshotsTest.*", "ReleaseSmokeTest.*",
-             "AudibleSoundE2eTest.*"}, names)
+             "AudibleSoundE2eTest.*", "FailedDecoderCrashE2eTest.writingIntoAHeldBufferWhileTheDecoderFails",
+             "FailedDecoderCrashE2eTest.queueingWhileTheDecoderFails"}, names)
 
 
 if __name__ == "__main__":

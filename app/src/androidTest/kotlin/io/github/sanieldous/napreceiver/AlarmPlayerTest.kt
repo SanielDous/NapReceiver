@@ -1,7 +1,6 @@
 package io.github.sanieldous.napreceiver
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,7 +20,7 @@ import org.junit.runner.RunWith
  * Section 14.2: "always at full volume" raises the alarm volume for the alarm and puts it back.
  * Issue #261 (point 6) and review finding O3: the alarm tone really plays, a tone that stops is
  * started again, and an alarm whose tone cannot start runs on and tries again. "Plays" is read from
- * Android's list of active players with the usage of an alarm.
+ * Android's list of players with the usage of an alarm: one of them has started ([Phone.alarmSoundPlays]).
  */
 @RunWith(AndroidJUnit4::class)
 class AlarmPlayerTest {
@@ -53,31 +52,31 @@ class AlarmPlayerTest {
     @Test
     fun theAlarmVolumeIsRaisedForTheAlarmAndPutBack() {
         assertTrue("the alarm sound starts", start(rampSeconds = 5, alwaysMaximum = true))
-        waitUntil("the alarm sound plays", PLAY_MS) { alarmPlays() }
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmSoundPlays() }
         assertEquals(maximum, audio.getStreamVolume(AudioManager.STREAM_ALARM))
         onMain { player.stop() }
         assertEquals(QUIET, audio.getStreamVolume(AudioManager.STREAM_ALARM))
-        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !anyAlarmPlayer() }
     }
 
     @Test
     fun aVolumeSetDuringTheAlarmStays() {
         assertTrue("the alarm sound starts", start(alwaysMaximum = true))
-        waitUntil("the alarm sound plays", PLAY_MS) { alarmPlays() }
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmSoundPlays() }
         audio.setStreamVolume(AudioManager.STREAM_ALARM, maximum - 1, 0)
         onMain { player.stop() }
         assertEquals(maximum - 1, audio.getStreamVolume(AudioManager.STREAM_ALARM))
-        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !anyAlarmPlayer() }
     }
 
     @Test
     fun withoutTheSettingTheVolumeOfThePhoneIsLeftAlone() {
         assertTrue("the alarm sound starts", start(rampSeconds = null, alwaysMaximum = false))
-        waitUntil("the alarm sound plays", PLAY_MS) { alarmPlays() }
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmSoundPlays() }
         assertEquals(QUIET, audio.getStreamVolume(AudioManager.STREAM_ALARM))
         onMain { player.stop() }
         assertEquals(QUIET, audio.getStreamVolume(AudioManager.STREAM_ALARM))
-        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !anyAlarmPlayer() }
     }
 
     /** A tone that stops while the alarm runs is found by the next check and started again. */
@@ -86,13 +85,13 @@ class AlarmPlayerTest {
         val missing = mutableListOf<Boolean>()
         onMain { player.onToneMissing = { missing += it } }
         assertTrue("the alarm sound starts", start())
-        waitUntil("the alarm sound plays", PLAY_MS) { alarmPlays() }
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmSoundPlays() }
         // Past the first check, which confirms that the tone plays.
         SystemClock.sleep(AlarmToneCheck.CONFIRM_MS + CHECK_SLACK_MS)
         onMain { player.stopToneForTests() }
-        waitUntil("the tone has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the tone has stopped", PLAY_MS) { !anyAlarmPlayer() }
 
-        waitUntil("the tone is started again", AlarmToneCheck.INTERVAL_MS + PLAY_MS) { alarmPlays() }
+        waitUntil("the tone is started again", AlarmToneCheck.INTERVAL_MS + PLAY_MS) { alarmSoundPlays() }
         // The check starts the tone and then writes its line, a few milliseconds apart: the tone
         // can be heard before the line is there (big run 51332996475, API 33: the tone at
         // 37.919, the line at 37.922, read at 37.920).
@@ -101,7 +100,7 @@ class AlarmPlayerTest {
         assertEquals("missing, then back", listOf(true, false), onMain { missing.toList() })
         assertTrue("the alarm still runs", onMain { player.isActive })
         onMain { player.stop() }
-        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !anyAlarmPlayer() }
     }
 
     /**
@@ -115,14 +114,14 @@ class AlarmPlayerTest {
         assertFalse("the start says that no tone started", start())
         assertTrue("the alarm runs all the same", onMain { player.isActive })
         assertTrue("its tone is missing", onMain { player.toneMissing })
-        assertFalse("nothing plays", alarmPlays())
+        assertFalse("nothing plays", anyAlarmPlayer())
 
-        waitUntil("the tone is started again and plays", 2 * AlarmToneCheck.CONFIRM_MS + PLAY_MS) { alarmPlays() }
+        waitUntil("the tone is started again and plays", 2 * AlarmToneCheck.CONFIRM_MS + PLAY_MS) { alarmSoundPlays() }
         waitUntil("the tone is no longer missing", AlarmToneCheck.CONFIRM_MS + PLAY_MS) { onMain { !player.toneMissing } }
         assertTrue("the log says so: ${DiagnosticLog.text()}", "alarm sound could not be started" in DiagnosticLog.text())
         onMain { player.stop() }
         assertFalse(onMain { player.isActive })
-        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !anyAlarmPlayer() }
     }
 
     /**
@@ -134,7 +133,7 @@ class AlarmPlayerTest {
         val missing = mutableListOf<Boolean>()
         onMain { player.onToneMissing = { missing += it } }
         assertTrue("the alarm sound starts", start(rampSeconds = LONG_RAMP_SECONDS))
-        waitUntil("the alarm sound plays", PLAY_MS) { alarmPlays() }
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmSoundPlays() }
         // The first check and two more: 2 s, 12 s, 22 s.
         val until = SystemClock.elapsedRealtime() + AlarmToneCheck.CONFIRM_MS + 2 * AlarmToneCheck.INTERVAL_MS + CHECK_SLACK_MS
         var most = 0
@@ -153,7 +152,7 @@ class AlarmPlayerTest {
         assertEquals("never a gap", 1, fewest)
         assertFalse(onMain { player.toneMissing })
         onMain { player.stop() }
-        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !anyAlarmPlayer() }
     }
 
     /** Review of #281, S2: stopped while its tone is missing, nothing starts afterwards. */
@@ -171,7 +170,7 @@ class AlarmPlayerTest {
 
         SystemClock.sleep(AFTER_STOP_MS)
         assertEquals("no new start was tried after the stop: ${DiagnosticLog.text()}", triesLeft, AlarmPlayer.failingTonesForTests)
-        assertFalse("no alarm player", alarmPlays())
+        assertFalse("no alarm player", anyAlarmPlayer())
     }
 
     /** Review of #281, S2: stopped inside the first 2 s, before the first check. */
@@ -180,10 +179,10 @@ class AlarmPlayerTest {
         assertTrue("the alarm sound starts", start())
         SystemClock.sleep(EARLY_STOP_MS)
         onMain { player.stop() }
-        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !anyAlarmPlayer() }
         SystemClock.sleep(AFTER_STOP_MS)
         val log = DiagnosticLog.text()
-        assertFalse("no tone came back: $log", alarmPlays())
+        assertFalse("no tone came back: $log", anyAlarmPlayer())
         assertFalse("no check ran after the stop: $log", "starting it again" in log || "plays again" in log)
     }
 
@@ -197,10 +196,13 @@ class AlarmPlayerTest {
         return checkNotNull(result).getOrThrow()
     }
 
-    private fun alarmPlays(): Boolean = alarmPlayers() > 0
+    /** The alarm sound plays: a player of the alarm has started, not only been prepared ([Phone]). */
+    private fun alarmSoundPlays(): Boolean = Phone.alarmSoundPlays()
 
-    private fun alarmPlayers(): Int =
-        audio.activePlaybackConfigurations.count { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+    /** Some player of the alarm is there, in any state: for "nothing is left". */
+    private fun anyAlarmPlayer(): Boolean = Phone.anyAlarmPlayer()
+
+    private fun alarmPlayers(): Int = Phone.alarmPlayers().size
 
     private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs

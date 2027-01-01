@@ -62,8 +62,7 @@ class WifiLossE2eTest {
         try {
             Cleanup.stopMonitoring(context)
         } finally {
-            Phone.finishAll(AlarmActivity::class.java)
-            scenario.close()
+            Cleanup.closeScreens(scenario)
             context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         }
         Cleanup.waitUntilServiceIsGone(context)
@@ -142,7 +141,7 @@ class WifiLossE2eTest {
             "connected $connectedAfterMs ms after the Wi-Fi was back, not after the scheduled wait of at least 30 s: ${DiagnosticLog.text()}",
             connectedAfterMs < AT_ONCE_MS,
         )
-        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() }
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.anyAlarmPlayer() }
     }
 
     /** A line "reconnect attempt N in S s" with a wait of at least [LONG_WAIT_S]. */
@@ -151,7 +150,10 @@ class WifiLossE2eTest {
     }
 
     private fun wifiOffReachesNothing(cause: String, way: String) {
-        assumeOnPhonesRequireOnThePipeline("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+        assumeOnPhonesRequireOnThePipeline(
+            "the emulator has validated mobile data beside the Wi-Fi; networks: ${networks()}",
+            hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+        )
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         var failure: Throwable? = null
@@ -190,6 +192,12 @@ class WifiLossE2eTest {
             it.hasTransport(transport) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         } == true
     }
+
+    /** Every network with its capabilities, for the message of a skip. */
+    @Suppress("DEPRECATION") // allNetworks: every network, not only the default one.
+    private fun networks(): String = connectivity.allNetworks.joinToString("; ") { network ->
+        "$network ${connectivity.getNetworkCapabilities(network)}"
+    }.ifEmpty { "none" }
 
     private fun switchWifiOn() {
         shell("cmd wifi set-wifi-enabled enabled")

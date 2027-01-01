@@ -62,8 +62,11 @@ import java.util.Locale
  * Issue #114, setup B: every page of the setup once, its states refused, partial and test alarm
  * sounding, and the setup in landscape and with twice the font, in German, as pictures with the
  * results (see [save]). The owner sees the pages there without a phone. The walk checks that each
- * page is there; a picture that cannot be saved fails nothing. Android 17's page for the local
- * network is shown as well: the pages themselves do not depend on the version of the emulator.
+ * page is there, and each picture gets the checks of every screen ([ScreenChecks], issue #264): no
+ * text cut off or overlapped, the safety note and "Acknowledge alarm" in view, touch targets of
+ * 48 dp, a label on whatever can be tapped. A picture that cannot be saved fails nothing. Android
+ * 17's page for the local network is shown as well: the pages themselves do not depend on the
+ * version of the emulator.
  */
 @RunWith(AndroidJUnit4::class)
 class SetupPicturesTest {
@@ -78,9 +81,14 @@ class SetupPicturesTest {
     private var scenario: ActivityScenario<ComponentActivity>? = null
     private val host = Host()
 
+    /** Issue #264: what the checks of each picture found; the test fails once with all of them. */
+    private val checks = ScreenChecks(compose)
+    private val findings = ScreenFindings()
+
     @After
     fun tearDown() {
         scenario?.close()
+        findings.assertNone("the pictures of the setup")
     }
 
     /** Each step once, as at a first start: nothing allowed yet, no camera, then the camera stored. */
@@ -337,9 +345,26 @@ class SetupPicturesTest {
     /**
      * Saves what the screen shows as a PNG where the test runner collects extra output; Gradle
      * copies it next to the results, and the pipeline keeps it with them. The owner sees the
-     * pages there without a phone. Nothing fails if that is not possible.
+     * pages there without a phone. Nothing fails if that is not possible. Then the page gets the
+     * checks of every screen ([ScreenChecks], issue #264), in German at the size of the picture.
      */
     private fun save(name: String) {
+        picture(name)
+        findings += checks.check("$name (de)", rules())
+    }
+
+    /**
+     * Issue #264: the safety note must be readable whole, statement by statement; while the test
+     * alarm sounds on its page, "Acknowledge alarm" stands whole in view.
+     */
+    private fun rules(): ScreenRules {
+        val musts = mutableListOf<Must>()
+        if (host.step == SetupStep.SAFETY_NOTE) musts += Must.tag("the safety note", "safety_note", Room.REACHABLE, eachText = true)
+        if (host.step == SetupStep.TEST_ALARM && host.sounding) musts += Must.tag("acknowledge test alarm", "setup_alarm_acknowledge", Room.WHOLE_AT_REST)
+        return ScreenRules(frameTag = SCREEN_TAG, musts = musts)
+    }
+
+    private fun picture(name: String) {
         val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         runCatching {
             val image = compose.onNodeWithTag(SCREEN_TAG).captureToImage().asAndroidBitmap()

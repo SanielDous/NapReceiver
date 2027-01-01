@@ -63,6 +63,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.transformWhile
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,7 +71,10 @@ import org.junit.runner.RunWith
 /**
  * Issue #114, camera variant A: every page and state of the camera screen in German, with made-up
  * cameras, saved as pictures with the results (camera-*.png). The owner sees them there without a
- * phone. Each walk checks that its pages are there; a picture that cannot be saved fails nothing.
+ * phone. Each walk checks that its pages are there, and each picture gets the checks of every
+ * screen ([ScreenChecks], issue #264): no text cut off or overlapped, "Acknowledge alarm" of the
+ * test alarm in view, touch targets of 48 dp, a label on whatever can be tapped. A picture that
+ * cannot be saved fails nothing.
  */
 @RunWith(AndroidJUnit4::class)
 class CameraPicturesTest {
@@ -88,6 +92,15 @@ class CameraPicturesTest {
     /** The view the screen is shown in, for the keyboard's insets. */
     @Volatile
     private var rootView: View? = null
+
+    /** Issue #264: what the checks of each picture found; the test fails once with all of them. */
+    private val checks = ScreenChecks(compose)
+    private val findings = ScreenFindings()
+
+    @After
+    fun screensChecked() {
+        findings.assertNone("the pictures of the camera screen")
+    }
 
     private fun screen(camera: Camera? = null, size: DpSize? = null, fontScale: Float = 1f) {
         compose.setContent {
@@ -287,7 +300,7 @@ class CameraPicturesTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
         compose.onNodeWithTag("camera_name").performScrollTo()
         save("camera-byhand")
-        compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
+        compose.tapWhenAtRest("camera_paste_url")
         waitFor("camera_main_url")
         save("camera-byhand-whole")
 
@@ -425,7 +438,7 @@ class CameraPicturesTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
         next()
         waitFor("camera_check_passed")
-        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.tapWhenAtRest("camera_check_streams")
         waitFor("camera_streams_apply")
         compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
         compose.onNodeWithTag("camera_streams_apply").performClick()
@@ -503,8 +516,14 @@ class CameraPicturesTest {
         save("camera-test-alarm-bar")
     }
 
-    /** By its action, not by a tap: an open keyboard may cover the button on a small screen. */
+    /**
+     * By its action, not by a tap: an open keyboard may cover the button on a small screen. Once the
+     * page is at rest: the keyboard of the password is taller on Android 17, "Continue" then leaves
+     * its pinned place for one in the content, and the node found before is gone when its action runs
+     * (big run 52679193450, API 37.2: "the Modifier node is not currently attached").
+     */
     private fun next() {
+        compose.waitUntilAtRest("camera_signin_next")
         compose.onNodeWithTag("camera_signin_next").inReach().performSemanticsAction(SemanticsActions.OnClick)
     }
 
@@ -561,9 +580,34 @@ class CameraPicturesTest {
 
     /**
      * Saves what the screen shows as a PNG where the test runner collects extra output, as the
-     * pictures of the settings do. Nothing fails if that is not possible.
+     * pictures of the settings do. Nothing fails if that is not possible. Then the page gets the
+     * checks of every screen ([ScreenChecks], issue #264), once the keyboard has stopped moving.
      */
     private fun save(name: String) {
+        picture(name)
+        keyboardStill()
+        val musts = if (testAlarm) listOf(Must.tag("acknowledge test alarm", "camera_test_alarm_bar", Room.WHOLE_AT_REST)) else emptyList()
+        findings += checks.check("$name (de)", ScreenRules(frameTag = SCREEN_TAG, musts = musts))
+    }
+
+    /**
+     * Typing opens the keyboard, and the page makes room for it while it slides in: the checks look
+     * once its height stayed the same for [STILL_READS] reads in a row, at most [KEYBOARD_WAIT_MS].
+     */
+    private fun keyboardStill() {
+        var last = -1
+        var same = 0
+        val until = SystemClock.elapsedRealtime() + KEYBOARD_WAIT_MS
+        while (SystemClock.elapsedRealtime() < until && same < STILL_READS) {
+            val now = keyboardHeight()
+            same = if (now == last) same + 1 else 0
+            last = now
+            SystemClock.sleep(POLL_MS)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun picture(name: String) {
         val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         runCatching {
             compose.waitForIdle()
@@ -583,6 +627,9 @@ class CameraPicturesTest {
 
         /** Reads in a row, [POLL_MS] apart, in which neither the keyboard nor "Save" moved. */
         const val STABLE_READS = 3
+
+        /** Reads in a row, [POLL_MS] apart, in which the keyboard did not move, before the checks. */
+        const val STILL_READS = 5
         const val PNG_QUALITY = 100
         const val LANDSCAPE_WIDTH_DP = 640
         const val LANDSCAPE_HEIGHT_DP = 360

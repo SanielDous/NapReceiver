@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -74,6 +75,8 @@ class RestartNoticeTest {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
         clear()
+        // Some tests post first thing.
+        Cleanup.waitUntilRemovalsEnd(context)
         // The emulator is no phone on a bedside table: the tests say what the checks see.
         DeviceChecks.fixedForTests = READY
         MonitorMode.notice = ""
@@ -359,6 +362,7 @@ class RestartNoticeTest {
         marker.wasMonitoring = true
         boot()
         waitUntil("the notification is shown", 10_000) { noticeShown() }
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         val tap = checkNotNull(
             notifications.activeNotifications.single { it.id == RestartNotice.NOTIFICATION_ID }.notification.contentIntent,
         ) { "the notification has a tap" }
@@ -459,7 +463,7 @@ class RestartNoticeTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         compose.enterCameraByHand()
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
+        typeCameraName()
 
         tap()
         settle(3_000)
@@ -485,7 +489,8 @@ class RestartNoticeTest {
         compose.onNodeWithTag("camera_discard_keep").performClick()
         waitUntilGone("camera_discard")
 
-        compose.onNodeWithTag("camera_back").performClick()
+        // "Keep editing" gives the name field its focus back, and the keyboard slides in again.
+        compose.tapWhenAtRest("camera_back")
         waitForTag("camera_discard_restart")
         compose.onNodeWithTag("camera_discard_confirm").performClick()
         waitForTag("start_check")
@@ -635,14 +640,33 @@ class RestartNoticeTest {
             compose.onNodeWithTag("cameras_row_${CameraStore(context).selectedId}").performClick()
         }
         waitForTag("camera_name")
+        typeCameraName()
+    }
+
+    /**
+     * Types the new name and waits until the keyboard and the field have come to rest, before any
+     * test sends the tap.
+     *
+     * The tap brings the activity to the front again and so restarts the keyboard's input. If that
+     * restart comes within about 140 ms of the edit, the input connection Compose's legacy text
+     * field hands the keyboard still holds the old text, and when the keyboard ends its batch edit
+     * that connection writes the old name back. The form then has no change, and the tap leaves
+     * the page without asking. A probe showed it on API 33 (run 51505871952): with the tap right
+     * after typing 10 of 240 runs of these tests turned red, with this wait 0 of 240.
+     *
+     * So these tests no longer cover an input restart within about 140 ms of an edit; they cover
+     * the tap on a page whose edit has settled.
+     */
+    private fun typeCameraName() {
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
+        compose.waitUntilAtRest("camera_name")
     }
 
     private fun fieldText(tag: String): String =
         compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
 
     private fun waitUntilGone(tag: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntilNotShown(tag, hasTestTag(tag), 10_000)
     }
 
     /** S4: the switch is on the page "Display" of the settings and is stored. */
@@ -714,8 +738,9 @@ class RestartNoticeTest {
         context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /** Also right after [tap], which pauses the activity for a moment (see [countOnScreen]). */
     private fun waitForTag(tag: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilShown(tag, hasTestTag(tag), 10_000)
     }
 
     /**

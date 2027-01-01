@@ -73,14 +73,20 @@ public class TimedSocketFactory internal constructor(
         onRtpInfo: (channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) -> Unit = { _, _, _, _ -> },
         onRtpInfoFailed: (Throwable) -> Unit = {},
         onRtpInfoSummary: (entries: Int, matched: Int, laterTicks: Map<Int, Long>) -> Unit = { _, _, _ -> },
+        /** Issue #301: each packet of the sound as it is read, for [SoundLag]; only with [guardRtp]. */
+        onAudioPacket: (timestamp: Long, clockHz: Int) -> Unit = { _, _ -> },
+        /** Issue #312: the picture and the sound share this payload type, so [onAudioPacket] stays silent for it. */
+        onSharedPayloadType: (payloadType: Int) -> Unit = {},
         tls: CameraTls? = null,
         network: (host: String?) -> CameraNetwork?,
     ) : this(
         connectTimeoutMs,
-        { traffic -> CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onRenumbered) else null) },
+        { traffic ->
+            CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onAudioPacket, onSharedPayloadType, onRenumbered) else null)
+        },
         network,
         tls,
-        newGuard = { if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onRenumbered) else null },
+        newGuard = { if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onAudioPacket, onSharedPayloadType, onRenumbered) else null },
     )
 
     /**
@@ -89,6 +95,14 @@ public class TimedSocketFactory internal constructor(
      */
     @Volatile
     public var traffic: SessionTraffic? = null
+
+    /**
+     * Issue #316: told true when a connect to the camera begins (the lookup of its name included)
+     * and false when it ends, either way, on the thread that connects: the playback thread of the
+     * player. A stop that waits behind a long connect is no wedge of the playback.
+     */
+    @Volatile
+    public var onConnecting: ((Boolean) -> Unit)? = null
 
     /**
      * Not connected yet, but already bound to the home network. The host is not known yet. A way
@@ -122,6 +136,21 @@ public class TimedSocketFactory internal constructor(
         connected(address.hostAddress, port, InetSocketAddress(localAddress, localPort)) { listOf(address) }
 
     private fun connected(
+        host: String?,
+        port: Int,
+        local: InetSocketAddress?,
+        addressesIn: (CameraNetwork) -> List<InetAddress>,
+    ): Socket {
+        val watch = onConnecting
+        watch?.invoke(true)
+        try {
+            return connectedOnce(host, port, local, addressesIn)
+        } finally {
+            watch?.invoke(false)
+        }
+    }
+
+    private fun connectedOnce(
         host: String?,
         port: Int,
         local: InetSocketAddress?,

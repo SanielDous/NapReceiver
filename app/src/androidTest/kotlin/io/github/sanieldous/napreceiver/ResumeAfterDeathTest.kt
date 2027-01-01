@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -81,6 +83,8 @@ class ResumeAfterDeathTest {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
         clear()
+        // Some tests post first thing.
+        Cleanup.waitUntilRemovalsEnd(context)
         // O8: these tests begin on the home screen, past the guided first start.
         SetupMarker(context).finished = true
         DeviceChecks.fixedForTests = READY
@@ -162,6 +166,34 @@ class ResumeAfterDeathTest {
 
         val restartedAt = SystemClock.elapsedRealtime()
         restart()
+        // F11: no "stop" beside the alarm, though the service went in front a moment before with a
+        // notification that had one. The service takes the button away at once, before it posts the
+        // alarm notification (issue #275: the removal never waits for the pace). But Android does
+        // not promise to show them in that order: a notification posted with startForeground goes
+        // through the activity manager's own handler, so the older one with "stop" can land after
+        // the one without. The service writes the latter once more after half a second, which puts
+        // it right. So the button may show for up to a second beside the alarm, and never after.
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        while (true) {
+            val active = notifications.activeNotifications
+            if (active.any { it.id == NOTIFICATION_ALARM }) {
+                assertTrue("the ongoing notification stands beside the alarm", active.any { it.id == NOTIFICATION_ONGOING })
+                break
+            }
+            assertTrue("the alarm notification comes", SystemClock.elapsedRealtime() < deadline)
+            SystemClock.sleep(ALARM_POLL_MS)
+        }
+        SystemClock.sleep(BUTTON_GONE_MS)
+        val watchUntil = SystemClock.elapsedRealtime() + NO_BUTTON_WATCH_MS
+        while (SystemClock.elapsedRealtime() < watchUntil) {
+            val ongoing = notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
+            assertTrue("the ongoing notification stands beside the alarm", ongoing != null)
+            assertTrue(
+                "no button beside the alarm: ${ongoing?.actions?.map { it.title }}",
+                ongoing?.actions.isNullOrEmpty(),
+            )
+            SystemClock.sleep(ALARM_POLL_MS)
+        }
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         // The tone itself, on the alarm stream, not only the flag of the app.
         waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
@@ -295,8 +327,11 @@ class ResumeAfterDeathTest {
         marker.heartbeat(now - 10_000)
         noteCrash(now - 5_000)
 
+        MonitorService.startResultForTests = null
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        // The tone itself, on the alarm stream, not only the flag of the app.
+        waitUntil("the alarm sound is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
         assertEquals(context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
         assertEquals(context.getString(R.string.cause_ended_repeated), MonitorMode.causeText)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
@@ -308,11 +343,12 @@ class ResumeAfterDeathTest {
         // The counts are on the disk: a death now would find the loop again.
         assertEquals(3, marker.record().crashesInRow)
         // A death under the alarm starts it again: sticky until acknowledged.
-        assertEquals(Service.START_STICKY, MonitorService.startResultForTests)
+        assertEquals(Service.START_STICKY, answer())
 
+        MonitorService.startResultForTests = null
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
-        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
+        assertEquals(Service.START_NOT_STICKY, answer())
         // A second tap, or the command handed over again, does not ring once more.
         MonitorService.startResultForTests = null
         context.startService(MonitorService.acknowledgeIntent(context))
@@ -353,7 +389,7 @@ class ResumeAfterDeathTest {
         waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
-        waitUntil("the alarm tone stops", 10_000) { !Phone.alarmPlays() }
+        waitUntil("the alarm tone stops", 10_000) { !Phone.anyAlarmPlayer() }
         assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
     }
 
@@ -364,14 +400,19 @@ class ResumeAfterDeathTest {
         open()
         waitForTag("home_start")
         MonitorService.refuseForegroundForTests = true
+        leaveAlarmNotification()
         marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
 
         restart()
         val ended = notice()
+        // Nothing sounds that its "acknowledge" could end; the tap would resume monitoring.
+        waitUntil("the alarm notification of the dead process is gone", 5_000) { alarmNotification() == null }
         assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
         // With no service to sound the alarm, the notice rings by itself until it is seen.
         assertTrue(ended.flags and Notification.FLAG_INSISTENT != 0)
         assertEquals(Notification.CATEGORY_ALARM, ended.category)
+        // It rings with its full screen intent as a member of the group of the notices.
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         settle(2_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarmSounding)
@@ -384,6 +425,54 @@ class ResumeAfterDeathTest {
         val record = marker.record()
         assertEquals(1, record.deathsInRow)
         assertTrue(record.startedMs > record.heartbeatMs)
+    }
+
+    /**
+     * Issue #370: Android does not let the service go in front for the alarm that says monitoring
+     * ended, while the app posts more than five notifications a second. The notice is posted once,
+     * ringing: a quiet post and a ringing one right after it would make the ringing one an update,
+     * and Android drops updates above that rate (the "Shedding" of NotificationManagerService).
+     * The test keeps the rate up with updates of a notification of its own, from the same package.
+     *
+     * Without the fix it fails for two reasons, depending on the version. From Android 15 on, a key
+     * that is still queued counts as an update: the ringing post is dropped and the notice stands
+     * without [Notification.FLAG_INSISTENT]. On Android 13 and 14 only a listed key counts, and with
+     * an assistant that delays posts the ringing one may arrive; there the structural assertion
+     * fails, that the log holds exactly one post of the notice, ringing.
+     */
+    @Test
+    fun aRefusedForegroundUnderTheEndedAlarmRingsAlsoInABurstOfUpdates() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        MonitorService.refuseForegroundForTests = true
+        // The camera of the run has been deleted meanwhile: the alarm that says monitoring ended.
+        leaveAlarmNotification()
+        marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+        val burst = UpdateBurst(context).apply { start() }
+        try {
+            // Long enough for the rate of the package to stand at the limit.
+            SystemClock.sleep(UpdateBurst.WARM_UP_MS)
+            restart()
+            notice()
+            // What Android would have taken of a second post has arrived by now.
+            SystemClock.sleep(2_000)
+        } finally {
+            burst.stop()
+        }
+        val ended = notice()
+        assertTrue("the notice rings: flags ${ended.flags}", ended.flags and Notification.FLAG_INSISTENT != 0)
+        assertTrue("the notice has the alarm screen", ended.fullScreenIntent != null)
+        assertTrue(
+            "no alarm notification stands, neither that of the dead process nor a new one:\n${AppGroups.shown(notifications)}",
+            notifications.activeNotifications.none { it.notification.channelId == NotificationChannels.ALARM },
+        )
+        // Android 16 marks a notification it bundles silent, which takes its sound and alarm screen.
+        assertTrue("the notice is not made silent: flags ${ended.flags}", ended.flags and FLAG_SILENT == 0)
+        // Posted once, ringing: no quiet post before it that would make the ringing one an update.
+        val posts = DiagnosticLog.text().lines().filter { "notice: monitoring ended" in it }
+        assertEquals(posts.joinToString("\n"), listOf(true), posts.map { "ringing=true" in it })
+        assertFalse(MonitorMode.alarmSounding)
     }
 
     /** A death under the alarm that said monitoring ended, after a crash: the notice rings by itself from the start. */
@@ -401,11 +490,130 @@ class ResumeAfterDeathTest {
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         assertTrue(notice().flags and Notification.FLAG_INSISTENT != 0)
+        // The ringing notice beside the alarm: the notice in the group of the notices, the alarm in none,
+        // so the two are never the two notifications without a group that Android groups itself.
+        waitUntil("the alarm is posted", 10_000) { notifications.activeNotifications.any { AppGroups.isTheEndedAlarm(it) } }
+        AppGroups.assertOnlyTheAlarmUngrouped(notifications)
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
         // Acknowledged: the notice stays, without ringing.
         waitUntil("the notice is quiet", 5_000) { notice().flags and Notification.FLAG_INSISTENT == 0 }
     }
+
+    /**
+     * Big run 454: the alarm is acknowledged about 0.1 s after the notice began to ring by itself,
+     * while the app posts more than Android takes. A quiet post over the ringing notice would be an
+     * update, which Android drops then, and the notice would ring on. It is quiet within 1.5 s and
+     * stays so.
+     */
+    @Test
+    fun aQuickAcknowledgeEndsTheRingOfTheNoticeAlsoInABurstOfUpdates() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val burst = UpdateBurst(context).apply { start() }
+        try {
+            SystemClock.sleep(UpdateBurst.WARM_UP_MS)
+            val now = SystemClock.elapsedRealtime()
+            marker.startRun(id, now - 20_000)
+            marker.counted(deathsInRow = 3, crashesInRow = 3, nowMs = now - 10_000)
+            noteCrash(now - 5_000)
+            restart()
+            val ringsBy = SystemClock.elapsedRealtime() + 10_000
+            while (!(MonitorMode.alarmSounding && noticeFlags().let { it != null && it and Notification.FLAG_INSISTENT != 0 })) {
+                assertTrue("the notice rings beside the alarm", SystemClock.elapsedRealtime() < ringsBy)
+                SystemClock.sleep(FAST_POLL_MS)
+            }
+
+            context.startService(MonitorService.acknowledgeIntent(context))
+            val acknowledgedAt = SystemClock.elapsedRealtime()
+            while (noticeFlags().let { it == null || it and Notification.FLAG_INSISTENT != 0 }) {
+                assertTrue("the notice is quiet: flags ${noticeFlags()}", SystemClock.elapsedRealtime() - acknowledgedAt < QUIET_BY_MS)
+                SystemClock.sleep(FAST_POLL_MS)
+            }
+            Log.i(TAG, "quiet ${SystemClock.elapsedRealtime() - acknowledgedAt} ms after the acknowledgement")
+            SystemClock.sleep(1_000)
+        } finally {
+            burst.stop()
+        }
+        val ended = notice()
+        assertEquals("it stays quiet", 0, ended.flags and Notification.FLAG_INSISTENT)
+        assertNull(ended.fullScreenIntent)
+        assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
+        assertFalse(MonitorMode.alarmSounding)
+    }
+
+    /**
+     * Big run 454: beside the alarm of the service the notice stands quiet from the start; a quick
+     * acknowledgement posts it not again, which was an update Android could drop. One that was
+     * swiped away under the alarm comes back.
+     */
+    @Test
+    fun theAcknowledgementPostsTheQuietNoticeOnlyWhenItIsGone() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        for (swiped in listOf(false, true)) {
+            marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+            val from = System.currentTimeMillis()
+            restart()
+            waitUntil("the alarm sounds, swiped=$swiped", 10_000) { MonitorMode.alarmSounding }
+            notice()
+            if (swiped) {
+                notifications.cancel(Interruption.NOTIFICATION_ID)
+                waitUntil("the notice is swiped away", 5_000) { !noticeShown() }
+            }
+            context.startService(MonitorService.acknowledgeIntent(context))
+            waitUntil("the alarm is acknowledged, swiped=$swiped", 10_000) { !MonitorMode.alarmSounding }
+            settle(1_000)
+            assertEquals("quiet, swiped=$swiped", 0, notice().flags and Notification.FLAG_INSISTENT)
+            assertEquals("posts of the notice, swiped=$swiped", if (swiped) 2 else 1, noticePosts(from))
+            // The next round begins without it, and past the pace of the posts of this one.
+            Interruption.cancel(context)
+            waitUntil("the notice is gone", 5_000) { !noticeShown() }
+            settle(1_000)
+        }
+    }
+
+    /**
+     * The bound of the two tests above: should Android list the ringing notice for the whole second,
+     * the last look cancels it and posts the quiet one all the same, so that no notice is not what is
+     * left. The first look is the last one here.
+     */
+    @Test
+    fun theLastLookLeavesTheQuietNoticeStanding() {
+        Interruption.notifyEnded(context, Interruption.Ended.REPEATED, afterError = true, ringing = true)
+        assertTrue("it rings", notice().flags and Notification.FLAG_INSISTENT != 0)
+        // Past the pace of the posts: only the last look is meant here, not a dropped post.
+        SystemClock.sleep(2_500)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            Interruption.endedAcknowledged(
+                context,
+                Interruption.Ended.REPEATED,
+                afterError = true,
+                afterUpdate = false,
+                endedBeforeUpdate = false,
+                looksLeft = 0,
+            )
+        }
+        SystemClock.sleep(1_500)
+        val left = notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification
+        assertEquals("the notice stands quiet", 0, checkNotNull(left) { "no notice is left" }.flags and Notification.FLAG_INSISTENT)
+        assertNull(left.fullScreenIntent)
+    }
+
+    /** The flags of the notice at this look; null while it does not stand. */
+    private fun noticeFlags(): Int? =
+        notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification?.flags
+
+    /** How often Android took a post of the notice since [fromWallMs], from its event log. */
+    private fun noticePosts(fromWallMs: Long): Int =
+        Phone.shell("logcat -d -b events -v epoch -T %d.%03d -s notification_enqueue".format(fromWallMs / 1000, fromWallMs % 1000)).lines()
+            .count { line ->
+                // "notification_enqueue: [10216,4321,<package>,7,NULL,0,Notification(…),1]"
+                val fields = line.substringAfter("notification_enqueue: [", "").split(',')
+                fields.size > 3 && fields[2] == context.packageName && fields[3] == Interruption.NOTIFICATION_ID.toString()
+            }
 
     /** F25, E1 switched off: "connection is back" keeps the button to acknowledge while the alarm goes on. */
     @Test
@@ -778,9 +986,10 @@ class ResumeAfterDeathTest {
         compose.onNodeWithTag("home_stop").performClick()
         // Issue #93: "stop" asks first.
         waitForTag("home_stop_confirm")
+        MonitorService.startResultForTests = null
         compose.onNodeWithTag("home_stop_confirm").performClick()
         waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
-        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
+        assertEquals(Service.START_NOT_STICKY, answer())
         DiagnosticLog.clear()
 
         // No sign of life after the stop.
@@ -1002,18 +1211,49 @@ class ResumeAfterDeathTest {
     private fun backNotification(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == MonitorService.NOTIFICATION_BACK }?.notification
 
+    /** The alarm notification of a process that died under an alarm. */
+    private fun leaveAlarmNotification() {
+        notifications.notify(
+            NOTIFICATION_ALARM,
+            Notification.Builder(context, NotificationChannels.ALARM)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(context.getString(R.string.alarm_title))
+                .setOngoing(true)
+                .build(),
+        )
+        waitUntil("the old alarm notification stands", 5_000) { alarmNotification() != null }
+    }
+
     private fun alarmNotification(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ALARM }?.notification
 
     private fun waitForText(text: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilShown("\"$text\"", hasText(text), 10_000)
     }
 
     private fun noticeShown(): Boolean = notifications.activeNotifications.any { it.id == Interruption.NOTIFICATION_ID }
 
     private fun notice(): Notification {
-        waitUntil("the notice is shown", 10_000) { noticeShown() }
-        return notifications.activeNotifications.first { it.id == Interruption.NOTIFICATION_ID }.notification
+        // One look for both: a ringing notice is gone for a moment before it stands quiet.
+        var shown: Notification? = null
+        waitUntil("the notice is shown", 10_000) {
+            shown = notifications.activeNotifications.firstOrNull { it.id == Interruption.NOTIFICATION_ID }?.notification
+            shown != null
+        }
+        return checkNotNull(shown)
+    }
+
+    /**
+     * What the service answers Android to the command sent last. It shows the new state, or that
+     * the alarm sounds, in the middle of the command, and answers only at its end: a stop still
+     * writes the marker, stops the player and leaves the front after it says OFF. So a test that
+     * has seen the state waits for the answer as well; without that it read the answer to the
+     * command before (nightly run 52087786079, issue #375). Set [MonitorService.startResultForTests]
+     * to null before sending the command.
+     */
+    private fun answer(): Int {
+        waitUntil("the command is answered", 5_000) { MonitorService.startResultForTests != null }
+        return checkNotNull(MonitorService.startResultForTests)
     }
 
     private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
@@ -1078,6 +1318,14 @@ class ResumeAfterDeathTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val TAG = "ResumeAfterDeathTest"
+        const val FAST_POLL_MS = 20L
+
+        /** From the acknowledgement to the quiet notice; the app needs about 0.1 s for it. */
+        const val QUIET_BY_MS = 1_500L
+
+        /** `Notification.FLAG_SILENT`, hidden in the SDK: set by Android 16 on what it bundles. */
+        const val FLAG_SILENT = 0x20000
 
         /** Longer than detection and grace period, and long enough to be told in minutes. */
         const val LONG_GAP_MS = 180_000L
@@ -1087,6 +1335,14 @@ class ResumeAfterDeathTest {
 
         /** The id of the alarm notification of the service. */
         const val NOTIFICATION_ALARM = 2
+
+        /** The id of the ongoing notification of the service. */
+        const val NOTIFICATION_ONGOING = 1
+        const val ALARM_POLL_MS = 10L
+
+        /** The service's second write comes 500 ms after the first; not a longer wait than this. */
+        const val BUTTON_GONE_MS = 1_000L
+        const val NO_BUTTON_WATCH_MS = 1_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,
