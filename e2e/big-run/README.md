@@ -225,6 +225,17 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   they are gone, and in every other build that they are there.
 - `play` only: the variants have no sources of their own, and their code differs in one constant.
 
+## Block 11, the phone's own hotspot
+
+The image of API 37.2 opens a real hotspot (`su 0 cmd wifi start-softap`), and Android has a network
+for it; the image of API 36 starts the access point without an address (run 53128737920). No device
+can join it, so the camera of `HotspotE2eTest` is an address of the hotspot's range on the phone's
+own loopback interface, with a relay to the test camera behind it. The test shows the choice of the
+way, the binding, the loss and the return. It cannot show packets over the air, a hotspot beside a
+Wi-Fi (the emulator has one Wi-Fi interface, and the hotspot takes it) or a VPN that refuses the
+binding: spec 13.5. On 37.2 it fails where no hotspot opens, and is never skipped. At its end it
+waits until the Wi-Fi is the default network again and the test camera answers over it.
+
 ## Block 10, the tests with switches on a build with R8
 
 Most tests need a switch for tests (`…ForTests`) or the empty `ComponentActivity` of Compose's test
@@ -459,6 +470,7 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `restarting-notice-first` | after a restart "monitoring is restarting" (10) is cancelled before the service has decided and not after: the summary goes with it and is posted again in front of the ring (issue #370) |
 | `ended-alarm-same-id` | the alarm that says monitoring ended is posted under the id of monitoring's alarm, over the one a dead process left: Android then opens no alarm screen for it (F41, issue #395) |
 | `alarm-rewrite-lost` | the app does not compare the alarm notification Android lists with the one it wrote: a rewrite that Android lost is never written again (F23, issue #414) |
+| `hotspot-loss-not-told` | that the phone's own hotspot went is not told as the loss of the way to the camera: with a long detection time the outage and its alarm come late (F21, issue #426); runs in block 11 |
 
 The watchdog has two clocks: the last packet from the network and the progress of the sound. Since
 #302 a hang without data is caught by the network clock alone, whatever the sound does, so

@@ -39,15 +39,16 @@ import org.junit.runner.RunWith
 /**
  * Issue #426, N4a (3), F17, F21: the camera in the phone's own hotspot, where Android has a
  * network for it. The emulator opens a real hotspot over its one Wi-Fi interface, so its Wi-Fi is
- * gone meanwhile and mobile data is the default network. That needs root (`su`, on the images of the pipeline)
- * and Android 17: the image of API 36 starts the access point but gives it no address
+ * gone meanwhile and mobile data is the default network. That needs root (`su`, on the images of
+ * the pipeline) and Android 17: the image of API 36 starts the access point but gives it no address
  * (trial run 53128737920).
  *
  * No other device can join that hotspot. The camera is therefore an address of the hotspot's own
  * range that the phone itself holds on its loopback interface, where a relay leads to the test
  * camera. So the test shows which way the app chooses, that Android lets it bind and connect there,
  * and what the app does when the hotspot goes and comes. It does not show packets going over the
- * air to a device in the hotspot, nor a phone in a Wi-Fi and a hotspot at once: device tests (13.5).
+ * air to a device in the hotspot, a phone in a Wi-Fi and a hotspot at
+ * once, or a VPN that refuses the binding: device tests (13.5).
  */
 @RunWith(AndroidJUnit4::class)
 class HotspotE2eTest {

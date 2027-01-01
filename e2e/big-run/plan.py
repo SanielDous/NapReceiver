@@ -456,6 +456,9 @@ def plan(arguments, root=HERE.parent.parent):
                 elif target == "shipped":
                     jobs.append(dict(job(by_name["shipped"], NEWEST, "", [], 1, fault), kind="lifecycle",
                                      cases="kill-under-alarm", lifecycle_build="shipped"))
+                elif target == "hotspot":
+                    hotspot = by_name["hotspot"]
+                    jobs += suite_jobs(hotspot, hotspot.apis, [], 1, root, fault)
                 elif target == "switches":
                     classes = sorted({name.split(".")[0] for name in known[fault][1]})
                     jobs += suite_jobs(by_name["switches"], [NEWEST], [], 1, root, fault, classes)

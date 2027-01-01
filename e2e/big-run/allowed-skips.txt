@@ -40,3 +40,6 @@ switches@33      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the per
 switches@36      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
 switches@37*     PermissionSettingsTest.*                                on API 37 the local network access is a real runtime permission; the rationale path is a device test (spec 13.5)
 versions@37*     FailedDecoderCrashE2eTest.writingIntoAHeldBufferWhileTheDecoderFails  the image of API 37.2 decodes H.265, so no decoder fails there; below API 37 the test fails instead of skipping
+hotspot@33       HotspotE2eTest.*                                        this image opens no hotspot that Android has a network for (issue #426); block 11 runs on 37.2, where a skip is red
+hotspot@35       HotspotE2eTest.*                                        this image opens no hotspot that Android has a network for (issue #426); block 11 runs on 37.2, where a skip is red
+hotspot@36       HotspotE2eTest.*                                        this image opens no hotspot that Android has a network for (issue #426); block 11 runs on 37.2, where a skip is red
