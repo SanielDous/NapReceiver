@@ -20,7 +20,8 @@ settings=("global animator_duration_scale" "global stay_on_while_plugged_in" "sy
 # Streams: 3 media, 4 alarm.
 streams=(3 4)
 
-on_device() { timeout 20 adb shell "$@" 2>&1 | tr -d '\r'; }
+# adb shell reads its input to the end, which would be the rest of the list below (trial 53195712131).
+on_device() { timeout 20 adb shell "$@" < /dev/null 2>&1 | tr -d '\r'; }
 
 volume() { on_device cmd media_session volume --stream "$1" --get | grep -oE 'volume is [0-9]+' | grep -oE '[0-9]+'; }
 
@@ -28,7 +29,7 @@ put_back() {
   local name=$1 said
   shift
   # Most of these commands say nothing when they worked.
-  if said=$(timeout 20 adb shell "$@" 2>&1); then
+  if said=$(timeout 20 adb shell "$@" < /dev/null 2>&1); then
     echo "  $name"
   else
     echo "::warning::Could not put back before the repeat: $name: $(tr -d '\r' <<< "$said" | head -1)"

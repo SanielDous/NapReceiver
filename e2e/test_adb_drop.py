@@ -246,6 +246,8 @@ class Frequency(unittest.TestCase):
 
 
 FAKE_ADB = r"""#!/usr/bin/env bash
+# As the real one: a shell command reads the input to its end.
+[[ "$1" == shell ]] && cat > /dev/null
 case "$*" in
   *"log -t RunShard begins"*) echo "01-01 14:48:27.100  3800  3800 I RunShard: ${!#}" > "$FAKE/marker" ;;
   *"settings get global animator_duration_scale") echo 0.0 ;;
@@ -298,7 +300,7 @@ class RunShard(unittest.TestCase):
         environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid, "STUCK": stuck}
         environment.pop("GITHUB_ACTIONS", None)
         script = f'PATH="$(cd "$FAKE/bin" && pwd):$PATH"; export PATH; bash "{(HERE / "run-shard.sh").as_posix()}" adb-drops {arguments}'
-        ended = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdout=subprocess.PIPE) for _ in range(times)]
+        ended = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) for _ in range(times)]
         codes, self.said = [run.returncode for run in ended], b"".join(run.stdout for run in ended).decode("utf-8", "replace")
         runs = len((root / "runs").read_text().splitlines())
         return codes, runs, DROP.all_drops(root), root
