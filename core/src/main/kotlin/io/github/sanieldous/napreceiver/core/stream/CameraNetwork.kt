@@ -399,8 +399,7 @@ public object HomeNetworkRule {
         vpnOverMobileData: Boolean = false,
         vpnHasAddresses: Boolean = false,
     ): CameraRoute {
-        val inHome = camera != null && homeLinks.any { (own, prefix) -> onLink(own, prefix, camera) }
-        val hotspot = if (inHome) null else hotspotAddress(camera, interfaces, networkInterfaces)
+        val hotspot = hotspotFor(camera, interfaces, networkInterfaces, homeLinks)
         if (hotspot != null) return CameraRoute.Hotspot(hotspot)
         val home = homeRoute(homeNetwork, bindRefused, defaultTransports)
         // The ways into the home network come first; the VPN over mobile data only where none applies.
@@ -437,6 +436,21 @@ public object HomeNetworkRule {
     }
 
     /**
+     * The address of the phone's own hotspot through which [camera] is reached, or null: it is in
+     * the hotspot ([hotspotAddress]) and in none of [homeLinks]. An address that is in both is
+     * reached through the home network. The search asks the same for every address ([SearchRange]).
+     */
+    public fun hotspotFor(
+        camera: String?,
+        interfaces: List<LocalInterface>,
+        networkInterfaces: Set<String>,
+        homeLinks: List<Pair<String, Int>>,
+    ): String? {
+        val inHome = camera != null && homeLinks.any { (own, prefix) -> onLink(own, prefix, camera) }
+        return if (inHome) null else hotspotAddress(camera, interfaces, networkInterfaces)
+    }
+
+    /**
      * The address of the phone's own hotspot the camera is in, or null. Only an IPv4 literal is
      * looked for, never a name: a name would have to be looked up somewhere.
      *
@@ -451,14 +465,17 @@ public object HomeNetworkRule {
      */
     public fun hotspotAddress(camera: String?, interfaces: List<LocalInterface>, networkInterfaces: Set<String>): String? {
         if (camera == null || ipv4(camera) == null) return null
-        return interfaces.firstOrNull { local ->
+        return hotspots(interfaces, networkInterfaces).firstOrNull { onLink(it.address, it.prefixLength, camera) }?.address
+    }
+
+    /** Those of [interfaces] that are the phone's own hotspot, by the rules of [hotspotAddress]. */
+    public fun hotspots(interfaces: List<LocalInterface>, networkInterfaces: Set<String>): List<LocalInterface> =
+        interfaces.filter { local ->
             local.up && !local.loopback && !local.pointToPoint && local.multicast &&
                 local.name !in networkInterfaces &&
                 isPrivate(local.address) &&
-                local.prefixLength in MIN_HOTSPOT_PREFIX..MAX_HOTSPOT_PREFIX &&
-                onLink(local.address, local.prefixLength, camera)
-        }?.address
-    }
+                local.prefixLength in MIN_HOTSPOT_PREFIX..MAX_HOTSPOT_PREFIX
+        }
 
     /** Whether [address] is a private IPv4 address (RFC 1918: 10/8, 172.16/12, 192.168/16). */
     public fun isPrivate(address: String): Boolean {

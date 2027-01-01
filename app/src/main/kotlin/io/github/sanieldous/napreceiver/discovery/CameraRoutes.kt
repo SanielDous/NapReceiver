@@ -10,6 +10,7 @@ import android.net.NetworkRequest
 import android.os.Handler
 import android.system.ErrnoException
 import android.system.OsConstants
+import io.github.sanieldous.napreceiver.core.discovery.SearchRange
 import io.github.sanieldous.napreceiver.core.stream.BindOutcome
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
 import io.github.sanieldous.napreceiver.core.stream.CameraRoute
@@ -180,11 +181,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
             CameraRoute.Home -> BoundNetwork(checkNotNull(decision.home))
             // Decided now: the addresses of the home network and of the VPN the connection may leave from.
             CameraRoute.ThroughVpn -> ThroughVpnNetwork(SourceAddresses(addressesOf(checkNotNull(decision.home)) + vpnAddresses()))
-            is CameraRoute.Hotspot -> HotspotNetwork(
-                InetAddress.getByAddress(ipv4Bytes(route.localAddress)),
-                network = decision.hotspot.takeIf { decision.hotspotBinding == HotspotBinding.NETWORK },
-                checked = decision.hotspotBinding == HotspotBinding.ADDRESS_CHECKED,
-            )
+            is CameraRoute.Hotspot -> hotspotWayFrom(route.localAddress, decision.hotspot, decision.hotspotBinding)
             CameraRoute.VpnBlocks -> throw VpnBlocksHomeNetworkException()
             CameraRoute.NoNetwork -> null
             // Decided now as well: the addresses of the VPN, read together with its transports.
@@ -214,6 +211,9 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         val hotspot: Network?,
         val hotspotBinding: HotspotBinding?,
         val hotspotNetwork: Boolean?,
+        val interfaces: List<LocalInterface>,
+        val networkInterfaces: Set<String>,
+        val homeLinks: List<Pair<String, Int>>,
     )
 
     /**
@@ -240,14 +240,17 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         val vpnAllowed = runCatching { vpnOverMobileData() }.getOrDefault(false)
         // Off, the addresses of a VPN are not even read.
         val default = defaultNetwork(withVpnAddresses = vpnAllowed)
+        val interfaces = if (phoneNetworks != null) HomeNetworkRule.hotspotInterfaces(phoneNetworks) + localInterfaces() else emptyList()
+        val networkInterfaces = HomeNetworkRule.foreignInterfaces(phoneNetworks.orEmpty())
+        val homeLinks = candidates.firstOrNull { it.network == home }?.links.orEmpty()
         val route = HomeNetworkRule.route(
             homeNetwork = home != null,
             bindRefused = bind == BindOutcome.REFUSED,
             defaultTransports = default?.transports,
             camera = host,
-            interfaces = if (phoneNetworks != null) HomeNetworkRule.hotspotInterfaces(phoneNetworks) + localInterfaces() else emptyList(),
-            networkInterfaces = HomeNetworkRule.foreignInterfaces(phoneNetworks.orEmpty()),
-            homeLinks = candidates.firstOrNull { it.network == home }?.links.orEmpty(),
+            interfaces = interfaces,
+            networkInterfaces = networkInterfaces,
+            homeLinks = homeLinks,
             vpnOverMobileData = vpnAllowed,
             vpnHasAddresses = default?.vpnAddresses?.isNotEmpty() == true,
         )
@@ -256,7 +259,78 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         val binding = if (route is CameraRoute.Hotspot) HomeNetworkRule.hotspotBinding(hotspot?.let { bindOutcome(it) }) else null
         // The hotspot went between the two looks: no way this time, and never another one instead.
         val way = if (binding == HotspotBinding.NONE) CameraRoute.NoNetwork else route
-        return Decision(way, home, default, vpnAllowed, hotspot, binding, phoneNetworks?.any(HomeNetworkRule::ownHotspot))
+        return Decision(
+            way,
+            home,
+            default,
+            vpnAllowed,
+            hotspot,
+            binding,
+            phoneNetworks?.any(HomeNetworkRule::ownHotspot),
+            interfaces,
+            networkInterfaces,
+            homeLinks,
+        )
+    }
+
+    private fun hotspotWayFrom(localAddress: String, network: Network?, binding: HotspotBinding?) = HotspotNetwork(
+        InetAddress.getByAddress(ipv4Bytes(localAddress)),
+        network = network.takeIf { binding == HotspotBinding.NETWORK },
+        checked = binding == HotspotBinding.ADDRESS_CHECKED,
+    )
+
+    /**
+     * F36: everywhere the search looks: the home network and the phone's own hotspot, each with
+     * the way into it. Nothing else, so neither mobile data nor a VPN ([SearchRange.mayAskHotspot]).
+     */
+    fun forSearch(): List<HomeNetwork.Found> {
+        val home = homeForSearch()
+        val hotspots = hotspotsForSearch()
+        // Never an address (N4).
+        val places = listOfNotNull(
+            "the Wi-Fi or cable".takeIf { home != null },
+            "the phone's own hotspot".takeIf { hotspots.isNotEmpty() },
+        )
+        DiagnosticLog.add(LOG_TAG, "camera search in: ${places.joinToString(" and ").ifEmpty { "nothing, no network to search" }}")
+        return listOfNotNull(home) + hotspots
+    }
+
+    private fun hotspotsForSearch(): List<HomeNetwork.Found> {
+        val networks = phoneNetworks() ?: return emptyList()
+        val ranges = SearchRange.hotspots(
+            interfaces = HomeNetworkRule.hotspotInterfaces(networks) + localInterfaces(),
+            networkInterfaces = HomeNetworkRule.foreignInterfaces(networks),
+            homeLinks = candidates().flatMap { it.links },
+        )
+        return ranges.mapNotNull { range ->
+            val network = HomeNetworkRule.hotspotNetwork(range.ownAddress, networks)
+            val binding = HomeNetworkRule.hotspotBinding(network?.let { bindOutcome(it) })
+            if (SearchRange.mayAskHotspot(binding, transportsOfDefault())) {
+                HomeNetwork.Found(hotspotWayFrom(range.ownAddress, network, binding), range)
+            } else {
+                DiagnosticLog.add(LOG_TAG, "the phone's own hotspot is not searched: a VPN could take the questions, or it has just gone")
+                null
+            }
+        }
+    }
+
+    /** As [defaultTransports], but empty where there is no default network; null only where its kind is unknown. */
+    private fun transportsOfDefault(): Set<Transport>? = runCatching {
+        val active = connectivity.activeNetwork ?: return@runCatching emptySet<Transport>()
+        connectivity.getNetworkCapabilities(active)?.let { transportsOf(it) }
+    }.getOrNull()
+
+    /**
+     * F37: the way for the questions to the one camera at [host], which the user typed or picked:
+     * through the phone's own hotspot exactly where the check goes there ([decide]), else the home
+     * network. Null if there is neither.
+     */
+    fun forQuestionsTo(host: String): HomeNetwork.Found? {
+        val decision = decide(host)
+        val route = decision.route as? CameraRoute.Hotspot ?: return homeForSearch()
+        val range = SearchRange.hotspots(decision.interfaces, decision.networkInterfaces, decision.homeLinks)
+            .firstOrNull { it.ownAddress == route.localAddress } ?: return null
+        return HomeNetwork.Found(hotspotWayFrom(route.localAddress, decision.hotspot, decision.hotspotBinding), range)
     }
 
     /** The home network for the search (F36), never the hotspot. Null if there is none or a VPN blocks it. */
@@ -275,7 +349,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
             }
         }
         val link = connectivity.getLinkProperties(home)?.linkAddresses?.firstOrNull { it.address is Inet4Address } ?: return null
-        return HomeNetwork.Found(route, link.address as Inet4Address, link.prefixLength)
+        return HomeNetwork.Found(route, SearchRange.home(link.address.hostAddress.orEmpty(), link.prefixLength))
     }
 
     /** The home networks with what the rule needs to choose, oldest first. */
@@ -566,9 +640,13 @@ class HotspotNetwork(
         socket.bind(InetSocketAddress(local, 0))
     }
 
+    /**
+     * For the multicast question of the search. The address also fixes the interface it leaves
+     * through: Linux sends multicast out of the interface that holds the socket's own address.
+     */
     override fun bind(socket: DatagramSocket) {
         network?.bindSocket(socket)
-        socket.bind(InetSocketAddress(local, 0))
+        if (!socket.isBound) socket.bind(InetSocketAddress(local, 0))
     }
 
     override val checksAfterConnect: Boolean get() = checked

@@ -10,7 +10,6 @@ import io.github.sanieldous.napreceiver.core.discovery.OnvifDevice
 import io.github.sanieldous.napreceiver.core.discovery.PortProbe
 import io.github.sanieldous.napreceiver.core.discovery.WsDiscovery
 import java.net.DatagramPacket
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
@@ -42,10 +41,11 @@ data class SearchState(
 )
 
 /**
- * 5.8: finds cameras in the home network without knowing their address. Two searches run at the
- * same time: the ONVIF question to all devices (F34) and a look at the RTSP ports of every address
- * of the own network (F35). Both go through the Wi-Fi network only (F36), run only when the user
- * asks (F40) and send no sign-in. Hits are reported at once; after ten seconds it is over (F39).
+ * 5.8: finds cameras in the home network and the phone's own hotspot without knowing their
+ * address. Two searches run at the same time: the ONVIF question to all devices (F34) and a look at
+ * the RTSP ports of every address of the own network (F35). Both go into the Wi-Fi and the phone's
+ * own hotspot only (F36), run only when the user asks (F40) and send no sign-in. Hits are reported
+ * at once; after ten seconds it is over (F39).
  */
 class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
 
@@ -63,12 +63,11 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
             send(SearchState(finished = true, problem = SearchProblem.PERMISSION_MISSING))
             return@channelFlow
         }
-        val home = homeNetwork.find()
-        if (home == null) {
+        val networks = homeNetwork.forSearch()
+        if (networks.isEmpty()) {
             send(SearchState(finished = true, problem = if (homeNetwork.onlyThroughVpn()) SearchProblem.THROUGH_VPN else SearchProblem.NO_WIFI))
             return@channelFlow
         }
-        val own = home.address to home.prefixLength
         val found = FoundCameras()
         val lock = Mutex()
         suspend fun report(change: FoundCameras.() -> Unit) {
@@ -79,17 +78,23 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
             send(SearchState(list))
         }
         send(SearchState())
-        val ownText = own.first.hostAddress.orEmpty()
         val sockets = OpenSockets()
         coroutineScope {
             val work = launch {
-                launch {
-                    askOnvif(home, sockets) { device ->
-                        // Only devices of the home network; see WsDiscovery.parseAnswer.
-                        if (PortProbe.inOwnNetwork(ownText, own.second, device.host)) report { add(device) }
+                for (network in networks) {
+                    // Each network has threads of its own beside the shared ones: a Wi-Fi and a
+                    // hotspot are searched at the same time, each as fast as if it were alone;
+                    // one after the other would not be through within the ten seconds.
+                    launch(Dispatchers.IO.limitedParallelism(PARALLEL_PROBES + 2)) {
+                        launch {
+                            askOnvif(network, sockets) { device ->
+                                // Only devices of this network; see WsDiscovery.parseAnswer.
+                                if (network.range.holds(device.host)) report { add(device) }
+                            }
+                        }
+                        launch { askPorts(network, sockets) { host, port -> report { addRtspPort(host, port) } } }
                     }
                 }
-                launch { askPorts(home, own, sockets) { host, port -> report { addRtspPort(host, port) } } }
             }
             // F39: after ten seconds it is over. Waiting calls only end when their socket closes,
             // also when the user closes the list before that.
@@ -174,12 +179,11 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
     /** F35: every address of the own network, a limited number at a time. */
     private suspend fun askPorts(
         home: HomeNetwork.Found,
-        own: Pair<Inet4Address, Int>,
         sockets: OpenSockets,
         onFound: suspend (String, Int) -> Unit,
     ) = coroutineScope {
         val gate = Semaphore(PARALLEL_PROBES)
-        for (host in PortProbe.hosts(own.first.hostAddress.orEmpty(), own.second)) {
+        for (host in home.range.hosts()) {
             for (port in PortProbe.PORTS) {
                 launch {
                     gate.withPermit {

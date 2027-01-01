@@ -313,8 +313,8 @@
     <string name="camera_search_title">Cámaras en tu red</string>
     <string name="camera_search_running">Buscando, como mucho diez segundos…</string>
     <string name="camera_search_nothing">No se ha encontrado ninguna cámara. Algunas cámaras solo responden después de activar RTSP u ONVIF en la app del fabricante. Una red Wi-Fi de invitados que separa los dispositivos también las oculta. También puedes escribir la dirección a mano.</string>
-    <string name="camera_search_through_vpn">La búsqueda y las consultas a la cámara solo funcionan en la red Wi-Fi en la que está el teléfono, no a través de una app de VPN; y ahora mismo el teléfono solo llega a la cámara a través de la app de VPN. Escribe la dirección a mano o vuelve a intentarlo en la red Wi-Fi de la cámara.</string>
-    <string name="camera_search_no_wifi">El teléfono no está conectado a Wi-Fi. La búsqueda solo mira en la red Wi-Fi a la que está conectado el teléfono.</string>
+    <string name="camera_search_through_vpn">La búsqueda y las consultas a la cámara solo funcionan en la red Wi-Fi en la que está el teléfono y en el hotspot propio del teléfono, no a través de una app de VPN; y ahora mismo el teléfono solo llega a la cámara a través de la app de VPN. Escribe la dirección a mano o vuelve a intentarlo en la red Wi-Fi de la cámara.</string>
+    <string name="camera_search_no_wifi">El teléfono no está conectado a Wi-Fi y no tiene un hotspot propio en el que la app pueda buscar. La búsqueda solo mira en la red Wi-Fi a la que está conectado el teléfono y en el hotspot propio del teléfono.</string>
     <string name="camera_search_unnamed">Cámara sin nombre</string>
     <string name="camera_search_no_port">Respondió a la búsqueda, pero no en un puerto habitual de streams.</string>
     <string name="camera_search_pick">Toca una cámara para usar su dirección.</string>
@@ -386,7 +386,7 @@
     <string name="setup_not_allowed">Aún no permitido.</string>
     <string name="setup_network_title">Dispositivos de la red local</string>
     <string name="setup_network_why">La cámara es un dispositivo de tu red doméstica. Sin este acceso, la app no puede llegar a ella. La app no se comunica por su cuenta con ningún servidor de internet.</string>
-    <string name="setup_network_detail">La app se conecta a la dirección de cámara que escribas. Solo pregunta a los dispositivos de tu red doméstica si son una cámara cuando buscas una cámara: cuando se abre «Configurar cámara», cuando tocas «Buscar de nuevo» y cuando tocas «Volver a buscar la cámara» en la página de una cámara. Si una cámara guardada deja de responder en su dirección durante la vigilancia, la app la busca en tu red doméstica para volver a encontrarla en una dirección nueva.</string>
+    <string name="setup_network_detail">La app se conecta a la dirección de cámara que escribas. Solo pregunta a los dispositivos de tu red doméstica y del hotspot propio del teléfono si son una cámara cuando buscas una cámara: cuando se abre «Configurar cámara», cuando tocas «Buscar de nuevo» y cuando tocas «Volver a buscar la cámara» en la página de una cámara. Si una cámara guardada deja de responder en su dirección durante la vigilancia, la app la busca en tu red doméstica para volver a encontrarla en una dirección nueva.</string>
     <string name="setup_camera_title">Tu cámara</string>
     <string name="setup_camera_why">La app necesita la dirección de la cámara para escucharla. La mayoría de las veces, su búsqueda encuentra la cámara sola.</string>
     <string name="setup_camera_none">Aún no hay ninguna cámara configurada.</string>
@@ -494,7 +494,7 @@
     <string name="settings_test_alarm_bar">Alarma de prueba sonando</string>
     <string name="settings_group_connection">Conexión con la cámara</string>
     <string name="setting_vpn_mobile_title">Acceder también a la cámara a través de una app de VPN por datos móviles</string>
-    <string name="setting_vpn_mobile_text">Desactivado: la app solo se conecta a la cámara por Wi-Fi, por cable de red o por el hotspot propio del teléfono. Activado: cuando no hay ninguna de estas vías, la conexión pasa por una app de VPN, por ejemplo desde otro lugar a tu red doméstica. La búsqueda y las consultas a la cámara siguen funcionando solo en la red Wi-Fi. En una red Wi-Fi ajena, la app se conecta al dispositivo que tenga allí la dirección de la cámara, con VPN o sin ella: no puede distinguir esa red Wi-Fi de la tuya.</string>
+    <string name="setting_vpn_mobile_text">Desactivado: la app solo se conecta a la cámara por Wi-Fi, por cable de red o por el hotspot propio del teléfono. Activado: cuando no hay ninguna de estas vías, la conexión pasa por una app de VPN, por ejemplo desde otro lugar a tu red doméstica. La búsqueda y las consultas a la cámara siguen funcionando solo en la red Wi-Fi y en el hotspot propio. En una red Wi-Fi ajena, la app se conecta al dispositivo que tenga allí la dirección de la cámara, con VPN o sin ella: no puede distinguir esa red Wi-Fi de la tuya.</string>
     <string name="setting_vpn_mobile_running">La vigilancia está activa: este interruptor se aplica a la vigilancia en curso a partir del próximo intento de conexión, activado o desactivado. Una conexión ya establecida se mantiene.</string>
     <string name="setting_vpn_mobile_warning">Activado: la imagen, el sonido y los datos de acceso a la cámara pueden pasar por el túnel de la app de VPN a través de la red móvil. Sin una app de VPN, la app nunca usa datos móviles.</string>
     <string name="setting_vpn_mobile_confirm_title">¿Conectar a través de una app de VPN por datos móviles?</string>
@@ -576,7 +576,7 @@
     <string name="camera_section_check">Comprobar</string>
     <string name="camera_sections_now">Ahora: %1$s. Partes: buscar, acceder, comprobar.</string>
     <string name="camera_find_searching">Buscando cámaras…</string>
-    <string name="camera_find_where">En la red Wi-Fi en la que está tu teléfono. Como mucho diez segundos.</string>
+    <string name="camera_find_where">En la red Wi-Fi en la que está tu teléfono y en el hotspot propio del teléfono. Como mucho diez segundos.</string>
     <string name="camera_find_so_far">Encontradas hasta ahora</string>
     <string name="camera_find_still">Sigue buscando…</string>
     <plurals name="camera_find_found">
@@ -591,11 +591,11 @@
     <string name="camera_find_none_power">La cámara está encendida y configurada en la app de su fabricante.</string>
     <string name="camera_find_none_rtsp">RTSP u ONVIF está activado allí (Tapo: crea una cuenta de cámara; en algunas cámaras, activa el acceso de terceros).</string>
     <string name="camera_find_no_wifi_title">Sin Wi-Fi</string>
-    <string name="camera_find_through_vpn_title">La búsqueda solo funciona en Wi-Fi</string>
+    <string name="camera_find_through_vpn_title">La búsqueda no funciona a través de una app de VPN</string>
     <string name="camera_find_permission_title">La app no puede buscar en la red local</string>
     <string name="action_by_hand">Escribir a mano</string>
     <string name="action_other_camera">Elegir otra cámara</string>
-    <string name="action_search_instead">Buscar en la red Wi-Fi</string>
+    <string name="action_search_instead">Buscar una cámara</string>
     <string name="action_try_again">Reintentar</string>
     <string name="camera_found_here">%1$s · encontrada</string>
     <string name="camera_name_hint">El nombre de la cámara en esta app.</string>
