@@ -316,6 +316,9 @@ class CameraFlowUiTest {
         assertTrue("nothing found in the Wi-Fi", shown(R.string.camera_find_none_wifi) && !shown(R.string.camera_find_none_wifi_hotspot))
         assertTrue("and the VPN is named beside it", has("camera_hotspot_behind_vpn"))
         searchAgain(SearchState(finished = true, problem = SearchProblem.HOTSPOT_BEHIND_VPN))
+        // The note alone was on the page before too: only the title tells this result from the last one.
+        assertFalse("the result before is gone", has("camera_find_none"))
+        assertTrue("no search through a VPN app", shown(R.string.camera_find_through_vpn_title))
         assertTrue("the VPN is named", has("camera_hotspot_behind_vpn"))
         assertFalse("and not a missing Wi-Fi", shown(R.string.camera_search_no_wifi))
         compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
