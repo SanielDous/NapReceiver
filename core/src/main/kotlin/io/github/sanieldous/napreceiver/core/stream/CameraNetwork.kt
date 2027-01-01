@@ -543,7 +543,8 @@ public object NetworkLoss {
     /**
      * [overHotspot]: the stream goes over the phone's own hotspot. A Wi-Fi the phone is in at the
      * same time is then not the way to the camera, and losing it ends nothing; the hotspot that
-     * goes is [fromHotspot].
+     * goes is [fromHotspot]. Once its network is known to have gone, this is no longer so
+     * ([HomeNetworks.ends]).
      */
     public fun fromHomeNetworks(homeNetworksLeft: Int, overHotspot: Boolean = false, throughVpnOverMobileData: Boolean = false): Boolean =
         homeNetworksLeft == 0 && !overHotspot && !throughVpnOverMobileData
@@ -556,6 +557,7 @@ public object NetworkLoss {
      *
      * So they do while a home network is left ([homeNetworksLeft]): a lost network is told as "no
      * Wi-Fi" for the whole outage, which would be wrong in the alarm of a phone that is in one.
+     * If that goes too, its loss is the loss of the way ([HomeNetworks.ends]).
      */
     public fun <N : Any> fromHotspot(gone: N, networkOfWay: N?, homeNetworksLeft: Int): Boolean =
         gone == networkOfWay && homeNetworksLeft == 0

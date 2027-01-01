@@ -1,6 +1,12 @@
 package io.github.sanieldous.napreceiver.core.stream
 
 /**
+ * N4a (3): the stream goes over the phone's own hotspot, bound to [network]; null where only the
+ * phone's address in the hotspot is bound.
+ */
+public class HotspotWay<N : Any>(public val network: N?)
+
+/**
  * N4a, F17, F21: the home networks of the phone while monitoring follows them, from what Android
  * reports about its networks. It keeps them in the order they came, oldest first, and says what
  * each report changed. Any thread may read; the reports come one after the other.
@@ -10,7 +16,7 @@ package io.github.sanieldous.napreceiver.core.stream
  * does not count from "available", which says nothing about its kind, but from the capabilities,
  * which Android always gives right after. A network that never counted ends nothing when it goes.
  */
-public class HomeNetworks<N> {
+public class HomeNetworks<N : Any> {
     private val counted = LinkedHashSet<N>()
 
     /** Reported as available, its capabilities still to come. */
@@ -18,6 +24,13 @@ public class HomeNetworks<N> {
 
     /** The networks of the phone's own hotspot, kept apart: they never count. */
     private val hotspots = HashSet<N>()
+
+    /**
+     * The networks of the hotspot reported as gone, until one is reported as the hotspot again. Not "no longer among [hotspots]": Android 16
+     * QPR2 reports none of them, and a stream over a hotspot nobody reported is no stream over one
+     * that went.
+     */
+    private val hotspotsGone = HashSet<N>()
 
     /** What a report changed. */
     public sealed interface Change {
@@ -45,6 +58,7 @@ public class HomeNetworks<N> {
     public fun reset(networks: Collection<N> = emptyList()): Unit = synchronized(this) {
         announced.clear()
         hotspots.clear()
+        hotspotsGone.clear()
         counted.clear()
         counted.addAll(networks)
     }
@@ -62,12 +76,14 @@ public class HomeNetworks<N> {
     public fun capabilities(network: N, home: Boolean, hotspot: Boolean = false): Change = synchronized(this) {
         val new = announced.remove(network)
         val wasHotspot = network in hotspots
-        if (hotspot) hotspots.add(network)
+        if (hotspot) {
+            hotspots.add(network)
+            hotspotsGone.remove(network)
+        }
         when {
             wasHotspot && !hotspot -> {
-                hotspots.remove(network)
                 if (home) counted.add(network)
-                Change.HotspotWent(counted.size)
+                hotspotGone(network)
             }
             !home -> gone(network).let { if (it == Change.None && new && hotspot) Change.HotspotCame else it }
             new -> {
@@ -86,7 +102,30 @@ public class HomeNetworks<N> {
     /** [network] went. */
     public fun lost(network: N): Change = synchronized(this) {
         announced.remove(network)
-        if (hotspots.remove(network)) Change.HotspotWent(counted.size) else gone(network)
+        if (network in hotspots) hotspotGone(network) else gone(network)
+    }
+
+    /**
+     * F21: whether [change], reported for [network], ends the stream: the last network that could
+     * carry it went. On the home way that is the last home network. On the way over the phone's own
+     * hotspot ([hotspotWay], null on every other way), bound to its network, it is that network or
+     * the last home network, whichever goes last. A Wi-Fi going beside a hotspot that is there
+     * ends nothing, and nothing does where only the phone's address in the hotspot is bound.
+     */
+    public fun ends(network: N, change: Change, hotspotWay: HotspotWay<N>?, throughVpnOverMobileData: Boolean = false): Boolean =
+        when (change) {
+            Change.None, Change.Came, Change.HotspotCame -> false
+            is Change.Went -> {
+                val hotspotWent = hotspotWay?.network?.let { synchronized(this) { it in hotspotsGone } } == true
+                NetworkLoss.fromHomeNetworks(change.left, hotspotWay != null && !hotspotWent, throughVpnOverMobileData)
+            }
+            is Change.HotspotWent -> NetworkLoss.fromHotspot(network, hotspotWay?.network, change.left)
+        }
+
+    private fun hotspotGone(network: N): Change {
+        hotspots.remove(network)
+        hotspotsGone.add(network)
+        return Change.HotspotWent(counted.size)
     }
 
     private fun gone(network: N): Change = if (counted.remove(network)) Change.Went(counted.size) else Change.None

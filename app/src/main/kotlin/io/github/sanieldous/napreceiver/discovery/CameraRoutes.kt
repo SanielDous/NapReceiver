@@ -17,8 +17,8 @@ import io.github.sanieldous.napreceiver.core.stream.HomeCandidate
 import io.github.sanieldous.napreceiver.core.stream.HomeNetworkRule
 import io.github.sanieldous.napreceiver.core.stream.HomeNetworks
 import io.github.sanieldous.napreceiver.core.stream.HotspotBinding
+import io.github.sanieldous.napreceiver.core.stream.HotspotWay
 import io.github.sanieldous.napreceiver.core.stream.LocalInterface
-import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoHomeNetworkException
 import io.github.sanieldous.napreceiver.core.stream.PhoneNetwork
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
@@ -72,9 +72,15 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
      * Whether the last way given goes over the phone's own hotspot. With one instance per user of
      * the ways (monitoring has its own), that is the way of the current session.
      */
+    val overHotspot: Boolean get() = hotspotWay != null
+
+    /**
+     * That way over the hotspot with the network it is bound to, null on every other way. One
+     * field, as [vpnOfWay]; read it once. Set before the way is handed out, so no connection over
+     * it stands before this names it.
+     */
     @Volatile
-    var overHotspot: Boolean = false
-        private set
+    private var hotspotWay: HotspotWay<Network>? = null
 
     /**
      * As [overHotspot], for the way through a VPN app over mobile data: the VPN of that way while
@@ -94,17 +100,9 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         private set
 
     /**
-     * The network of the phone's own hotspot the last way given is bound to. Null on every other
-     * way, and on the hotspot way where only the phone's address is bound. Set before the way is
-     * handed out, so no connection over it stands before this names it; read it once.
-     */
-    @Volatile
-    private var hotspotOfWay: Network? = null
-
-    /**
      * Follows the home networks until [stop]. [onHomeNetwork] is called on [handler] when one comes
-     * or the phone's own hotspot does (F17), [onWayLost] when the last one goes, or the network of
-     * the hotspot the current way is bound to while no home network is left (F21). The networks there already count at once,
+     * or the phone's own hotspot does (F17), [onWayLost] when the last network that could
+     * carry the stream goes ([HomeNetworks.ends], F21). The networks there already count at once,
      * so that the first attempt does not wait for Android's first answer. If Android refuses, that
      * is logged and the caller asks again before the next attempt; meanwhile every way is looked
      * up afresh. Main thread.
@@ -127,10 +125,8 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
                 // The hotspot is no home network, but a camera in it may be back (F17). Android
                 // tells of it from Android 17 on.
                 HomeNetworks.Change.Came, HomeNetworks.Change.HotspotCame -> onHomeNetwork()
-                is HomeNetworks.Change.Went ->
-                    if (NetworkLoss.fromHomeNetworks(change.left, overHotspot, vpnOfWay != null)) onWayLost() else Unit
-                is HomeNetworks.Change.HotspotWent ->
-                    if (NetworkLoss.fromHotspot(network, hotspotOfWay, change.left)) onWayLost() else Unit
+                is HomeNetworks.Change.Went, is HomeNetworks.Change.HotspotWent ->
+                    if (networks.ends(network, change, hotspotWay, vpnOfWay != null)) onWayLost() else Unit
             }
         }
         following = runCatching { connectivity.registerNetworkCallback(request(), newCallback, handler) }
@@ -146,8 +142,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         networks.reset()
         // Every run says anew whether Android has a network for the hotspot: its log may be read alone.
         hotspotNetworkSeen = false
-        overHotspot = false
-        hotspotOfWay = null
+        hotspotWay = null
         vpnOfWay = null
         homeOfWay = null
     }
@@ -176,8 +171,11 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         if (remember) {
             tellHotspotNetwork(decision.hotspotNetwork)
             tell(route, decision.vpnAllowed, boundToHotspot = decision.hotspotBinding == HotspotBinding.NETWORK)
-            overHotspot = route is CameraRoute.Hotspot
-            hotspotOfWay = decision.hotspot.takeIf { decision.hotspotBinding == HotspotBinding.NETWORK }
+            hotspotWay = if (route is CameraRoute.Hotspot) {
+                HotspotWay(decision.hotspot.takeIf { decision.hotspotBinding == HotspotBinding.NETWORK })
+            } else {
+                null
+            }
             vpnOfWay = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
             homeOfWay = decision.home.takeIf { route == CameraRoute.Home }
         }
