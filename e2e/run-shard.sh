@@ -55,9 +55,14 @@ state() {
   echo "emulator=$(pgrep -f '/qemu-system-' | while read -r pid; do ps -o pid=,lstart= -p "$pid"; done | tr -s ' \n' ' ')"
 }
 
+# After a drop between two tests Gradle says "BUILD SUCCESSFUL" although the run broke off (2 of the 8
+# drops of big run 53217576617). So a success counts only with the results of a whole run.
 gradle() {
+  local code
   ./gradlew "$@" 2>&1 | tee "$work/gradle.log"
-  return "${PIPESTATUS[0]}"
+  code=${PIPESTATUS[0]}
+  [[ "$code" != 0 ]] && return "$code"
+  python3 -I "$here/adb_drop.py" whole "$work" "$results"
 }
 
 # The log must reach back to the start of the run, or it proves nothing. The line of this script shows

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Whether a test run broke off only because adb lost the emulator (issue #413), for run-shard.sh.
 
+  adb_drop.py whole <work> <results>               exit 0 if the results are those of a whole run without a
+                                                   failure, for a run that Gradle calls a success
   adb_drop.py suspected <work> <results>           exit 0 if the host's side shows a lost connection
   adb_drop.py judge <drop> <results> [...]         exit 0 if the run may be repeated; writes drop.json
   adb_drop.py repeated <drop> <exit code>          notes how the repeat ended
@@ -72,6 +74,18 @@ def failures(results):
                 text = (failure.text or failure.get("message") or "").strip()
                 found.append((f"{case.get('classname')}#{case.get('name')}", text))
     return found if files else None
+
+
+def not_whole(results):
+    """Why the results are not those of a whole run without a failure, or None."""
+    found = failures(results)
+    if found is None:
+        return "no readable results"
+    if found:
+        return "; ".join(f"{test}: {text.splitlines()[0] if text else 'failed'}" for test, text in found[:5])
+    if not any(True for path in results.rglob("TEST-*.xml") for _ in ET.parse(path).getroot().iter("testcase")):
+        return "not one test in the results"
+    return None
 
 
 def host_lost(directory):
@@ -265,7 +279,7 @@ def drops_report(drops):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["suspected", "judge", "repeated", "frequency"])
+    parser.add_argument("command", choices=["whole", "suspected", "judge", "repeated", "frequency"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("argument", nargs="?", help="the directory of the results, or the exit code of the repeat")
     parser.add_argument("--app", default="io.github.sanieldous.napreceiver.debug")
@@ -287,6 +301,11 @@ def main(argv=None):
         return 1 if arguments.limit is not None and len(jobs) > arguments.limit else 0
     path = arguments.directory / "drop.json"
 
+    if arguments.command == "whole":
+        why = not_whole(Path(arguments.argument))
+        if why:
+            print(f"::warning title=Not a whole run::Gradle reports success, but the run counts as failed: {why}")
+        return 1 if why else 0
     if arguments.command == "suspected":
         return 0 if host_lost(arguments.directory) else 1
     if arguments.command == "repeated":
