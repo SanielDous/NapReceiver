@@ -102,6 +102,21 @@ internal object Phone {
         return lines.drop(start + 1).takeWhile { it.isNotBlank() }
     }
 
+    /**
+     * Whether an alarm vibration runs now, from the part of `dumpsys vibrator_manager` about the
+     * current vibration ("mCurrentVibration:" until Android 14, "CurrentVibration:" since 15), not
+     * from its history further down. The emulator has no motor; this is what Android would play.
+     */
+    fun alarmVibrates(): Boolean = "ALARM" in currentVibration()
+
+    /** The current vibration as Android describes it, "null" while there is none. */
+    fun currentVibration(): String {
+        val lines = shell("dumpsys vibrator_manager").lines()
+        val start = lines.indexOfFirst { CURRENT_VIBRATION.matches(it) }
+        if (start < 0) throw AssertionError("dumpsys vibrator_manager names no current vibration:\n${lines.take(60).joinToString("\n")}")
+        return lines.drop(start + 1).takeWhile { it.isNotBlank() }.joinToString("\n") { it.trim() }
+    }
+
     fun interactive(): Boolean = context.getSystemService(PowerManager::class.java).isInteractive
 
     fun keyguardLocked(): Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -169,6 +184,7 @@ internal object Phone {
     private val MUTED = Regex("""muted(State)?[:=]\s*(?!\[?\s*\]|none|0\b|false\b|unmuted)\S""", RegexOption.IGNORE_CASE)
     /** "state:started" in the description of an `AudioPlaybackConfiguration`. */
     private val STARTED = Regex("""\bstate:started\b""")
+    private val CURRENT_VIBRATION = Regex("""\s*m?CurrentVibration:\s*""")
     private const val SCREEN_MS = 10_000L
 
     /** Longer than SystemUI waits before it gives a request up (3 s). */
