@@ -234,7 +234,8 @@ own loopback interface, with a relay to the test camera behind it. The test show
 way, the binding, the loss and the return, and that the search finds the camera by its port and by the
 multicast question, which the camera (`OnvifCamera`) hears on the hotspot's interface alone. Beside a
 VPN app of the test APK (`TunnelToNowhere`) that refuses the hotspot's network, it shows that the
-search and the questions for the streams ask nobody there; the check and monitoring beside a VPN are
+search and the questions for the streams ask nobody there; with the app excluded in that VPN app, that the binding is
+allowed and the search finds the camera (on the owner's phone it was refused, #183); the check and monitoring beside a VPN are
 covered by unit tests alone. It cannot show packets over the air or a hotspot beside
 a Wi-Fi (the emulator has one Wi-Fi interface, and the hotspot takes it): device tests, spec 13.5. On 37.2 it fails where no hotspot opens, and is never skipped. At its end it
 waits until the Wi-Fi is the default network again and the test camera answers over it.

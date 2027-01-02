@@ -226,6 +226,34 @@ public enum class BindOutcome {
     GONE,
 }
 
+/**
+ * For the log: why a binding counted as [BindOutcome.REFUSED] (issue #183, step H8). The name of the
+ * errno, the class of the error, and whether the app's default network is a VPN, which it is not for
+ * an app the VPN leaves out. Never the message of the error: it is not ours, and could name more.
+ * [defaultTransports] is empty where there is no default network, null where its kind is unknown.
+ */
+public fun bindRefusal(errnoName: String?, error: Throwable, defaultTransports: Set<Transport>?): String {
+    val default = when {
+        defaultTransports == null -> "the kind of the app's default network is unknown"
+        defaultTransports.isEmpty() -> "the app has no default network"
+        Transport.VPN in defaultTransports -> "the app's default network is a VPN"
+        else -> "the app's default network is no VPN"
+    }
+    return "${errnoName ?: "no errno"}, ${error.javaClass.simpleName}, $default"
+}
+
+/**
+ * F36: the line of the log that says where a search looks, and why a binding was refused
+ * ([bindRefusal], null where it was not). A home network that refused it can still be searched,
+ * through a VPN that runs over it ([home]). Never an address (N4).
+ */
+public fun searchLine(home: Boolean, homeRefusal: String?, hotspot: Boolean, hotspotBehindVpn: Boolean, hotspotRefusal: String?): String {
+    val places = listOfNotNull("the Wi-Fi or cable".takeIf { home }, "the phone's own hotspot".takeIf { hotspot })
+    return "camera search in: ${places.joinToString(" and ").ifEmpty { "no network" }}" +
+        homeRefusal?.let { "; binding to the Wi-Fi or cable refused ($it)" }.orEmpty() +
+        if (hotspotBehindVpn) "; not in the phone's own hotspot, a VPN refuses it${hotspotRefusal?.let { " ($it)" }.orEmpty()}" else ""
+}
+
 /** N4a (3): how the sockets on the hotspot way are bound ([HomeNetworkRule.hotspotBinding]). */
 public enum class HotspotBinding {
     /** To the hotspot's network and to the phone's address in it. */

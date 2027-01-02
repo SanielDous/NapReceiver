@@ -6,6 +6,7 @@ import io.github.sanieldous.napreceiver.core.stream.Transport.ETHERNET
 import io.github.sanieldous.napreceiver.core.stream.Transport.OTHER
 import io.github.sanieldous.napreceiver.core.stream.Transport.VPN
 import io.github.sanieldous.napreceiver.core.stream.Transport.WIFI
+import java.net.SocketException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -145,6 +146,31 @@ class HotspotAsNetworkTest {
         assertEquals(HotspotBinding.NONE, HomeNetworkRule.hotspotBinding(BindOutcome.GONE))
         // Android has no network for the hotspot: as before.
         assertEquals(HotspotBinding.ADDRESS, HomeNetworkRule.hotspotBinding(null))
+    }
+
+    @Test
+    fun `the log says why a binding counts as refused, without the message of the error`() {
+        val error = SocketException("Binding socket to network 192.0.2.10")
+        assertEquals("EPERM, SocketException, the app's default network is a VPN", bindRefusal("EPERM", error, setOf(VPN, WIFI)))
+        assertEquals("no errno, SocketException, the app's default network is no VPN", bindRefusal(null, error, setOf(CELLULAR)))
+        assertEquals("EACCES, SocketException, the app has no default network", bindRefusal("EACCES", error, emptySet()))
+        assertEquals("EPERM, SocketException, the kind of the app's default network is unknown", bindRefusal("EPERM", error, null))
+    }
+
+    @Test
+    fun `the log says where a search looks, and why the Wi-Fi or the hotspot refused the binding`() {
+        fun line(home: Boolean = false, homeRefusal: String? = null, hotspot: Boolean = false, behindVpn: Boolean = false, refusal: String? = null) =
+            searchLine(home, homeRefusal, hotspot, behindVpn, refusal)
+        assertEquals("camera search in: no network", line())
+        assertEquals("camera search in: the Wi-Fi or cable and the phone's own hotspot", line(home = true, hotspot = true))
+        // Blocked, and searched all the same where the VPN runs over the Wi-Fi.
+        assertEquals("camera search in: no network; binding to the Wi-Fi or cable refused (EPERM)", line(homeRefusal = "EPERM"))
+        assertEquals("camera search in: the Wi-Fi or cable; binding to the Wi-Fi or cable refused (EPERM)", line(home = true, homeRefusal = "EPERM"))
+        assertEquals("camera search in: no network; not in the phone's own hotspot, a VPN refuses it", line(behindVpn = true))
+        assertEquals(
+            "camera search in: no network; binding to the Wi-Fi or cable refused (EPERM); not in the phone's own hotspot, a VPN refuses it (EACCES)",
+            line(homeRefusal = "EPERM", behindVpn = true, refusal = "EACCES"),
+        )
     }
 
     @Test

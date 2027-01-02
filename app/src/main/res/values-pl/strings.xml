@@ -316,7 +316,7 @@
     <string name="camera_search_nothing">Nie znaleziono żadnej kamery. Niektóre kamery odpowiadają dopiero po włączeniu RTSP lub ONVIF w aplikacji producenta. Ukrywa je też sieć Wi-Fi dla gości, która oddziela urządzenia od siebie. Adres możesz też wpisać ręcznie.</string>
     <string name="camera_search_through_vpn">Wyszukiwanie i zapytania do kamery nie przechodzą przez aplikację VPN – a telefon łączy się teraz z kamerą tylko przez aplikację VPN. Wpisz adres ręcznie albo spróbuj ponownie w sieci Wi-Fi kamery.</string>
     <string name="camera_search_no_wifi">Telefon nie jest połączony z Wi-Fi i nie ma własnego hotspotu, który aplikacja mogłaby przeszukać.</string>
-    <string name="camera_hotspot_behind_vpn">Aplikacja VPN na telefonie nie pozwala aplikacji szukać kamery we własnym hotspocie telefonu ani pytać jej o strumienie. Jeśli twoja kamera tam jest, wyłącz aplikację VPN, wyklucz w niej NapReceiver (w wielu aplikacjach ta opcja to wykluczanie aplikacji lub split tunneling) albo wpisz adres strumienia ręcznie.</string>
+    <string name="camera_hotspot_behind_vpn">Aplikacja VPN na telefonie nie pozwala aplikacji szukać kamery we własnym hotspocie telefonu ani pytać jej o strumienie. Jeśli twoja kamera tam jest, wyłącz aplikację VPN.</string>
     <string name="camera_search_unnamed">Kamera bez nazwy</string>
     <string name="camera_search_no_port">Odpowiada na wyszukiwanie, ale nie na typowym porcie strumieni.</string>
     <string name="camera_search_pick">Dotknij kamery, aby użyć jej adresu.</string>
