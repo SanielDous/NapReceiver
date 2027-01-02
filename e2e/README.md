@@ -585,7 +585,8 @@ green runs too; the logs and the broken-off results are in the artifact under `a
 After a drop between two tests, or just as one starts, Gradle says "BUILD SUCCESSFUL" although the run
 broke off. So `run-shard.sh` believes a success only with results of a whole run (readable, at least
 one test, no failure and no "Test run failed to complete"). Otherwise the run counts as failed, and the
-same rule decides about a repeat.
+same rule decides about a repeat. The script does not count the tests itself: that some are missing it
+knows only from Gradle's own entry "Expected N tests, received M".
 
 The evidence is a snapshot a few seconds after the drop; what the running test would have done later
 is not seen. No result of the broken-off run counts, and every test of it has to pass in the repeat.

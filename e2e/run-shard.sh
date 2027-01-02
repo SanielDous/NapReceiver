@@ -7,8 +7,8 @@
 # what counts as evidence. Without all of it, and for everything else, the run stays red.
 #
 # Usage: run-shard.sh <directory for the drops> <Gradle argument ...>
-# RUN_LABEL names the run in the report ("run 2"). Exits with Gradle's code, after a repeat with the
-# repeat's. One repeat at most per directory, that is per job: a second drop is kept and stays red.
+# RUN_LABEL names the run in the report ("run 2"). Exits with Gradle's code, or with 1 when Gradle
+# reports success without the results of a whole run; after a repeat the same for the repeat. One repeat at most per directory, that is per job: a second drop is kept and stays red.
 #
 # <directory>/<n>/ holds for drop n: drop.json (the evidence and the decision), what Gradle wrote, the
 # results of the broken-off run, the emulator's log and the log of the adb server.

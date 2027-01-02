@@ -294,12 +294,13 @@ case " $QUIET " in
 esac
 [[ -n "$EMPTY" ]] && { rm -f "$out"/*; [[ "$EMPTY" == none ]] || echo "$EMPTY" > "$out/TEST-a.xml"; exit 0; }
 if [[ "$n" == "$FAILS" ]]; then echo "AssertionError"; exit 1; fi
+if [[ -n "$LATE" ]]; then echo "<testsuite><testcase name='whole' classname='a.FlowTest'/></testsuite>" > "$out/TEST-a.xml"; exit 1; fi
 echo "<testsuite><testcase name='whole' classname='a.FlowTest'/></testsuite>" > "$out/TEST-a.xml"
 """
 
 
 class RunShard(unittest.TestCase):
-    def run_shard(self, breaks="", fails="", app_pid="3823", times=1, arguments="task", stuck="", quiet="", host_says="adb: device offline", empty=""):
+    def run_shard(self, breaks="", fails="", app_pid="3823", times=1, arguments="task", stuck="", quiet="", host_says="adb: device offline", empty="", late=""):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         tools = root / "bin"
@@ -316,7 +317,7 @@ class RunShard(unittest.TestCase):
         (root / "broken.xml").write_text(results_xml(), encoding="utf-8")
         (root / "between.xml").write_text(results_xml(running=False), encoding="utf-8")
         environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid, "STUCK": stuck, "DROP_JOB": "shard 7",
-                       "QUIET": quiet, "HOST_SAYS": host_says, "EMPTY": empty}
+                       "QUIET": quiet, "HOST_SAYS": host_says, "EMPTY": empty, "LATE": late}
         environment.pop("GITHUB_ACTIONS", None)
         script = f'PATH="$(cd "$FAKE/bin" && pwd):$PATH"; export PATH; bash "{(HERE / "run-shard.sh").as_posix()}" adb-drops {arguments}'
         ended = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) for _ in range(times)]
@@ -345,6 +346,9 @@ class RunShard(unittest.TestCase):
 
     def test_a_failed_test_is_not_repeated(self):
         self.assertEqual(self.run_shard(fails="1")[:3], ([1], 1, []))
+
+    def test_a_failure_of_gradle_after_tests_that_passed_stays_red(self):
+        self.assertEqual(self.run_shard(late="1")[:3], ([1], 1, []))
 
     def test_a_broken_off_run_is_repeated_once(self):
         codes, runs, drops, root = self.run_shard(breaks="1")

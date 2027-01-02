@@ -77,7 +77,10 @@ def failures(results):
 
 
 def not_whole(results):
-    """Why the results are not those of a whole run without a failure, or None."""
+    """Why the results are not those of a whole run without a failure, or None.
+
+    The tests are not counted here: that some are missing is known only from Gradle's own entry
+    "Expected N tests, received M", which counts as a failure."""
     found = failures(results)
     if found is None:
         return "no readable results"

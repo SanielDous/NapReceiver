@@ -4,7 +4,8 @@
 #
 #   <out>/rep-<k>/results/       JUnit XML with a logcat per test (Android Gradle plugin)
 #   <out>/rep-<k>/report/        the HTML report
-#   <out>/rep-<k>/status         the exit code of Gradle for this run
+#   <out>/rep-<k>/status         the exit code of this run: Gradle's, or 1 from run-shard.sh when Gradle
+#                                reports success without the results of a whole run
 #   <out>/rep-<k>/evidence/      per failed test the app's diagnostic log and a screenshot
 #                                (EvidenceListener); the soak's samples
 #   <out>/rep-<k>/logcat.txt.gz  the whole logcat of the device during the run
@@ -130,7 +131,7 @@ for k in $(seq 1 "$runs"); do
   adb logcat -g > "$run/logcat-buffers.log" 2>&1 || true
   adb pull "$evidence_dir" "$run/evidence" > /dev/null 2>&1 || true
   if [[ "$code" != 0 ]]; then
-    echo "Run $k of $runs failed (Gradle exit code $code)."
+    echo "Run $k of $runs failed (exit code $code)."
     status=1
     mkdir -p "$run/recordings"
     for piece in $(adb shell ls /sdcard/ 2> /dev/null | tr -d '\r' | grep '^bigrun-rec-.*\.mp4$'); do

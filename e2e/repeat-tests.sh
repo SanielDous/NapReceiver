@@ -42,7 +42,7 @@ for k in $(seq 1 "$runs"); do
     status=1
   fi
   mkdir -p "$out/rep-$k"
-  # The exit code of Gradle, as e2e/big-run/suite.sh keeps it: a run that broke off without a
+  # The exit code of the run, as e2e/big-run/suite.sh keeps it: a run that broke off without a
   # failed test is red in the big run's verdict (block 7; review of #275, S5).
   echo "$code" > "$out/rep-$k/status"
   [[ -d "$results" ]] && mv "$results" "$out/rep-$k/results"
