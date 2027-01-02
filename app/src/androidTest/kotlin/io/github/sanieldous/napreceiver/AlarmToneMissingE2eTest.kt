@@ -420,7 +420,8 @@ class AlarmToneMissingE2eTest {
     /**
      * F23 (review of PR #344, S5): a mode that silences alarms ends while the test alarm sounds.
      * The sentence naming the mode leaves the home screen and the notification, which is written
-     * again without alerting; nothing about the mode stays.
+     * again without alerting; nothing about the mode stays. Tone and vibration, which the mode
+     * kept away from the start, both come (issue #183).
      */
     @Test
     fun theSentenceAboutTheModeGoesWhenTheModeEndsDuringTheAlarm() {
@@ -436,6 +437,8 @@ class AlarmToneMissingE2eTest {
         waitForTexts("the mode leaves the notification") { texts -> texts.none { sentence in it } }
         assertTrue("the test still sounds", MonitorMode.testAlarmSounding)
         assertTrue("the mode was taken out without alerting again", onlyAlertsOnce())
+        Phone.waitFor("the phone vibrates after the mode", UI_MS) { Phone.alarmVibrates() }
+        Phone.waitFor("the tone plays after the mode", AlarmToneCheck.INTERVAL_MS + UI_MS) { Phone.alarmSoundPlays() }
 
         context.startService(MonitorService.acknowledgeTestIntent(context))
         Phone.waitFor("the test alarm is over", UI_MS) { !MonitorMode.testAlarmSounding }

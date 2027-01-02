@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
@@ -31,11 +32,13 @@ class AlarmPlayerTest {
     private val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
     private var volumeBefore = 0
     private val player = AlarmPlayer(context)
+    private val notifications = context.getSystemService(NotificationManager::class.java)
 
     @Before
     fun setUp() {
         AlarmPlayer.failingTonesForTests = 0
         DiagnosticLog.clear()
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
         volumeBefore = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         assumeOnPhonesRequireOnThePipeline("the alarm volume has more than one step", maximum >= 2)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, QUIET, 0)
@@ -45,6 +48,8 @@ class AlarmPlayerTest {
     @After
     fun tearDown() {
         AlarmPlayer.failingTonesForTests = 0
+        // Whatever happened: "Do not disturb" off, so that no other test runs under it.
+        Phone.shell("cmd notification set_dnd off")
         onMain { player.stop() }
         audio.setStreamVolume(AudioManager.STREAM_ALARM, volumeBefore, 0)
     }
@@ -186,8 +191,64 @@ class AlarmPlayerTest {
         assertFalse("no check ran after the stop: $log", "starting it again" in log || "plays again" in log)
     }
 
-    private fun start(rampSeconds: Int? = null, alwaysMaximum: Boolean = false): Boolean =
-        onMain { player.start(vibrate = false, rampSeconds = rampSeconds, alwaysMaximum = alwaysMaximum) }
+    /**
+     * Issue #183, device test of 2 Jan 2027: a mode that silences alarms begins while the alarm
+     * rings and vibrates, and ends again. Android ends the vibration; it comes back with the tone,
+     * started anew once per change of the mode and not at the checks of the tone.
+     */
+    @Test
+    fun theVibrationComesBackWhenAModeThatSilencesAlarmsEnds() {
+        assertTrue("the alarm sound starts", start(vibrate = true))
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmSoundPlays() }
+        waitUntil("the phone vibrates", PLAY_MS) { Phone.alarmVibrates() }
+
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        waitUntil("the mode has ended the vibration", PLAY_MS) { !Phone.alarmVibrates() }
+        // The app has tried, and Android has refused: past the moment it waits after a change.
+        SystemClock.sleep(AFTER_MODE_MS)
+        assertFalse("no vibration under the mode: ${Phone.currentVibration()}", Phone.alarmVibrates())
+
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+        waitUntil("the phone vibrates again after the mode", VIBRATE_AGAIN_MS) { Phone.alarmVibrates() }
+        waitUntil("the alarm is heard again after the mode", AlarmToneCheck.INTERVAL_MS + PLAY_MS) { Phone.alarmAudibleProblem().isEmpty() }
+
+        SystemClock.sleep(AFTER_MODE_MS)
+        val starts = vibrationStarts()
+        assertTrue("started again at the changes of the mode: ${DiagnosticLog.text()}", starts in 1..2)
+        SystemClock.sleep(AlarmToneCheck.INTERVAL_MS + CHECK_SLACK_MS)
+        assertEquals("left alone at the checks of the tone: ${DiagnosticLog.text()}", starts, vibrationStarts())
+        assertTrue("still vibrating: ${Phone.currentVibration()}", Phone.alarmVibrates())
+        onMain { player.stop() }
+        waitUntil("the vibration has stopped", PLAY_MS) { !Phone.alarmVibrates() }
+    }
+
+    /** The user switched the vibration off and the tone plays: a mode that comes and goes brings none. */
+    @Test
+    fun aModeBringsNoVibrationThatTheUserSwitchedOff() {
+        assertTrue("the alarm sound starts", start(vibrate = false))
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmSoundPlays() }
+        SystemClock.sleep(AlarmToneCheck.CONFIRM_MS + CHECK_SLACK_MS)
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        SystemClock.sleep(AFTER_MODE_MS)
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+        val until = SystemClock.elapsedRealtime() + VIBRATE_AGAIN_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            assertFalse("no vibration: ${Phone.currentVibration()}\n${DiagnosticLog.text()}", Phone.alarmVibrates())
+            SystemClock.sleep(POLL_MS)
+        }
+        assertFalse("the tone was never missing: ${DiagnosticLog.text()}", onMain { player.toneMissing })
+    }
+
+    private fun vibrationStarts(): Int = DiagnosticLog.text().lines().count { "starting the vibration again" in it }
+
+    /** Switches "Do not disturb" with Android's own command and waits until the phone says so. */
+    private fun setDnd(mode: String, filter: Int) {
+        Phone.shell("cmd notification set_dnd $mode")
+        waitUntil("do not disturb is $mode", DND_MS) { notifications.currentInterruptionFilter == filter }
+    }
+
+    private fun start(rampSeconds: Int? = null, alwaysMaximum: Boolean = false, vibrate: Boolean = false): Boolean =
+        onMain { player.start(vibrate = vibrate, rampSeconds = rampSeconds, alwaysMaximum = alwaysMaximum) }
 
     /** The player lives on the main thread, as in the service. */
     private fun <T> onMain(block: () -> T): T {
@@ -226,6 +287,11 @@ class AlarmPlayerTest {
         const val LONG_RAMP_SECONDS = 30
         const val MANY_FAILURES = 100
         const val EARLY_STOP_MS = 500L
+        const val DND_MS = 10_000L
+
+        /** Past the moment the player waits after a change of the mode, with room for a slow runner. */
+        const val AFTER_MODE_MS = 2_000L
+        const val VIBRATE_AGAIN_MS = 5_000L
 
         /** Longer than the quick new starts take (three times the confirmation time). */
         const val AFTER_STOP_MS = 3 * AlarmToneCheck.CONFIRM_MS + 2_000L

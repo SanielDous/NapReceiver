@@ -1,6 +1,10 @@
 package io.github.sanieldous.napreceiver.playback
 
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -18,6 +22,7 @@ import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
+import io.github.sanieldous.napreceiver.core.alarm.AlarmVibration
 import io.github.sanieldous.napreceiver.core.alarm.ToneHandover
 
 /**
@@ -30,7 +35,9 @@ import io.github.sanieldous.napreceiver.core.alarm.ToneHandover
  *
  * While the alarm sounds, [AlarmToneCheck] looks whether the tone really plays; a tone that does
  * not makes the phone vibrate and is started again (decision of 22.12.2026, issue #261). A new
- * start never silences the old tone before the new one is heard ([ToneHandover]).
+ * start never silences the old tone before the new one is heard ([ToneHandover]). The vibration,
+ * which Android ends when a mode silences alarms, is started again when the mode changes
+ * ([modeChanged]).
  * Main thread only.
  */
 class AlarmPlayer(private val context: Context) {
@@ -71,6 +78,8 @@ class AlarmPlayer(private val context: Context) {
     private var active = false
     private val toneCheck = AlarmToneCheck()
     private var reportedMissing = false
+    private val vibration = AlarmVibration()
+    private var modeReceiverRegistered = false
 
     /** The alarm volume of the phone before this alarm raised it; null if it did not. */
     private var volumeBefore: Int? = null
@@ -132,7 +141,7 @@ class AlarmPlayer(private val context: Context) {
             handler.postDelayed(ramp, RAMP_STEP_MS)
         }
         val audible = playing && (ownSoundInUse || chosen != null) && audioManager.getStreamVolume(AudioManager.STREAM_ALARM) > 0
-        if (vibrate || !audible || ownFailed) vibrate()
+        if (vibration.started(settingOn = vibrate, soundDoubtful = !audible || ownFailed)) vibrate()
         if (!audible) {
             DiagnosticLog.add("Alarm", "alarm sound may not be audible (playing=$playing, sound set=${ownSoundInUse || chosen != null}), vibrating")
         }
@@ -140,6 +149,8 @@ class AlarmPlayer(private val context: Context) {
         // from then on the check comes back while the alarm runs, also when nothing started.
         volumeAtLastStart = alarmVolume()
         follow(toneCheck.started(playing, SystemClock.elapsedRealtime(), volumeZero = volumeAtLastStart == 0))
+        // Last, so that nothing here can keep the tone, the vibration or the check from starting.
+        listenForModes()
         return playing
     }
 
@@ -217,6 +228,47 @@ class AlarmPlayer(private val context: Context) {
     }
 
     /**
+     * Issue #183, device test of 2 Jan 2027: a mode that silences alarms ends the running vibration,
+     * and Android does not bring it back when the mode ends. Nothing tells an app whether its
+     * vibration still runs, and starting it at every check would make the pattern stutter. So it is
+     * started again when Android says that the mode or its rules changed, and only then: with the
+     * mode on Android refuses it, with the mode off it runs again. If nothing had ended it, the
+     * pattern begins anew once.
+     */
+    private val modeChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // One change can come as several broadcasts; the last one counts.
+            handler.removeCallbacks(vibrateAgain)
+            handler.postDelayed(vibrateAgain, MODE_SETTLE_MS)
+        }
+    }
+
+    private val vibrateAgain = Runnable {
+        if (!active || !vibration.wanted || Faults.vibrationNotBack) return@Runnable
+        DiagnosticLog.add("Alarm", "a mode changed during the alarm, starting the vibration again")
+        vibrate()
+    }
+
+    private fun listenForModes() {
+        if (modeReceiverRegistered) return
+        val changes = IntentFilter(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED).apply {
+            // From one mode to another the filter can stay the same while alarms come through again.
+            addAction(NotificationManager.ACTION_NOTIFICATION_POLICY_CHANGED)
+            addAction(ACTION_CONSOLIDATED_POLICY_CHANGED)
+        }
+        modeReceiverRegistered = runCatching { context.registerReceiver(modeChanged, changes, Context.RECEIVER_NOT_EXPORTED) }
+            .onFailure { DiagnosticLog.add("Alarm", "changes of a mode cannot be followed: ${it.javaClass.simpleName}") }
+            .isSuccess
+    }
+
+    private fun stopListeningForModes() {
+        handler.removeCallbacks(vibrateAgain)
+        if (!modeReceiverRegistered) return
+        modeReceiverRegistered = false
+        runCatching { context.unregisterReceiver(modeChanged) }
+    }
+
+    /**
      * S5 and the decision of 22.12.2026 (issue #261): while the alarm runs, its tone is checked
      * again and again. One that does not play vibrates, also with the vibration switched off, and
      * is started again as [AlarmToneCheck] says.
@@ -231,7 +283,7 @@ class AlarmPlayer(private val context: Context) {
         val volume = alarmVolume()
         val newChance = volumeAtLastStart == 0 && volume > 0
         val verdict = toneCheck.checked(playing, SystemClock.elapsedRealtime(), newChance, volumeZero = volume == 0)
-        if (!playing) vibrate()
+        if (vibration.toneChecked(playing)) vibrate()
         if (verdict.restart) {
             startToneAgain(volume)
             volumeAtLastStart = volume
@@ -321,6 +373,8 @@ class AlarmPlayer(private val context: Context) {
         handler.removeCallbacks(checkTone)
         runCatching { warningTone?.stop() }
         warningTone = null
+        stopListeningForModes()
+        vibration.ended()
         vibrator.cancel()
         handover.stopAll()
         toneUri = null
@@ -335,6 +389,15 @@ class AlarmPlayer(private val context: Context) {
 
     companion object {
         private const val RAMP_STEP_MS = 250L
+
+        /**
+         * Between the word that a mode changed and the new start of the vibration. Android tells a
+         * change of the rules before it lifts the block on vibrations (AOSP, `ZenModeHelper`).
+         */
+        private const val MODE_SETTLE_MS = 500L
+
+        /** `NotificationManager.ACTION_CONSOLIDATED_NOTIFICATION_POLICY_CHANGED`, newer than minSdk; older phones never send it. */
+        private const val ACTION_CONSOLIDATED_POLICY_CHANGED = "android.app.action.CONSOLIDATED_NOTIFICATION_POLICY_CHANGED"
 
         /**
          * Tests: so many of the next tones fail to start, as on a phone whose alarm sound cannot
