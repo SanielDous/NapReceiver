@@ -198,7 +198,7 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   the screen for about 70 to 200 ms, and the app never sees it (measured on API 36 in each of 8 closings,
   trial 53046669325). `heads_up_gone` waits for that before a tap that is made only once. `events.txt` says
   which window got a tap (`input_interaction`).
-- **When adb loses the emulator** (issue #413): a look (`dumpsys`, `pidof`, the phone's clock, what the root shell reads) counts only once its whole answer
+- **When adb loses the emulator** (issue #413; for the Gradle runs see `e2e/README.md`, "When adb loses the emulator"): a look (`dumpsys`, `pidof`, the phone's clock, what the root shell reads) counts only once its whole answer
   has come. Otherwise it is taken again, at most twice, and the case's output says so; without an answer
   the case is red. A process that is gone while adb answers is gone at the first look. Nothing that does
   something, such as a tap, is repeated.

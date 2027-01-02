@@ -60,6 +60,23 @@ class JunitSummaryTest(unittest.TestCase):
             status = summary.main(list(arguments))
         return status, output.getvalue()
 
+    def test_a_run_that_lost_adb_is_reported_and_not_counted(self):
+        broken = suite(("OutageE2eTest", "ok", "failed", "Test failed with status -1"))
+        drop = '{"label": "run 1", "repeat": true, "repeat_code": 0, "checks": [["the same boot", true, "adbd 536 -> 536"]]}'
+        for top in ("nightly", "single"):
+            write(self.root / top / "adb-drops" / "1" / "results" / "TEST-x.xml", broken)
+            write(self.root / top / "adb-drops" / "1" / "drop.json", drop)
+        write(self.root / "nightly" / "rep-1" / "TEST-x.xml", suite(("OutageE2eTest", "ok", "passed")))
+        write(self.root / "results" / "TEST-x.xml", suite(("OutageE2eTest", "ok", "passed")))
+        for arguments in (("--repeats", "N", str(self.root / "nightly")),
+                          ("--drops", str(self.root / "single" / "adb-drops"), "S", str(self.root / "results"))):
+            status, text = self.run_summary(*arguments)
+            self.assertEqual(0, status)
+            self.assertIn("1 tests: 1 passed, 0 failed, 0 skipped", text)
+            self.assertIn("adb lost the emulator: 1 time(s) (issue #413)", text)
+            self.assertIn("run 1: repeated once, the repeat passed", text)
+            self.assertIn("the same boot (adbd 536 -> 536)", text)
+
     def test_a_single_run_lists_its_failures(self):
         write(self.root / "a" / "TEST-x.xml", suite(
             ("OutageE2eTest", "ok", "passed"),

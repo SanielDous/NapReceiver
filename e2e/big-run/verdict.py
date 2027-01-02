@@ -754,6 +754,7 @@ def job_markdown(meta, report):
         lines.append(f"- Wi-Fi scans completed in the guest, per run: {', '.join(map(str, report['wifi_scans']))} (reported only).")
     if report.get("restarted_steps"):
         lines.append(f"- {RESTARTED}: {'; '.join(report['restarted_steps'])}.")
+    lines += report.get("adb_repeats", [])
     if report.get("adb_drops"):
         lines.append(f"- adb lost the emulator (reported only, issue 413): {'; '.join(report['adb_drops'])}.")
     if report.get("jank_measured"):
@@ -797,6 +798,12 @@ def command_job(arguments):
     report = judge_job(runs, arguments.scope, known_failures(), allowed_skips(), arguments.fault or "",
                        boot_lines, environment_failure, silent_connections(Path(arguments.directory)),
                        planned_classes(arguments.arguments))
+    # e2e/run-shard.sh repeated a run that only lost adb's connection, or says why it did not.
+    drops = SUMMARY.ADB_DROP.all_drops(Path(arguments.directory))
+    report["adb_repeats"] = [f"- {SUMMARY.ADB_DROP.TITLE}, {drop['label']}: {SUMMARY.ADB_DROP.outcome(drop)} (issue 413). "
+                             + "; ".join(f"{'shown' if shown else 'NOT shown'}: {what} ({evidence})" for what, shown, evidence in drop["checks"])
+                             for drop in drops]
+    report["adb_repeated"] = any(drop["repeat"] for drop in drops)
     out = Path(arguments.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}, indent=1), encoding="utf-8")
@@ -1051,6 +1058,18 @@ def command_report(arguments):
                   "with it is red though neither the app nor a test failed. Times are the emulator's; adb.log and "
                   "emulator.log are in the job's evidence. Reported only.", ""]
         lines += [f"- {job['meta']['name']} ({job['report']['verdict']}): {'; '.join(job['report']['adb_drops'])}" for job in dropped]
+        lines.append("")
+    repeated = [job for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("adb_repeats")]
+    if repeated:
+        lines += ["### Test runs that adb's lost connection broke off", "",
+                  "Repeated once per job, and only with the evidence that nothing but the connection broke (the owner's rule of "
+                  "issue 361). Not a retry of a failed test: the results of the broken-off run are not counted.", ""]
+        again = [job["meta"]["name"] for job in repeated if job["report"].get("adb_repeated")]
+        if again:
+            lines += [SUMMARY.ADB_DROP.frequency_line(again).replace("#413", "413"), ""]
+            red = red or len(again) > SUMMARY.ADB_DROP.REPEATED_JOBS
+        for job in repeated:
+            lines += [f"- **{job['meta']['name']}** ({job['report']['verdict']})", *[f"  {line}" for line in job["report"]["adb_repeats"]]]
         lines.append("")
     judged = [job for job in sorted(jobs, key=lambda j: j["meta"]["name"]) if job["report"].get("jank_measured")]
     if judged:

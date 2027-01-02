@@ -220,6 +220,9 @@ jobs:
       # (e2e/big-run/README.md, "A boot without a Wi-Fi path to the host"); false: an environment
       # failure at once (issue #361). An env and not an input: workflow_dispatch takes ten inputs.
       REBOOT_ON_NO_ROUTE: 'true'
+      # A run that only lost adb's connection is repeated once per job (issue #413). Not the soak: a
+      # second one of two hours does not fit into the job.
+      REPEAT_AFTER_ADB_DROP: ${{ matrix.kind == 'suite' && matrix.block != 'soak' }}
       API: ${{ matrix.api }}
       FAULT: ${{ matrix.fault }}
       RUNS: ${{ matrix.runs }}
