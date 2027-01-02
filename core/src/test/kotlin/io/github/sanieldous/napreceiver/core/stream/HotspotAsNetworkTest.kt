@@ -160,9 +160,13 @@ class HotspotAsNetworkTest {
     @Test
     fun `the log says where a search looks, and why the Wi-Fi or the hotspot refused the binding`() {
         fun line(home: Boolean = false, homeRefusal: String? = null, hotspot: Boolean = false, behindVpn: Boolean = false, refusal: String? = null) =
-            searchLine(home, homeRefusal, hotspot, behindVpn, refusal)
+            searchLine("camera search in", home, homeRefusal, hotspot, behindVpn, refusal)
         assertEquals("camera search in: no network", line())
         assertEquals("camera search in: the Wi-Fi or cable and the phone's own hotspot", line(home = true, hotspot = true))
+        assertEquals(
+            "looking for the camera in: no network; not in the phone's own hotspot, a VPN refuses it (EPERM)",
+            searchLine("looking for the camera in", home = false, homeRefusal = null, hotspot = false, hotspotBehindVpn = true, hotspotRefusal = "EPERM"),
+        )
         // Blocked, and searched all the same where the VPN runs over the Wi-Fi.
         assertEquals("camera search in: no network; binding to the Wi-Fi or cable refused (EPERM)", line(homeRefusal = "EPERM"))
         assertEquals("camera search in: the Wi-Fi or cable; binding to the Wi-Fi or cable refused (EPERM)", line(home = true, homeRefusal = "EPERM"))

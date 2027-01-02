@@ -247,9 +247,9 @@ public fun bindRefusal(errnoName: String?, error: Throwable, defaultTransports: 
  * ([bindRefusal], null where it was not). A home network that refused it can still be searched,
  * through a VPN that runs over it ([home]). Never an address (N4).
  */
-public fun searchLine(home: Boolean, homeRefusal: String?, hotspot: Boolean, hotspotBehindVpn: Boolean, hotspotRefusal: String?): String {
+public fun searchLine(what: String, home: Boolean, homeRefusal: String?, hotspot: Boolean, hotspotBehindVpn: Boolean, hotspotRefusal: String?): String {
     val places = listOfNotNull("the Wi-Fi or cable".takeIf { home }, "the phone's own hotspot".takeIf { hotspot })
-    return "camera search in: ${places.joinToString(" and ").ifEmpty { "no network" }}" +
+    return "$what: ${places.joinToString(" and ").ifEmpty { "no network" }}" +
         homeRefusal?.let { "; binding to the Wi-Fi or cable refused ($it)" }.orEmpty() +
         if (hotspotBehindVpn) "; not in the phone's own hotspot, a VPN refuses it${hotspotRefusal?.let { " ($it)" }.orEmpty()}" else ""
 }

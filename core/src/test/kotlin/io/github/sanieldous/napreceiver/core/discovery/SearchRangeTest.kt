@@ -187,23 +187,56 @@ class SearchRangeTest {
         }
     }
 
-    /**
-     * F38: one camera with an entry for the home and one for the hotspot. With its id, the entry for
-     * the hotspot, started at home, would be moved to the address at home and be lost for the next trip.
-     */
+    /** Issue #436: with its id, a camera found in the hotspot can be found again, here and at home. */
     @Test
-    fun `a camera found in the hotspot comes without the id that would move it`() {
+    fun `a camera keeps its id in the hotspot as at home`() {
         fun device(host: String) = OnvifDevice(host = host, deviceId = "urn:uuid:1", name = "Camera", model = "M", serviceAddresses = listOf("http://$host/"))
         val inHotspot = hotspots(wifi, hotspotNetwork).single()
-        val found = inHotspot.believed(device("192.168.43.10"))
-        assertEquals(device("192.168.43.10").copy(deviceId = ""), found)
-        val policy = RelocationPolicy()
-        assertFalse(policy.due(hasDeviceId = found?.deviceId.orEmpty().isNotEmpty(), attempt = 10, refused = false, nowMs = 0))
+        assertEquals(device("192.168.43.10"), inHotspot.believed(device("192.168.43.10")))
         assertEquals(null, inHotspot.believed(device("192.168.1.10")))
-        // At home it keeps it.
         val atHome = SearchRange.home("192.168.1.20", 24)
         assertEquals(device("192.168.1.10"), atHome.believed(device("192.168.1.10")))
         assertEquals(null, atHome.believed(device("192.168.43.10")))
+    }
+
+    /** F38: where the old address is asked whether the camera is still there, and where its id is asked for. */
+    @Test
+    fun `one address is asked in the hotspot that holds it, else at home, never in another hotspot`() {
+        val home = SearchRange.home("192.168.1.20", 24)
+        val hotspot = hotspots(wifi, hotspotNetwork).single()
+        for (both in listOf(listOf(home, hotspot), listOf(hotspot, home))) {
+            assertEquals(hotspot, SearchRange.toAskAt("192.168.43.10", both))
+            assertEquals(home, SearchRange.toAskAt("192.168.1.10", both))
+            assertEquals(home, SearchRange.toAskAt("192.168.7.10", both), "a router may lead there")
+        }
+        assertEquals(hotspot, SearchRange.toAskAt("192.168.43.10", listOf(hotspot)))
+        assertEquals(null, SearchRange.toAskAt("192.168.1.10", listOf(hotspot)))
+        assertEquals(null, SearchRange.toAskAt("192.168.1.10", emptyList()))
+    }
+
+    /** Issue #436: when the first look comes after one failed attempt. */
+    @Test
+    fun `an address is outside only where the phone is in a network and none holds it`() {
+        fun outside(camera: String, vararg nets: Net) =
+            Facts(nets.toList()).let { SearchRange.outsideAllNetworks(camera, it.interfaces, it.networkInterfaces, it.homeLinks) }
+        val atHome = "192.168.1.10"
+        val away = "192.168.43.10"
+        assertFalse(outside(atHome, wifi, mobile))
+        assertTrue(outside(away, wifi, mobile))
+        for (hotspot in bothHotspots) {
+            assertTrue(outside(atHome, hotspot, mobile))
+            assertFalse(outside(away, hotspot, mobile))
+            assertFalse(outside(atHome, wifi, hotspot, mobile))
+            assertFalse(outside(away, wifi, hotspot, mobile))
+            assertTrue(outside("192.168.7.10", wifi, hotspot, mobile))
+        }
+        // On mobile data, a VPN or nothing at all the phone is in no network of a camera.
+        assertFalse(outside(atHome, mobile))
+        assertFalse(outside(atHome, mobile, vpn))
+        assertFalse(outside(atHome))
+        // The phone itself, and a name.
+        assertFalse(outside("127.0.0.1", wifi))
+        assertFalse(outside("camera.example.org", wifi))
     }
 
     @Test

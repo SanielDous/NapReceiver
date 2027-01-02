@@ -77,8 +77,16 @@ class HomeNetwork(context: Context) {
     /**
      * F36: where the search looks. [hotspot]: the phone's own hotspot is among [networks];
      * [hotspotBehindVpn]: it is left out because a VPN app refuses it, and the user is told.
+     * [homeRefusal] and [hotspotRefusal]: why Android refused the binding to the Wi-Fi or cable and to
+     * the hotspot, null where it did not; for the log alone.
      */
-    class ForSearch(val networks: List<Found>, val hotspot: Boolean, val hotspotBehindVpn: Boolean)
+    class ForSearch(
+        val networks: List<Found>,
+        val hotspot: Boolean,
+        val hotspotBehindVpn: Boolean,
+        val homeRefusal: String?,
+        val hotspotRefusal: String?,
+    )
 
     /**
      * F37: the network a camera is asked in, null if there is none. [hotspotBehindVpn]: it is in the
@@ -91,10 +99,13 @@ class HomeNetwork(context: Context) {
             ContextCompat.checkSelfPermission(context, PERMISSION_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
     /**
-     * Null if the phone is in no Wi-Fi and on no cable, has no IPv4 address there, or a VPN
-     * blocks the way into it (N4a). Never the phone's own hotspot: for finding a camera again (F38).
+     * F38: the networks a known camera is looked for in, those of [forSearch]. Empty if the phone is
+     * in none, or a VPN blocks the way into them (N4a).
      */
-    fun find(): Found? = routes.homeForSearch()
+    fun forFindingAgain(): List<Found> = routes.forFindingAgain().networks
+
+    /** As [forFindingAgain], with a line in the log that says where it looks, without addresses. */
+    fun forLookingAgain(): List<Found> = routes.forFindingAgain().also { routes.tellWhere("looking for the camera in", it) }.networks
 
     /** F36: every network the search looks in, the phone's own hotspot too. */
     fun forSearch(): ForSearch = routes.forSearch()

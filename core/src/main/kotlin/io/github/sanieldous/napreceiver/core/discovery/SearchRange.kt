@@ -15,7 +15,8 @@ import io.github.sanieldous.napreceiver.core.stream.Transport
 public class SearchRange private constructor(
     public val ownAddress: String,
     public val prefixLength: Int,
-    private val inHotspot: Boolean,
+    /** In the phone's own hotspot, not in the home network. */
+    public val inHotspot: Boolean,
     private val reachedHere: (String) -> Boolean,
 ) {
     /** The addresses to ask on the RTSP ports (F35), at most the /24 around the phone. */
@@ -29,13 +30,8 @@ public class SearchRange private constructor(
     public fun holdsInWhole(address: String): Boolean =
         PortProbe.inOwnNetwork(ownAddress, prefixLength, address, wholeNetwork = true) && reachedHere(address)
 
-    /**
-     * What the search believes of an answer: null if [device] is not in this range. One in the
-     * hotspot comes without its id (F38): the id would let the app find the same camera in the home
-     * network later and replace the hotspot address the user keeps an entry for.
-     */
-    public fun believed(device: OnvifDevice): OnvifDevice? =
-        device.takeIf { holds(it.host) }?.let { if (inHotspot) it.copy(deviceId = "") else it }
+    /** What the search believes of an answer: null if [device] is not in this range. */
+    public fun believed(device: OnvifDevice): OnvifDevice? = device.takeIf { holds(it.host) }
 
     public companion object {
         /** The home network, in which the phone has [ownAddress]. */
@@ -85,6 +81,33 @@ public class SearchRange private constructor(
                         HomeNetworkRule.hotspotFor(address, interfaces, networkInterfaces, homeLinks) == hotspot.address
                 }
             }
+
+        /**
+         * F38: in which of [ranges] the one address [camera] is asked, before the look and for its
+         * id: in the hotspot that holds it, else in the home network, also for an address beyond
+         * its range (a router may lead there). Never in a hotspot that does not hold it. Null if
+         * that leaves none.
+         */
+        public fun toAskAt(camera: String, ranges: List<SearchRange>): SearchRange? =
+            ranges.firstOrNull { it.inHotspot && it.holdsInWhole(camera) } ?: ranges.firstOrNull { !it.inHotspot }
+
+        /**
+         * F38, issue #436: whether the phone is in a home network or has a hotspot, and [camera] is
+         * in the range of none of them. The facts are those of the way to it ([HomeNetworkRule.route]).
+         * Not for an address of the phone itself, and not where the phone is in no such network:
+         * that says nothing about the camera.
+         */
+        public fun outsideAllNetworks(
+            camera: String,
+            interfaces: List<LocalInterface>,
+            networkInterfaces: Set<String>,
+            homeLinks: List<Pair<String, Int>>,
+        ): Boolean {
+            if (HomeNetworkRule.ipv4(camera) == null || camera.startsWith("127.")) return false
+            if (homeLinks.isEmpty() && HomeNetworkRule.hotspots(interfaces, networkInterfaces).isEmpty()) return false
+            return homeLinks.none { (own, prefix) -> HomeNetworkRule.onLink(own, prefix, camera) } &&
+                HomeNetworkRule.hotspotAddress(camera, interfaces, networkInterfaces) == null
+        }
 
         /**
          * Whether the search and the questions may go into a hotspot whose sockets are bound like

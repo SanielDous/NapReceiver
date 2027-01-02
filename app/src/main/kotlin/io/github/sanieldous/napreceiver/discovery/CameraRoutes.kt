@@ -293,13 +293,29 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
      * F36: everywhere the search looks: the home network and the phone's own hotspot where Android
      * has a network for it, each with the way into it. Nothing else, so neither mobile data nor a VPN.
      */
-    fun forSearch(): HomeNetwork.ForSearch {
+    fun forSearch(): HomeNetwork.ForSearch = whereToSearch(withHotspot = !Faults.hotspotNotSearched).also { tellWhere("camera search in", it) }
+
+    /**
+     * F38, issue #436: everywhere a known camera is looked for after its address has changed, the
+     * same networks as in [forSearch]. A hotspot among them is always bound to its network, for
+     * Android has one for it and a VPN that refuses the binding leaves it out.
+     */
+    fun forFindingAgain(): HomeNetwork.ForSearch =
+        whereToSearch(withHotspot = !Faults.hotspotNotSearched && !Faults.notFoundAgainInHotspot)
+
+    /** Writes into the log which networks [where] has, and why one refused the binding, without addresses (N4). */
+    fun tellWhere(what: String, where: HomeNetwork.ForSearch) {
+        val home = where.networks.any { !it.range.inHotspot }
+        DiagnosticLog.add(LOG_TAG, searchLine(what, home, where.homeRefusal, where.hotspot, where.hotspotBehindVpn, where.hotspotRefusal))
+    }
+
+    private fun whereToSearch(withHotspot: Boolean): HomeNetwork.ForSearch {
         var homeRefusal: String? = null
         val home = homeForSearch { homeRefusal = it }
         val hotspots = mutableListOf<HomeNetwork.Found>()
         var behindVpn = false
-        var refusal: String? = null
-        val phoneNetworks = if (Faults.hotspotNotSearched) emptyList() else phoneNetworks().orEmpty()
+        var hotspotRefusal: String? = null
+        val phoneNetworks = if (withHotspot) phoneNetworks().orEmpty() else emptyList()
         for (range in SearchRange.hotspotsToSearch(phoneNetworks, candidates().flatMap { it.links })) {
             val network = HomeNetworkRule.hotspotNetwork(range.ownAddress, phoneNetworks) ?: continue
             val bind = bindTo(network)
@@ -308,14 +324,12 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
                 HotspotAccess.OPEN -> hotspots += HomeNetwork.Found(hotspotWayFrom(range.ownAddress, network, binding), range)
                 HotspotAccess.BEHIND_VPN -> {
                     behindVpn = true
-                    refusal = bind.refusal
+                    hotspotRefusal = bind.refusal
                 }
                 HotspotAccess.GONE -> Unit
             }
         }
-        // Never an address (N4).
-        DiagnosticLog.add(LOG_TAG, searchLine(home != null, homeRefusal, hotspots.isNotEmpty(), behindVpn, refusal))
-        return HomeNetwork.ForSearch(listOfNotNull(home) + hotspots, hotspots.isNotEmpty(), behindVpn)
+        return HomeNetwork.ForSearch(listOfNotNull(home) + hotspots, hotspots.isNotEmpty(), behindVpn, homeRefusal, hotspotRefusal)
     }
 
     /** As [defaultTransports], but empty where there is no default network; null only where its kind is unknown. */
@@ -355,6 +369,21 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         val networks = phoneNetworks() ?: return false
         val interfaces = HomeNetworkRule.hotspotInterfaces(networks) + localInterfaces()
         return HomeNetworkRule.hotspots(interfaces, HomeNetworkRule.foreignInterfaces(networks)).isNotEmpty()
+    }
+
+    /** Whether Android has a network for the phone's own hotspot, one the search may look in. */
+    fun hasHotspotNetwork(): Boolean = phoneNetworks()?.any(HomeNetworkRule::ownHotspot) == true
+
+    /** F38, issue #436: whether the camera's address is in none of the networks the phone is in ([SearchRange.outsideAllNetworks]). */
+    fun outsideAllNetworks(host: String): Boolean {
+        // Without the list nothing can be said about a hotspot.
+        val networks = phoneNetworks() ?: return false
+        return SearchRange.outsideAllNetworks(
+            camera = host,
+            interfaces = HomeNetworkRule.hotspotInterfaces(networks) + localInterfaces(),
+            networkInterfaces = HomeNetworkRule.foreignInterfaces(networks),
+            homeLinks = candidates().flatMap { it.links },
+        )
     }
 
     /**

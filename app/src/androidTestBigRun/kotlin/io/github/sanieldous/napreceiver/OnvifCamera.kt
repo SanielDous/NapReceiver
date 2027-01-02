@@ -14,9 +14,9 @@ import kotlin.concurrent.thread
 /**
  * The ONVIF side of a camera at [address], an address of the phone itself (issue #430): it answers
  * the question to all devices (F34) that arrives on the interface [listensOn], and names one
- * stream when asked (F37). The test camera of `e2e/start-camera.sh` has no ONVIF.
+ * stream when asked (F37). [id] is what it is known by at every address (F38). The test camera of `e2e/start-camera.sh` has no ONVIF.
  */
-class OnvifCamera(private val address: String, listensOn: NetworkInterface) : AutoCloseable {
+class OnvifCamera(private val address: String, listensOn: NetworkInterface, private val id: String = ID) : AutoCloseable {
 
     /** How many questions to all devices arrived. */
     val questions = AtomicInteger()
@@ -47,7 +47,7 @@ class OnvifCamera(private val address: String, listensOn: NetworkInterface) : Au
         if ("discovery/Probe<" !in String(packet.data, 0, packet.length, Charsets.UTF_8)) return
         questions.incrementAndGet()
         val answer = envelope(
-            "<d:ProbeMatches><d:ProbeMatch><a:EndpointReference><a:Address>urn:uuid:00000000-0000-0000-0000-000000000430</a:Address></a:EndpointReference>" +
+            "<d:ProbeMatches><d:ProbeMatch><a:EndpointReference><a:Address>$id</a:Address></a:EndpointReference>" +
                 "<d:Scopes>onvif://www.onvif.org/name/${NAME.replace(" ", "%20")}</d:Scopes>" +
                 "<d:XAddrs>http://$address:$SERVICE_PORT/onvif/device_service</d:XAddrs></d:ProbeMatch></d:ProbeMatches>",
         ).toByteArray()
@@ -92,6 +92,10 @@ class OnvifCamera(private val address: String, listensOn: NetworkInterface) : Au
     companion object {
         const val NAME = "Hotspot camera"
         const val STREAM = "main"
+        const val ID = "urn:uuid:00000000-0000-0000-0000-000000000430"
+
+        /** The id of another device. */
+        const val OTHER_ID = "urn:uuid:00000000-0000-0000-0000-000000000436"
 
         private const val DISCOVERY_PORT = 3702
         private const val SERVICE_PORT = 2020

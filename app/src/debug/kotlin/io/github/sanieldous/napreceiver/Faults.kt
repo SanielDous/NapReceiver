@@ -72,4 +72,7 @@ internal object Faults {
 
     /** The search and the questions for the streams leave the phone's own hotspot out. */
     val hotspotNotSearched: Boolean = fault == "counterproof:hotspot-not-searched"
+
+    /** A camera whose address changed is looked for in the home network only, not in the phone's own hotspot. */
+    val notFoundAgainInHotspot: Boolean = fault == "counterproof:not-found-again-in-hotspot"
 }
