@@ -4,7 +4,8 @@
 #
 #   <out>/rep-<k>/results/       JUnit XML with a logcat per test (Android Gradle plugin)
 #   <out>/rep-<k>/report/        the HTML report
-#   <out>/rep-<k>/status         the exit code of Gradle for this run
+#   <out>/rep-<k>/status         the exit code of this run: Gradle's, or 1 from run-shard.sh when Gradle
+#                                reports success without the results of a whole run
 #   <out>/rep-<k>/evidence/      per failed test the app's diagnostic log and a screenshot
 #                                (EvidenceListener); the soak's samples
 #   <out>/rep-<k>/logcat.txt.gz  the whole logcat of the device during the run
@@ -12,9 +13,12 @@
 #   <out>/rep-<k>/connectivity.txt  the networks of the device before the run
 #   <out>/rep-<k>/jank.txt          SystemUI's process and Android's measurement of janky animations
 #   <out>/rep-<k>/wifi-path.txt     whether the Wi-Fi reached the host before the run (emulator.sh wifi-path)
+#   <out>/adb-drops/<n>/         a run that adb's lost connection broke off (e2e/run-shard.sh)
 #
 # Usage: suite.sh <runs> <out> <Gradle task> [Gradle argument ...]
 # APP_ID names the package of the app under test (for its media folder), default the debug build.
+# With REPEAT_AFTER_ADB_DROP=true, a run that broke off only because adb lost the emulator is repeated
+# once per job, and the report names it (issue #413).
 # Every run is started, also after a failed one; the exit code is 1 if any run failed.
 set -uo pipefail
 
@@ -28,6 +32,8 @@ results=app/build/outputs/androidTest-results
 reports=app/build/reports/androidTests
 additional=app/build/outputs/connected_android_test_additional_output
 recording_flag=$(mktemp)
+tests=(./gradlew)
+[[ "${REPEAT_AFTER_ADB_DROP:-}" == true ]] && tests=(bash "$(dirname "$0")/../run-shard.sh" "$out/adb-drops")
 status=0
 mkdir -p "$out"
 
@@ -99,7 +105,7 @@ for k in $(seq 1 "$runs"); do
   recorder=$!
   # --rerun: the task would otherwise count as up to date after the first run. The APKs stay
   # installed after the run, so that their media folder with the evidence is still there.
-  ./gradlew "$task" --rerun --console=plain \
+  RUN_LABEL="run $k" APP_ID="$app_id" "${tests[@]}" "$task" --rerun --console=plain \
     -PbigRun=true \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
     -Pandroid.testInstrumentationRunnerArguments.listener=io.github.sanieldous.napreceiver.EvidenceListener \
@@ -125,7 +131,7 @@ for k in $(seq 1 "$runs"); do
   adb logcat -g > "$run/logcat-buffers.log" 2>&1 || true
   adb pull "$evidence_dir" "$run/evidence" > /dev/null 2>&1 || true
   if [[ "$code" != 0 ]]; then
-    echo "Run $k of $runs failed (Gradle exit code $code)."
+    echo "Run $k of $runs failed (exit code $code)."
     status=1
     mkdir -p "$run/recordings"
     for piece in $(adb shell ls /sdcard/ 2> /dev/null | tr -d '\r' | grep '^bigrun-rec-.*\.mp4$'); do

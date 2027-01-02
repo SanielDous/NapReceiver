@@ -73,6 +73,7 @@ jobs:
       - name: Start the adb server with a detailed log
         run: ADB_TRACE=transport "$ANDROID_HOME/platform-tools/adb" start-server
       # --offline as in ci.yml: the preparation downloaded everything the test runs need.
+      # A run that only lost adb's connection is repeated once by itself, and reported (issue #413).
       - name: Run the tests in the emulator, ${{ env.RUNS }} times
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -80,7 +81,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
+          script: REPEAT_AFTER_ADB_DROP=true bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
       - name: List the failed and flaky tests
         if: always()
         run: python3 -I e2e/junit-summary.py --repeats --classes "$RUNNER_TEMP/shard-classes.txt" "API ${{ matrix.api }}, shard ${{ matrix.shard }}" nightly-results
@@ -141,6 +142,11 @@ jobs:
             env -u GITHUB_STEP_SUMMARY -u GITHUB_ACTIONS \
               python3 -I e2e/junit-summary.py --repeats --out report.md "API $api" "by-api/$api" > /dev/null || true
           done
+          # One repeat after a lost connection is set-up noise; many are a finding, so the night is red.
+          python3 -I e2e/adb_drop.py frequency by-api --limit 2 --out report.md || {
+            echo "TOO_MANY_DROPS=true" >> "$GITHUB_ENV"
+            sed -i '1s/success$/failure (adb lost the emulator too often)/' report.md
+          }
           cat report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Look for a newer test camera image
@@ -154,8 +160,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RESULT: ${{ needs.tests.result }}
+          RESULT: ${{ env.TOO_MANY_DROPS == 'true' && 'failure' || needs.tests.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           # Runs that are not the real night only show what they would do.
           DRY_RUN: ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
         run: bash e2e/nightly-issue.sh "$RESULT" report.md "$RUN_URL" $DRY_RUN
+      - name: Fail when adb lost the emulator too often
+        if: env.TOO_MANY_DROPS == 'true'
+        run: exit 1

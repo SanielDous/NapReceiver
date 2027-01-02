@@ -313,7 +313,7 @@
     <string name="camera_search_nothing">No camera found. Some cameras only answer after RTSP or ONVIF has been switched on in the app of the manufacturer. A guest Wi-Fi that keeps devices apart hides them too. You can also enter the address by hand.</string>
     <string name="camera_search_through_vpn">The search and the questions to the camera do not go through a VPN app – and right now the phone reaches the camera only through the VPN app. Enter the address by hand, or try again in the Wi-Fi network of the camera.</string>
     <string name="camera_search_no_wifi">The phone is not connected to Wi-Fi and has no hotspot of its own that the app can search.</string>
-    <string name="camera_hotspot_behind_vpn">A VPN app on the phone keeps the app from searching for a camera in the phone\'s own hotspot or asking it for its streams. If your camera is there, switch the VPN app off, exclude NapReceiver in it (often called \"Exclude apps\" or \"Split tunneling\") or enter the address of the stream by hand.</string>
+    <string name="camera_hotspot_behind_vpn">A VPN app on the phone keeps the app from searching for a camera in the phone\'s own hotspot or asking it for its streams. If your camera is there, switch the VPN app off.</string>
     <string name="camera_search_unnamed">Camera without a name</string>
     <string name="camera_search_no_port">Answered the search, but not on a usual stream port.</string>
     <string name="camera_search_pick">Tap a camera to use its address.</string>

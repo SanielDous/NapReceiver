@@ -77,8 +77,16 @@ class HomeNetwork(context: Context) {
     /**
      * F36: where the search looks. [hotspot]: the phone's own hotspot is among [networks];
      * [hotspotBehindVpn]: it is left out because a VPN app refuses it, and the user is told.
+     * [homeRefusal] and [hotspotRefusal]: why Android refused the binding to the Wi-Fi or cable and to
+     * the hotspot, null where it did not; for the log alone.
      */
-    class ForSearch(val networks: List<Found>, val hotspot: Boolean, val hotspotBehindVpn: Boolean)
+    class ForSearch(
+        val networks: List<Found>,
+        val hotspot: Boolean,
+        val hotspotBehindVpn: Boolean,
+        val homeRefusal: String?,
+        val hotspotRefusal: String?,
+    )
 
     /**
      * F37: the network a camera is asked in, null if there is none. [hotspotBehindVpn]: it is in the

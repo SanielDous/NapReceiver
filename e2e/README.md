@@ -558,6 +558,8 @@ changes only by hand.
 `python3 -I e2e/test_junit_summary.py` checks the summary script on sample results; the nightly
 run starts with it. The nightly summary fails on an unexpected skip as well.
 
+### When adb loses the emulator
+
 "Test run failed to complete" with `adb: device offline` in the log means that the run lost the
 emulator (issue #413). The artifact then says which part went (`keep-connection-logs.sh`): in
 `rep-k` the emulator's log after the failed run, and `device-before.txt` and `device.txt` (the same
@@ -567,6 +569,37 @@ second (`load.txt`) and `memory.txt` (what its kernel killed for want of memory,
 is in the log of the job. The difference
 between the two clocks is not constant (0.53 to 0.87 s within one job), so the logs tell which side
 lost the connection first only if the corrected times differ by clearly more than about 0.3 s.
+
+The shards of a pull request, the nightly run and the Gradle runs of the big run (not the soak)
+repeat such a run once by themselves (`run-shard.sh`, spec T4f). This follows the owner's rule from
+issue #361, that a fault of the test set-up is explained and the measurement taken again. It is not a
+retry of a failed test: the whole run is repeated, at most once per job, only the results of the repeat
+count, and only if `adb_drop.py` finds all of its evidence (the list is at the top of that file). A test
+with a result of its own, a crash, ANR or kill of the app, a new boot, an emulator that ended or a log
+that cannot be read stays red. So does a drop during a test that hung: the last start or end of a test
+must lie at most 180 s before the drop (`LONGEST_TEST_SECONDS`; the slowest of about 10,500
+passed tests of the nights 52496211434, 52725061410 and 52942782242 and of big runs up to 53174990127
+took 132 s, `SoundLagE2eTest.aLinkTooSlowForTheStream…`).
+A test slower than that needs a new limit, or a drop during it stays red. Every drop is listed with its evidence and how the repeat ended, in
+green runs too; the logs and the broken-off results are in the artifact under `adb-drops/<n>/`.
+After a drop between two tests, or just as one starts, Gradle says "BUILD SUCCESSFUL" although the run
+broke off. So `run-shard.sh` believes a success only with results of a whole run (readable, at least
+one test, no failure and no "Test run failed to complete"). Otherwise the run counts as failed, and the
+same rule decides about a repeat. The script does not count the tests itself: that some are missing it
+knows only from Gradle's own entry "Expected N tests, received M".
+
+The evidence is a snapshot a few seconds after the drop; what the running test would have done later
+is not seen. No result of the broken-off run counts, and every test of it has to pass in the repeat.
+
+Before the repeat the app is removed with its data, and `reset-phone.sh` puts back what tests change:
+airplane mode, Wi-Fi, Do not disturb, battery, forced idle, the volumes of media and alarm, night mode,
+the lock screen and the settings listed in the script; then `quiet-emulator.sh` runs again. Not put
+back: the clock, an open hotspot, the test addresses of the internet check (Android drops them by
+itself) and notifications of other apps.
+
+More than two jobs with a repeat in one nightly or big run turn that run red and open its issue
+(`REPEATED_JOBS`), because so many drops are a finding. A pull request names its repeated shards as a
+warning in the job "CI result". `python3 -I e2e/test_adb_drop.py` checks the rule and the script.
 
 Every shard of a pull request, the release smoke and every nightly shard fail when Android dropped
 an update of one of the app's notifications (`shed-notifications.py`, issue #370). Android drops

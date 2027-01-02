@@ -198,7 +198,7 @@ No test can attach to an app that R8 has shrunk and renamed. So `lifecycle.sh` r
   the screen for about 70 to 200 ms, and the app never sees it (measured on API 36 in each of 8 closings,
   trial 53046669325). `heads_up_gone` waits for that before a tap that is made only once. `events.txt` says
   which window got a tap (`input_interaction`).
-- **When adb loses the emulator** (issue #413): a look (`dumpsys`, `pidof`, the phone's clock, what the root shell reads) counts only once its whole answer
+- **When adb loses the emulator** (issue #413; for the Gradle runs see `e2e/README.md`, "When adb loses the emulator"): a look (`dumpsys`, `pidof`, the phone's clock, what the root shell reads) counts only once its whole answer
   has come. Otherwise it is taken again, at most twice, and the case's output says so; without an answer
   the case is red. A process that is gone while adb answers is gone at the first look. Nothing that does
   something, such as a tap, is repeated.
@@ -234,8 +234,9 @@ own loopback interface, with a relay to the test camera behind it. The test show
 way, the binding, the loss and the return, and that the search finds the camera by its port and by the
 multicast question, which the camera (`OnvifCamera`) hears on the hotspot's interface alone. Beside a
 VPN app of the test APK (`TunnelToNowhere`) that refuses the hotspot's network, it shows that the
-search, the questions for the streams and the look for a camera that moved (F38) ask nobody there; the
-check and monitoring beside a VPN are covered by unit tests alone. One stored camera is started at
+search, the questions for the streams and the look for a camera that moved (F38) ask nobody there; with
+the app excluded in that VPN app, that the binding is allowed and the search finds the camera (on the
+owner's phone it was refused, #183); the check and monitoring beside a VPN are covered by unit tests alone. One stored camera is started at
 home, in the hotspot and at home again, each time at another address (#436): at home it is an address
 of the emulator's Wi-Fi range, on the loopback interface as well. Lines with "MEASURED" in the
 device's log (`logcat.txt.gz`, tag `HotspotE2e`) give the times from start to sound, and of the

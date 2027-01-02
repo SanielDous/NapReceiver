@@ -5,6 +5,8 @@
 #
 # Usage: repeat-tests.sh <runs> <output directory> [Gradle argument ...]
 # TEST_TASK picks another build than the debug build (audible-sound.yml, build "release").
+# With REPEAT_AFTER_ADB_DROP=true, a run that broke off only because adb lost the emulator is repeated
+# once per job, and reported (run-shard.sh); what it kept lands in <output directory>/adb-drops.
 # With AFTER_EACH_RUN set to a script, that script runs after each run with <output>/rep-k.
 #
 # The results of run k land in <output directory>/rep-k: the JUnit XML with a logcat per test
@@ -21,6 +23,8 @@ results=app/build/outputs/androidTest-results
 reports=app/build/reports/androidTests
 status=0
 mkdir -p "$out"
+tests=(./gradlew)
+[[ "${REPEAT_AFTER_ADB_DROP:-}" == true ]] && tests=(bash "$(dirname "$0")/run-shard.sh" "$out/adb-drops")
 bash "$(dirname "$0")/quiet-emulator.sh"
 bash "$(dirname "$0")/watch-sheds.sh" "$out/shed-watch"
 bash "$(dirname "$0")/keep-connection-logs.sh" start "$out"
@@ -31,14 +35,14 @@ for k in $(seq 1 "$runs"); do
   adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
   bash "$(dirname "$0")/keep-connection-logs.sh" before "$out/rep-$k"
   # --rerun: the task would otherwise count as up to date after the first run.
-  ./gradlew "${TEST_TASK:-:app:connectedFossDebugAndroidTest}" --rerun --console=plain "$@"
+  RUN_LABEL="run $k" "${tests[@]}" "${TEST_TASK:-:app:connectedFossDebugAndroidTest}" --rerun --console=plain "$@"
   code=$?
   if [[ "$code" != 0 ]]; then
     echo "Run $k of $runs failed."
     status=1
   fi
   mkdir -p "$out/rep-$k"
-  # The exit code of Gradle, as e2e/big-run/suite.sh keeps it: a run that broke off without a
+  # The exit code of the run, as e2e/big-run/suite.sh keeps it: a run that broke off without a
   # failed test is red in the big run's verdict (block 7; review of #275, S5).
   echo "$code" > "$out/rep-$k/status"
   [[ -d "$results" ]] && mv "$results" "$out/rep-$k/results"

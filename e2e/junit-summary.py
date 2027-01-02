@@ -28,6 +28,9 @@ belongs to the run named by the nearest directory rep-<k> above it, so the shard
 lie side by side (any/rep-1, other/rep-1). A test that failed in every run it ran in is listed as
 failed, one that failed in some runs only as flaky. Exits with 1 when a run has no results or a
 failed test; --classes counts for each run.
+A run that broke off because adb lost the emulator (run-shard.sh, issue #413) lies in adb-drops/:
+it is reported with its evidence, here or from the directory given with --drops, and its results are
+not counted.
 --out appends the same text to FILE as well.
 
 With --budget (a single run only), the summary names the seconds the tests of the shard took, and
@@ -36,6 +39,7 @@ job must be rebalanced (e2e/shard-args.sh) before the limit cancels it in the mi
 """
 
 import argparse
+import importlib.util
 import os
 import re
 import sys
@@ -45,6 +49,24 @@ from pathlib import Path
 MESSAGE_LINES = 8
 EXPECTED_SKIPS = Path(__file__).with_name("expected-skips.txt")
 RUN_DIRECTORY = re.compile(r"rep-(\d+)")
+
+
+def load_adb_drop():
+    # By its path: Python runs isolated (-I) and does not look next to this script.
+    spec = importlib.util.spec_from_file_location("adb_drop", Path(__file__).with_name("adb_drop.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ADB_DROP = load_adb_drop()
+
+
+def result_files(directory):
+    """The result files of the tests, without those of a run that adb's lost connection broke off."""
+    if not directory.is_dir():
+        return []
+    return sorted(path for path in directory.rglob("TEST-*.xml") if "adb-drops" not in path.relative_to(directory).parts)
 
 
 def first_lines(text, count=MESSAGE_LINES):
@@ -172,7 +194,7 @@ def started_tests(directory):
 
 
 def single_report(title, directory, expected, budget=None, classes=None, cancelled=False):
-    files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
+    files = result_files(directory)
     unreadable = []
     cases = list(read_cases(files, unreadable))
     failed = [(c, m, lines) for c, m, outcome, lines in cases if outcome == "failed"]
@@ -229,7 +251,7 @@ def run_of(path, root):
 
 
 def repeats_report(title, directory, expected, classes=None):
-    files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
+    files = result_files(directory)
     unreadable = []
     runs = {}  # run -> list of cases
     outside = []
@@ -324,6 +346,7 @@ def main(arguments=None):
     parser.add_argument("--budget", type=int, help="fail when the tests took more seconds than this (single run only)")
     parser.add_argument("--classes", type=Path, help="fail when a test class named in this file has no result")
     parser.add_argument("--job-status", default="", help="job.status of the workflow; \"cancelled\" explains missing results (single run only)")
+    parser.add_argument("--drops", type=Path, help="where run-shard.sh kept the runs that lost adb (default: below the directory)")
     parser.add_argument("title")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args(arguments)
@@ -338,6 +361,7 @@ def main(arguments=None):
         report, errors, status = single_report(args.title, args.directory, expected, args.budget, classes,
                                                args.job_status == "cancelled")
 
+    report += ADB_DROP.drops_report(ADB_DROP.all_drops(args.drops or args.directory))
     text = "\n".join(report)
     print(text)
     targets = [os.environ.get("GITHUB_STEP_SUMMARY"), args.out]
