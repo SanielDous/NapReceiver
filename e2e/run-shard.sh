@@ -7,8 +7,8 @@
 # what counts as evidence. Without all of it, and for everything else, the run stays red.
 #
 # Usage: run-shard.sh <directory for the drops> <Gradle argument ...>
-# RUN_LABEL names the run in the report ("run 2"). Exits with Gradle's code, after a repeat with the
-# repeat's. One repeat at most per directory, that is per job: a second drop is kept and stays red.
+# RUN_LABEL names the run in the report ("run 2"). Exits with Gradle's code, or with 1 when Gradle
+# reports success without the results of a whole run; after a repeat the same for the repeat. One repeat at most per directory, that is per job: a second drop is kept and stays red.
 #
 # <directory>/<n>/ holds for drop n: drop.json (the evidence and the decision), what Gradle wrote, the
 # results of the broken-off run, the emulator's log and the log of the adb server.
@@ -55,9 +55,14 @@ state() {
   echo "emulator=$(pgrep -f '/qemu-system-' | while read -r pid; do ps -o pid=,lstart= -p "$pid"; done | tr -s ' \n' ' ')"
 }
 
+# After a drop between two tests Gradle says "BUILD SUCCESSFUL" although the run broke off (2 of the 8
+# drops of big run 53217576617). So a success counts only with the results of a whole run.
 gradle() {
+  local code
   ./gradlew "$@" 2>&1 | tee "$work/gradle.log"
-  return "${PIPESTATUS[0]}"
+  code=${PIPESTATUS[0]}
+  [[ "$code" != 0 ]] && return "$code"
+  python3 -I "$here/adb_drop.py" whole "$work" "$results"
 }
 
 # The log must reach back to the start of the run, or it proves nothing. The line of this script shows

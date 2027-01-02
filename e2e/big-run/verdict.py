@@ -2,7 +2,7 @@
 """The verdict of the big run (e2e/big-run/README.md): strict, so that a green run can be trusted.
 
   verdict.py job <results directory> --name N --scope block@api [--fault F] --runs K --out DIR [--arguments=GRADLE_ARGUMENTS]
-      Reads the runs rep-1 .. rep-K of one job (JUnit XML, the exit code of Gradle in rep-k/status),
+      Reads the runs rep-1 .. rep-K of one job (JUnit XML, the exit code of the run in rep-k/status),
       writes DIR/verdict.json and DIR/summary.md, prints the summary and exits with 1 when the job
       is red. A counter-proof job (--fault) never exits with 1: the report judges it.
 
@@ -611,7 +611,7 @@ def judge_job(runs, scope, known, allowed, fault="", boot_lines=(), environment_
         if not run["present"]:
             report["problems"].append(f"run {k}: no results at all (the job broke off before it)")
         elif not run["cases"]:
-            report["problems"].append(f"run {k}: no test ran (Gradle exit code {run['status']})")
+            report["problems"].append(f"run {k}: no test ran (exit code {run['status']})")
         elif not any(outcome in ("passed", "failed") for outcome, _ in run["cases"].values()):
             report["problems"].append(f"run {k}: no test passed or failed, every one was skipped")
         # A class that is missing in every run is no "incomplete" test: no run knows its tests.

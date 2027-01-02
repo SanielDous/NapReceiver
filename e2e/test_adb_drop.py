@@ -288,13 +288,19 @@ mkdir -p "$out"
 case " $BREAKS " in
   *" $n "*) cp "$FAKE/broken.xml" "$out/TEST-a.xml"; echo "adb: device offline"; exit 1 ;;
 esac
+# Between two tests Gradle calls a broken-off run a success.
+case " $QUIET " in
+  *" $n "*) cp "$FAKE/between.xml" "$out/TEST-a.xml"; [[ -n "$HOST_SAYS" ]] && echo "$HOST_SAYS"; echo "BUILD SUCCESSFUL"; exit 0 ;;
+esac
+[[ -n "$EMPTY" ]] && { rm -f "$out"/*; [[ "$EMPTY" == none ]] || echo "$EMPTY" > "$out/TEST-a.xml"; exit 0; }
 if [[ "$n" == "$FAILS" ]]; then echo "AssertionError"; exit 1; fi
+if [[ -n "$LATE" ]]; then echo "<testsuite><testcase name='whole' classname='a.FlowTest'/></testsuite>" > "$out/TEST-a.xml"; exit 1; fi
 echo "<testsuite><testcase name='whole' classname='a.FlowTest'/></testsuite>" > "$out/TEST-a.xml"
 """
 
 
 class RunShard(unittest.TestCase):
-    def run_shard(self, breaks="", fails="", app_pid="3823", times=1, arguments="task", stuck=""):
+    def run_shard(self, breaks="", fails="", app_pid="3823", times=1, arguments="task", stuck="", quiet="", host_says="adb: device offline", empty="", late=""):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         tools = root / "bin"
@@ -309,7 +315,9 @@ class RunShard(unittest.TestCase):
             path.chmod(0o755)
         (root / "log").write_text("\n".join(LOG[1:]) + "\n", encoding="utf-8", newline="\n")
         (root / "broken.xml").write_text(results_xml(), encoding="utf-8")
-        environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid, "STUCK": stuck, "DROP_JOB": "shard 7"}
+        (root / "between.xml").write_text(results_xml(running=False), encoding="utf-8")
+        environment = {**os.environ, "FAKE": root.as_posix(), "BREAKS": breaks, "FAILS": fails, "APP_PID": app_pid, "STUCK": stuck, "DROP_JOB": "shard 7",
+                       "QUIET": quiet, "HOST_SAYS": host_says, "EMPTY": empty, "LATE": late}
         environment.pop("GITHUB_ACTIONS", None)
         script = f'PATH="$(cd "$FAKE/bin" && pwd):$PATH"; export PATH; bash "{(HERE / "run-shard.sh").as_posix()}" adb-drops {arguments}'
         ended = [subprocess.run(["bash", "-c", script], cwd=root, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) for _ in range(times)]
@@ -339,6 +347,9 @@ class RunShard(unittest.TestCase):
     def test_a_failed_test_is_not_repeated(self):
         self.assertEqual(self.run_shard(fails="1")[:3], ([1], 1, []))
 
+    def test_a_failure_of_gradle_after_tests_that_passed_stays_red(self):
+        self.assertEqual(self.run_shard(late="1")[:3], ([1], 1, []))
+
     def test_a_broken_off_run_is_repeated_once(self):
         codes, runs, drops, root = self.run_shard(breaks="1")
         self.assertEqual((codes, runs, [(d["repeat"], d["repeat_code"]) for d in drops]), ([0], 2, [(True, 0)]))
@@ -348,6 +359,22 @@ class RunShard(unittest.TestCase):
         report = "\n".join(DROP.drops_report(drops))
         self.assertIn("1 time(s) (issue #413)", report)
         self.assertIn("repeated once, the repeat passed", report)
+
+    def test_a_run_that_broke_off_between_two_tests_is_repeated_though_gradle_says_success(self):
+        codes, runs, drops, _ = self.run_shard(quiet="1")
+        self.assertEqual((codes, runs, [(d["repeat"], d["repeat_code"]) for d in drops]), ([0], 2, [(True, 0)]))
+
+    def test_a_success_of_gradle_with_a_broken_off_run_never_ends_green(self):
+        for name, options, runs in (("no word from the host", {"quiet": "1", "host_says": ""}, 1),
+                                    ("the emulator or the app is gone", {"quiet": "1", "app_pid": ""}, 1),
+                                    ("the repeat breaks off too", {"quiet": "1 2"}, 2),
+                                    ("no results", {"empty": "none"}, 1),
+                                    ("results that cannot be read", {"empty": "<testsuite>"}, 1),
+                                    ("not one test", {"empty": "<testsuite/>"}, 1)):
+            with self.subTest(name):
+                codes, ran = self.run_shard(**options)[:2]
+                self.assertEqual((codes, ran), ([1], runs))
+                self.assertIn("Gradle reports success, but the run counts as failed", self.said)
 
     def test_the_phone_is_put_back_before_the_repeat(self):
         root = self.run_shard(breaks="1")[3]
