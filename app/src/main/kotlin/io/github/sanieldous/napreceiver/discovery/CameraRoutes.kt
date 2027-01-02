@@ -31,6 +31,7 @@ import io.github.sanieldous.napreceiver.core.stream.VpnWithoutNameServerExceptio
 import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.bindRefusal
 import io.github.sanieldous.napreceiver.core.stream.description
+import io.github.sanieldous.napreceiver.core.stream.searchLine
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import java.io.IOException
 import java.net.DatagramSocket
@@ -293,7 +294,8 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
      * has a network for it, each with the way into it. Nothing else, so neither mobile data nor a VPN.
      */
     fun forSearch(): HomeNetwork.ForSearch {
-        val home = homeForSearch()
+        var homeRefusal: String? = null
+        val home = homeForSearch { homeRefusal = it }
         val hotspots = mutableListOf<HomeNetwork.Found>()
         var behindVpn = false
         var refusal: String? = null
@@ -312,15 +314,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
             }
         }
         // Never an address (N4).
-        val places = listOfNotNull(
-            "the Wi-Fi or cable".takeIf { home != null },
-            "the phone's own hotspot".takeIf { hotspots.isNotEmpty() },
-        )
-        DiagnosticLog.add(
-            LOG_TAG,
-            "camera search in: ${places.joinToString(" and ").ifEmpty { "no network" }}" +
-                if (behindVpn) "; not in the phone's own hotspot, a VPN refuses it${refusal?.let { " ($it)" }.orEmpty()}" else "",
-        )
+        DiagnosticLog.add(LOG_TAG, searchLine(home != null, homeRefusal, hotspots.isNotEmpty(), behindVpn, refusal))
         return HomeNetwork.ForSearch(listOfNotNull(home) + hotspots, hotspots.isNotEmpty(), behindVpn)
     }
 
@@ -363,11 +357,16 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         return HomeNetworkRule.hotspots(interfaces, HomeNetworkRule.foreignInterfaces(networks)).isNotEmpty()
     }
 
-    /** The home network for the search (F36), never the hotspot. Null if there is none or a VPN blocks it. */
-    fun homeForSearch(): HomeNetwork.Found? {
+    /**
+     * The home network for the search (F36), never the hotspot. Null if there is none or a VPN blocks
+     * it. [onRefused] gets the reason where Android refused the binding, for the log alone.
+     */
+    fun homeForSearch(onRefused: (String?) -> Unit = {}): HomeNetwork.Found? {
         val candidates = candidates()
         val home = HomeNetworkRule.choose(candidates, null) ?: return null
-        val route = when (bindTo(home).outcome) {
+        val bind = bindTo(home)
+        if (bind.outcome == BindOutcome.REFUSED) onRefused(bind.refusal)
+        val route = when (bind.outcome) {
             BindOutcome.GONE -> return null
             BindOutcome.ALLOWED -> BoundNetwork(home)
             BindOutcome.REFUSED -> when (HomeNetworkRule.route(true, true, defaultTransports(), null)) {

@@ -276,8 +276,9 @@ class HotspotE2eTest {
 
     /**
      * F36, issue #183 (step H8): the same VPN app with this app excluded in it. On the owner's phone
-     * the search was still refused then, for a reason not known. Here Android lets the app into the
-     * hotspot, whether the VPN or the hotspot came first, and the search finds the camera.
+     * the search was still refused then, for a reason not known. Here Android lets the app bind to
+     * the hotspot, whether the VPN or the hotspot came first. The search runs only with the
+     * hotspot first, and finds the camera.
      */
     @Test
     fun excludedFromTheVpnTheAppSearchesTheHotspot() {
