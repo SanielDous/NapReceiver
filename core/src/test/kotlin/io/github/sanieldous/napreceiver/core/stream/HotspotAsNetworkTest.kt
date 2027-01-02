@@ -6,6 +6,7 @@ import io.github.sanieldous.napreceiver.core.stream.Transport.ETHERNET
 import io.github.sanieldous.napreceiver.core.stream.Transport.OTHER
 import io.github.sanieldous.napreceiver.core.stream.Transport.VPN
 import io.github.sanieldous.napreceiver.core.stream.Transport.WIFI
+import java.net.SocketException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -145,6 +146,15 @@ class HotspotAsNetworkTest {
         assertEquals(HotspotBinding.NONE, HomeNetworkRule.hotspotBinding(BindOutcome.GONE))
         // Android has no network for the hotspot: as before.
         assertEquals(HotspotBinding.ADDRESS, HomeNetworkRule.hotspotBinding(null))
+    }
+
+    @Test
+    fun `the log says why a binding counts as refused, without the message of the error`() {
+        val error = SocketException("Binding socket to network 192.0.2.10")
+        assertEquals("EPERM, SocketException, the app's default network is a VPN", bindRefusal("EPERM", error, setOf(VPN, WIFI)))
+        assertEquals("no errno, SocketException, the app's default network is no VPN", bindRefusal(null, error, setOf(CELLULAR)))
+        assertEquals("EACCES, SocketException, the app's default network is no VPN", bindRefusal("EACCES", error, emptySet()))
+        assertEquals("EPERM, SocketException, the kind of the app's default network is unknown", bindRefusal("EPERM", error, null))
     }
 
     @Test

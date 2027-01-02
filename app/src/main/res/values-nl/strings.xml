@@ -315,7 +315,7 @@
     <string name="camera_search_nothing">Geen camera gevonden. Sommige camera\'s antwoorden pas als RTSP of ONVIF is aangezet in de app van de fabrikant. Ook een gastnetwerk dat apparaten van elkaar scheidt, verbergt ze. Je kunt het adres ook handmatig invoeren.</string>
     <string name="camera_search_through_vpn">Het zoeken en de vragen aan de camera gaan niet via een VPN-app – en de telefoon bereikt de camera nu alleen via de VPN-app. Voer het adres handmatig in, of probeer het opnieuw in het wifinetwerk van de camera.</string>
     <string name="camera_search_no_wifi">De telefoon is niet met wifi verbonden en heeft geen eigen hotspot waarin de app kan zoeken.</string>
-    <string name="camera_hotspot_behind_vpn">Een VPN-app op de telefoon verhindert dat de app in de eigen hotspot van de telefoon een camera zoekt of de camera naar zijn streams vraagt. Zit je camera daar, zet dan de VPN-app uit, sluit daarin NapReceiver uit (vaak het uitsluiten van apps of split tunneling genoemd) of voer het adres van de stream handmatig in.</string>
+    <string name="camera_hotspot_behind_vpn">Een VPN-app op de telefoon verhindert dat de app in de eigen hotspot van de telefoon een camera zoekt of de camera naar zijn streams vraagt. Zit je camera daar, zet dan de VPN-app uit.</string>
     <string name="camera_search_unnamed">Camera zonder naam</string>
     <string name="camera_search_no_port">Heeft op de zoekopdracht geantwoord, maar niet op een gebruikelijke streampoort.</string>
     <string name="camera_search_pick">Tik op een camera om zijn adres over te nemen.</string>

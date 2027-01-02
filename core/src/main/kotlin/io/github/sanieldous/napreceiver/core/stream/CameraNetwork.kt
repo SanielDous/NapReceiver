@@ -226,6 +226,21 @@ public enum class BindOutcome {
     GONE,
 }
 
+/**
+ * For the log: why a binding counted as [BindOutcome.REFUSED] (issue #183, step H8). The name of the
+ * errno, the class of the error, and whether the app's default network is a VPN, which it is not for
+ * an app the VPN leaves out. Never the message of the error: it is not ours, and could name more.
+ * [defaultTransports] is empty where there is no default network, null where its kind is unknown.
+ */
+public fun bindRefusal(errnoName: String?, error: Throwable, defaultTransports: Set<Transport>?): String {
+    val default = when {
+        defaultTransports == null -> "the kind of the app's default network is unknown"
+        Transport.VPN in defaultTransports -> "the app's default network is a VPN"
+        else -> "the app's default network is no VPN"
+    }
+    return "${errnoName ?: "no errno"}, ${error.javaClass.simpleName}, $default"
+}
+
 /** N4a (3): how the sockets on the hotspot way are bound ([HomeNetworkRule.hotspotBinding]). */
 public enum class HotspotBinding {
     /** To the hotspot's network and to the phone's address in it. */

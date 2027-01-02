@@ -258,12 +258,13 @@ class HotspotE2eTest {
         val address = checkNotNull(camera)
         val asked = OnvifCamera(address, interfaceOfTheHotspot()).also { onvif = it }
         startVpn()
-        val refused = runCatching { Socket().use { checkNotNull(hotspot()).bindSocket(it) } }.exceptionOrNull()
+        val refused = refusalOfTheHotspot()
         assertTrue("the VPN refuses the network of the hotspot, it said: $refused\n${networks()}", refused != null)
 
         val end = runBlocking { withContext(Dispatchers.Main) { CameraSearch(context, HomeNetwork(context)).search().toList() } }.last()
         assertEquals("the search says that the VPN app keeps it out, $end\n${log()}", SearchProblem.HOTSPOT_BEHIND_VPN, end.problem)
         assertTrue("nothing is found, $end", end.finished && end.cameras.isEmpty())
+        assertTrue("the log says why the binding counts as refused\n${log()}", VPN_REFUSED in DiagnosticLog.text())
         val home = HomeNetwork(context)
         val byOnvif = runBlocking { OnvifClient(home).streams(address, emptyList(), "tester", "secret") }
         assertEquals("the question by ONVIF says so too\n${log()}", StreamsResult.HotspotBehindVpn, byOnvif)
@@ -273,19 +274,45 @@ class HotspotE2eTest {
         assertEquals("nothing was sent to the camera", 0, checkNotNull(relay).rtsp.size)
     }
 
-    private fun startVpn() {
+    /**
+     * F36, issue #183 (step H8): the same VPN app with this app excluded in it. On the owner's phone
+     * the search was still refused then, for a reason not known. Here Android lets the app into the
+     * hotspot, whether the VPN or the hotspot came first, and the search finds the camera.
+     */
+    @Test
+    fun excludedFromTheVpnTheAppSearchesTheHotspot() {
+        cameraInTheHotspot(port = SEARCHED_PORT)
+        val address = checkNotNull(camera)
+        startVpn(excluded = true)
+        assertFalse("the VPN is not the default network of the excluded app\n${networks()}", overVpn())
+        assertEquals("the hotspot's network can be bound to\n${networks()}", null, refusalOfTheHotspot())
+
+        val end = runBlocking { withContext(Dispatchers.Main) { CameraSearch(context, HomeNetwork(context)).search().toList() } }.last()
+        assertEquals("the search is not kept out, $end\n${networks()}\n${log()}", null, end.problem)
+        assertEquals("the camera is found in the hotspot, $end\n${log()}", listOf(address), end.cameras.map { it.host })
+
+        closeHotspot()
+        openHotspot()
+        assertTrue("the VPN is still there\n${networks()}", vpnNetwork() != null)
+        assertEquals("a hotspot opened beside the VPN can be bound to\n${networks()}", null, refusalOfTheHotspot())
+    }
+
+    private fun refusalOfTheHotspot(): Throwable? =
+        runCatching { Socket().use { checkNotNull(hotspot()).bindSocket(it) } }.exceptionOrNull()
+
+    private fun startVpn(excluded: Boolean = false) {
         vpn = true
         val tests = instrumentation.context.packageName
         Phone.shell("su 0 appops set $tests ACTIVATE_VPN allow")
-        val said = startVpnApp("--es for_app ${context.packageName}")
-        waitFor("the VPN is the app's default network, the start said: $said", NETWORK_MS) { overVpn() }
+        val said = startVpnApp("--es ${if (excluded) "except_app" else "for_app"} ${context.packageName}")
+        waitFor("the VPN is up, the start said: $said", NETWORK_MS) { if (excluded) vpnNetwork() != null else overVpn() }
     }
 
     private fun stopVpn() {
         val tests = instrumentation.context.packageName
         startVpnApp("")
         Phone.shell("su 0 appops set $tests ACTIVATE_VPN default")
-        waitFor("the VPN is gone", NETWORK_MS) { !overVpn() }
+        waitFor("the VPN is gone", NETWORK_MS) { !overVpn() && vpnNetwork() == null }
         vpn = false
     }
 
@@ -298,6 +325,12 @@ class HotspotE2eTest {
 
     private fun overVpn(): Boolean =
         connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+
+    /** The VPN, also where it does not apply to this app. */
+    @Suppress("DEPRECATION") // allNetworks: as in [wifiNetwork].
+    private fun vpnNetwork(): Network? = connectivity.allNetworks.firstOrNull {
+        connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
 
     private fun interfaceOfTheHotspot(): NetworkInterface =
         checkNotNull(NetworkInterface.getByName(checkNotNull(hotspot()?.let { connectivity.getLinkProperties(it) }?.interfaceName)))
@@ -443,6 +476,7 @@ class HotspotE2eTest {
         const val NAME = "naptest123"
 
         const val WAY = "way to the camera: from the phone's own hotspot, bound to its network"
+        const val VPN_REFUSED = "a VPN refuses it (EPERM, SocketException, the app's default network is a VPN)"
         const val NETWORK_LOST = " network lost"
         const val AVAILABLE = "network available, reconnecting at once"
 
